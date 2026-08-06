@@ -1,6 +1,6 @@
 # ForLok
  
-**Theme:** Clean & Green Technology | **Category:** Software | **Proposed by:** Government of Jharkhand
+**Theme:** Clean & Green Technology | **Category:** Software
  
 ---
 ## 1. What We're Trying to Achieve
