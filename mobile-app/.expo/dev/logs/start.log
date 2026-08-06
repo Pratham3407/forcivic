@@ -1,0 +1,38 @@
+{"_e":"root:init","_t":1786042460609,"format":"v0-jsonl","version":"57.0.13"}
+{"_e":"env:mode","_t":1786042460611,"nodeEnv":"development","babelEnv":"development","mode":"development"}
+{"_e":"env:load","_t":1786042460615,"mode":"development","files":[],"env":{}}
+{"_e":"devserver:start","_t":1786042461365,"mode":"development","web":true,"baseUrl":"","asyncRoutes":false,"routerRoot":"../..\\..\\app","serverComponents":false,"serverActions":false,"serverRendering":false,"apiRoutes":false,"exporting":false}
+{"_e":"metro:config","_t":1786042462395,"serverRoot":"../..\\..","projectRoot":"../..\\..","exporting":false,"flags":{"autolinkingModuleResolution":false,"serverActions":false,"serverComponents":false,"reactCompiler":false,"optimizeGraph":false,"treeshaking":false,"logbox":false}}
+{"_e":"expo:dev-tools-plugin:load","_t":1786042463817,"plugins":[]}
+{"_e":"metro:instantiate","_t":1786042470601,"atlas":false,"workers":8,"host":"::","port":8081}
+{"_e":"root:init","_t":1786042507200,"format":"v0-jsonl","version":"57.0.13"}
+{"_e":"env:mode","_t":1786042507203,"nodeEnv":"development","babelEnv":"development","mode":"development"}
+{"_e":"env:load","_t":1786042507207,"mode":"development","files":[],"env":{}}
+{"_e":"devserver:start","_t":1786042507657,"mode":"development","web":true,"baseUrl":"","asyncRoutes":false,"routerRoot":"../..\\..\\app","serverComponents":false,"serverActions":false,"serverRendering":false,"apiRoutes":false,"exporting":false}
+{"_e":"metro:config","_t":1786042508339,"serverRoot":"../..\\..","projectRoot":"../..\\..","exporting":false,"flags":{"autolinkingModuleResolution":false,"serverActions":false,"serverComponents":false,"reactCompiler":false,"optimizeGraph":false,"treeshaking":false,"logbox":false}}
+{"_e":"expo:dev-tools-plugin:load","_t":1786042508712,"plugins":[]}
+{"_e":"metro:instantiate","_t":1786042515442,"atlas":false,"workers":8,"host":"::","port":8081}
+{"_e":"root:init","_t":1786042532008,"format":"v0-jsonl","version":"57.0.13"}
+{"_e":"env:mode","_t":1786042532011,"nodeEnv":"development","babelEnv":"development","mode":"development"}
+{"_e":"env:load","_t":1786042532017,"mode":"development","files":[],"env":{}}
+{"_e":"devserver:start","_t":1786042532505,"mode":"development","web":true,"baseUrl":"","asyncRoutes":false,"routerRoot":"../..\\..\\app","serverComponents":false,"serverActions":false,"serverRendering":false,"apiRoutes":false,"exporting":false}
+{"_e":"metro:config","_t":1786042533182,"serverRoot":"../..\\..","projectRoot":"../..\\..","exporting":false,"flags":{"autolinkingModuleResolution":false,"serverActions":false,"serverComponents":false,"reactCompiler":false,"optimizeGraph":false,"treeshaking":false,"logbox":false}}
+{"_e":"expo:dev-tools-plugin:load","_t":1786042533528,"plugins":[]}
+{"_e":"metro:instantiate","_t":1786042539951,"atlas":false,"workers":8,"host":"::","port":8081}
+{"_e":"root:init","_t":1786042556026,"format":"v0-jsonl","version":"57.0.13"}
+{"_e":"env:mode","_t":1786042556028,"nodeEnv":"development","babelEnv":"development","mode":"development"}
+{"_e":"env:load","_t":1786042556033,"mode":"development","files":[],"env":{}}
+{"_e":"devserver:start","_t":1786042556560,"mode":"development","web":true,"baseUrl":"","asyncRoutes":false,"routerRoot":"../..\\..\\app","serverComponents":false,"serverActions":false,"serverRendering":false,"apiRoutes":false,"exporting":false}
+{"_e":"metro:config","_t":1786042557255,"serverRoot":"../..\\..","projectRoot":"../..\\..","exporting":false,"flags":{"autolinkingModuleResolution":false,"serverActions":false,"serverComponents":false,"reactCompiler":false,"optimizeGraph":false,"treeshaking":false,"logbox":false}}
+{"_e":"expo:dev-tools-plugin:load","_t":1786042557610,"plugins":[]}
+{"_e":"metro:instantiate","_t":1786042564105,"atlas":false,"workers":8,"host":"::","port":8081}
+{"_e":"metro:client_log","_t":1786042572311,"level":"error","data":["Project is incompatible with this version of Expo Go\n\nThis project requires a newer version of Expo Go.\n\nHow to fix this error:\nDownload the latest version of Expo Go from the Play Store."]}
+{"_e":"root:init","_t":1786042648539,"format":"v0-jsonl","version":"57.0.13"}
+{"_e":"env:mode","_t":1786042648542,"nodeEnv":"development","babelEnv":"development","mode":"development"}
+{"_e":"env:load","_t":1786042648546,"mode":"development","files":[],"env":{}}
+{"_e":"devserver:start","_t":1786042649124,"mode":"development","web":true,"baseUrl":"","asyncRoutes":false,"routerRoot":"../..\\..\\app","serverComponents":false,"serverActions":false,"serverRendering":false,"apiRoutes":false,"exporting":false}
+{"_e":"metro:config","_t":1786042649780,"serverRoot":"../..\\..","projectRoot":"../..\\..","exporting":false,"flags":{"autolinkingModuleResolution":false,"serverActions":false,"serverComponents":false,"reactCompiler":false,"optimizeGraph":false,"treeshaking":false,"logbox":false}}
+{"_e":"expo:dev-tools-plugin:load","_t":1786042650121,"plugins":[]}
+{"_e":"metro:instantiate","_t":1786042656438,"atlas":false,"workers":8,"host":"::","port":8081}
+{"_e":"metro:client_log","_t":1786042663711,"level":"error","data":["Project is incompatible with this version of Expo Go\n\nThis project requires a newer version of Expo Go.\n\nHow to fix this error:\nDownload the latest version of Expo Go from the Play Store."]}
+{"_e":"metro:client_log","_t":1786042724879,"level":"error","data":["Project is incompatible with this version of Expo Go\n\nThis project requires a newer version of Expo Go.\n\nHow to fix this error:\nDownload the latest version of Expo Go from the Play Store."]}
