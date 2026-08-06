@@ -1,0 +1,128 @@
+# SIH25031 — Crowdsourced Civic Issue Reporting and Resolution System
+ 
+**Theme:** Clean & Green Technology | **Category:** Software | **Proposed by:** Government of Jharkhand
+ 
+---
+ 
+## 1. What We're Trying to Achieve
+ 
+Close the loop between "a citizen notices a broken city" and "the city government fixes it and can prove it did."
+ 
+- **Civilian goal:** Report an issue in seconds, see that others reported the same one, get a transparent status, earn recognition for participating, and know exactly who to contact if it's stuck.
+- **Government goal:** Turn thousands of unstructured complaints into a prioritized, auto-routed, accountable workload — with a paper trail for every decision.
+**Success metrics:** faster average resolution time, higher % of issues actually resolved (not just filed), and visible proof of responsiveness that rebuilds civic trust.
+ 
+---
+ 
+## 2. Roles
+ 
+| Role | Surface | Core responsibilities |
+|---|---|---|
+| **Civilian** | Mobile app | Report issues, upvote/confirm existing ones, track status, give feedback, earn points, contact officer |
+| **District Admin** | Web portal | Manage issues within their area, assign/reassign workers, update progress, respond to escalations |
+| **City Admin** | Web portal | City-wide oversight, cross-district reassignment, analytics, SLA enforcement across all districts |
+ 
+Escalation path: Civilian → District Admin → (SLA breach or civilian escalation) → City Admin.
+ 
+---
+ 
+## 3. Core Feature Set
+ 
+### Baseline (expected of any such system)
+- Issue reporting with photo/video + geo-tag
+- Status lifecycle: Reported → Acknowledged → Assigned → In Progress → Resolved → Verified/Closed
+- Push/SMS notifications on status change
+- Public map view of open issues
+### Differentiators (your additions)
+- **AI-based duplicate merging** — cluster reports by location + category + time window, confirm via text/image similarity, merge into one thread
+- **Upvote/confirm system** — Reddit-style, also feeds the priority score
+- **Pincode filter + area search** — with opt-in civilian location access
+- **SLA breach alerts** — auto-escalate if a category's time budget is exceeded
+- **Worker reassignment** — if assigned worker is unavailable/has left, admin gets prompted, reassignment logged on issue timeline
+- **Progress updates visible to all civilians** on that issue thread
+- **Points/civic score system** — for reporting, and a bonus when a report is verified/resolved
+- **Feedback on work + worker profiles** — post-resolution rating, aggregated into a worker's public track record
+- **Automatic priority assignment** — weighted score, not a static lookup (see §5)
+- **Contact officer / follow-up** — direct channel from civilian to the responsible admin
+- **Nearby-user alerts** — notify others in the same/surrounding area when a new issue is reported
+---
+ 
+## 4. Category Taxonomy (maps to department routing)
+ 
+| Category | Examples | Routes to | Base severity |
+|---|---|---|---|
+| Roads & Infrastructure | Potholes, broken footpaths | PWD / Roads | Medium–High |
+| Sanitation & Waste | Overflowing bins, illegal dumping | Sanitation | Medium |
+| Water Supply | No supply, contamination, leakage | Water Board | High |
+| Drainage & Sewage | Open drains, waterlogging | Sewage Dept | High |
+| Electricity & Streetlights | Broken lights, exposed wiring | Electricity Board | High (exposed wiring → Critical) |
+| Public Safety Hazards | Open manholes, fallen trees | Disaster Mgmt / PWD | Critical |
+| Traffic & Parking | Broken signals, illegal parking | Traffic Police | Medium |
+| Public Health & Pests | Stagnant water, strays, carcasses | Health Dept | High |
+| Parks & Green Cover | Damaged parks, illegal felling | Horticulture | Low–Medium |
+| Pollution | Air/noise/water pollution | Pollution Control Board | Medium–High |
+| Encroachment / Illegal Construction | Footpath encroachment | Municipal Enforcement | Medium |
+| Public Amenities | Broken toilets, handpumps | Municipal Amenities | Medium |
+| Vandalism | Graffiti, property damage | Municipal Enforcement | Low |
+ 
+---
+ 
+## 5. Automatic Priority Scoring
+ 
+```
+priority_score = f(
+  base_severity[category],        // static weight from the table above
+  upvotes / duplicate_reports,     // more people affected → more urgent
+  proximity_to_sensitive_site,     // school, hospital, main road within Xm
+  time_open,                       // escalates the longer it sits unresolved
+  safety_flag                      // exposed wires, open manholes → force Critical
+)
+```
+ 
+This gives a defensible, explainable "AI-driven prioritization" story rather than a hardcoded if/else — worth emphasizing to judges since it's explicitly called out as a differentiator in the official problem statement.
+ 
+---
+ 
+## 6. Suggested Tech Stack
+ 
+Chosen to match your existing MERN background so you can move fast during the hackathon, while covering the geospatial and AI needs the problem demands.
+ 
+| Layer | Choice | Why |
+|---|---|---|
+| Mobile app (Civilian) | **React Native** | Reuses JS/React skills, single codebase for Android/iOS |
+| Web portals (Admin) | **React.js** | Consistent with mobile, fast to build dashboards |
+| Backend API | **Node.js + Express** | Matches your MERN internship experience |
+| Database | **MongoDB** with `2dsphere` geospatial indexes | Native geo-queries for pincode/area/radius search; fits MERN stack. (Alternative: PostgreSQL + PostGIS if you want heavier geo-analytics) |
+| AI/ML microservice | **Python + FastAPI** | Handles duplicate-detection (text/image embedding similarity) and priority scoring; called via REST from the Node backend |
+| Real-time updates | **Socket.io** | Live status updates, nearby-user alerts |
+| Push notifications | **Firebase Cloud Messaging** | Cross-platform mobile push |
+| Media storage | **Cloudinary or AWS S3** | Photo/video proof uploads |
+| Maps | **Mapbox or Google Maps API** | Map view, geo-tagging, area search |
+| Auth | **JWT + role-based access control** | Civilian / District Admin / City Admin permission tiers |
+| Hosting (demo) | **Render/Vercel (web) + Railway/AWS (API + AI service)** | Quick to deploy for a hackathon demo |
+ 
+---
+ 
+## 7. Rough Data Model
+ 
+- **User** (civilian): id, name, contact, points, verified_reports, pincode
+- **Admin**: id, role (district/city), assigned_area, department
+- **Worker**: id, department, status (active/on_leave/left), assigned_issues[]
+- **Issue**: id, category, description, media[], location (geo), status, priority_score, reported_by[], upvotes, assigned_worker, timeline[], sla_deadline
+- **Feedback**: issue_id, worker_id, rating, comment
+- **Notification**: user_id, issue_id, type, read_status
+---
+ 
+## 8. Suggested Build Order (for hackathon time constraints)
+ 
+1. Core reporting + status lifecycle (civilian app + admin portal skeleton)
+2. Category taxonomy + manual routing
+3. Geospatial features: map view, pincode/area filter
+4. Upvote + duplicate merging (start rule-based on location+category, layer AI similarity if time allows)
+5. Automatic priority scoring
+6. Worker assignment/reassignment + SLA alerts
+7. Points system + feedback/ratings
+8. Contact officer + nearby-user alerts
+9. Polish: notifications, analytics dashboard for City Admin
+---
+ 
