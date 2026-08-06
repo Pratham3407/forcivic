@@ -2,7 +2,7 @@
  
 **Theme:** Clean & Green Technology | **Category:** Software | **Proposed by:** Government of Jharkhand
  
-----
+---
 ## 1. What We're Trying to Achieve
  
 Close the loop between "a citizen notices a broken city" and "the city government fixes it and can prove it did."
