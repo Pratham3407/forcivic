@@ -1,4 +1,4 @@
-# SIH25031 — Crowdsourced Civic Issue Reporting and Resolution System
+# SAMADHAN
  
 **Theme:** Clean & Green Technology | **Category:** Software | **Proposed by:** Government of Jharkhand
  
