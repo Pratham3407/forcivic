@@ -228,6 +228,24 @@ AI_SERVICE_URL=          # FastAPI service base URL, called from backend-api
  
 ## 13. Context Log (append-only — newest entry on top)
 
+### [2026-08-11 04:49] — Copilot Task Agent — Added root .gitignore for repo hygiene
+
+**Did:**
+- Added `/home/runner/work/forcivic/forcivic/.gitignore` with ignore rules for `node_modules`, Expo local state, build/coverage outputs, logs, env files, Python virtual env/cache files, and common editor/OS artifacts.
+
+**Decisions:**
+- Scoped ignore rules to support the current `mobile-app` plus upcoming `backend-api` and `ai-service` directories to prevent future accidental commits of generated files.
+- Did not remove already tracked `mobile-app/node_modules` in this task; `.gitignore` prevents new accidental additions but existing tracked files require a separate cleanup commit/history rewrite plan.
+
+**Checklist updates:**
+- No Section 6 feature checkbox changes (infrastructure hygiene task only).
+
+**Open issues / blockers:**
+- Repository remains heavy until tracked `mobile-app/node_modules` is removed from Git history.
+
+**Next suggested step:**
+- Run a dedicated cleanup task to untrack `mobile-app/node_modules` and optionally rewrite history to reduce clone time.
+
 ### [2026-08-07 01:18] — Antigravity Agent — Upgraded to Expo SDK 54 & Performed Complete UI Overhaul & Bug Fixes
 
 **Did:**
