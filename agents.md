@@ -228,6 +228,25 @@ AI_SERVICE_URL=          # FastAPI service base URL, called from backend-api
  
 ## 13. Context Log (append-only — newest entry on top)
 
+### [2026-08-11 04:56] — Copilot Task Agent — Removed tracked files covered by .gitignore
+
+**Did:**
+- Untracked all files that were still committed but matched `.gitignore` rules using `git ls-files -ci --exclude-standard` and `git rm --cached`.
+- Removed 24,185 tracked ignored files from git index (`mobile-app/node_modules` and `mobile-app/.expo`).
+
+**Decisions:**
+- Kept removals index-only (`--cached`) so local developer environments are not deleted; only repository tracking was cleaned.
+- Did not change ignore patterns further, since current root `.gitignore` already covered the problematic paths.
+
+**Checklist updates:**
+- No Section 6 feature checkbox changes (repository hygiene task only).
+
+**Open issues / blockers:**
+- Large repository history size remains because old commits still contain `node_modules`; this task only untracked on current branch state.
+
+**Next suggested step:**
+- Optionally perform a history rewrite/migration strategy later if repo size reduction across full history is required.
+
 ### [2026-08-11 04:49] — Copilot Task Agent — Added root .gitignore for repo hygiene
 
 **Did:**
