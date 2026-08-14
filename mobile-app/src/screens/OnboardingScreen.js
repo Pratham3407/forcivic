@@ -1,10 +1,39 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, TextInput, TouchableOpacity, StyleSheet, Image, ScrollView } from 'react-native';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
+import { isValidMobileNumber, isValidPincode } from '../utils/validation';
 
-export default function OnboardingScreen({ onComplete }) {
+export default function OnboardingScreen({
+  onComplete,
+  detectedPincode = null,
+  locationStatus = 'idle',
+  locationError = null,
+  onRetryLocation = null,
+  onOpenSettings = null,
+}) {
   const [phone, setPhone] = useState('');
+  const [pincode, setPincode] = useState('');
+  const [phoneError, setPhoneError] = useState('');
+  const [pincodeError, setPincodeError] = useState('');
+
+  // Prefill the pincode from GPS reverse geocoding once it arrives (editable).
+  useEffect(() => {
+    if (detectedPincode && !pincode) {
+      setPincode(detectedPincode);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [detectedPincode]);
+
+  const handleLogin = () => {
+    const phoneOk = isValidMobileNumber(phone);
+    const pincodeOk = isValidPincode(pincode);
+    setPhoneError(phoneOk ? '' : 'Enter a valid 10-digit mobile number starting with 6-9.');
+    setPincodeError(pincodeOk ? '' : 'Enter a valid 6-digit pincode.');
+    if (phoneOk && pincodeOk) {
+      onComplete(phone, pincode);
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -38,21 +67,79 @@ export default function OnboardingScreen({ onComplete }) {
             <View style={styles.phoneRow}>
               <Text style={styles.countryCode}>+91</Text>
               <TextInput
-                style={styles.phoneInput}
+                style={[styles.phoneInput, phoneError && styles.inputError]}
                 placeholder="Enter 10-digit number"
                 placeholderTextColor={COLORS.outline + '80'}
                 value={phone}
-                onChangeText={(t) => setPhone(t.replace(/\D/g, '').slice(0, 10))}
+                onChangeText={(t) => {
+                  setPhone(t.replace(/\D/g, '').slice(0, 10));
+                  if (phoneError) setPhoneError('');
+                }}
                 keyboardType="phone-pad"
                 maxLength={10}
               />
             </View>
+            {phoneError ? <Text style={styles.errorText}>{phoneError}</Text> : null}
           </View>
+
+          {/* Pincode Input */}
+          <View style={styles.fieldGroup}>
+            <Text style={styles.fieldLabel}>Pincode</Text>
+            <TextInput
+              style={[styles.input, pincodeError && styles.inputError]}
+              placeholder="Enter 6-digit pincode"
+              placeholderTextColor={COLORS.outline + '80'}
+              value={pincode}
+              onChangeText={(t) => {
+                setPincode(t.replace(/\D/g, '').slice(0, 6));
+                if (pincodeError) setPincodeError('');
+              }}
+              keyboardType="numeric"
+              maxLength={6}
+            />
+            {pincodeError ? <Text style={styles.errorText}>{pincodeError}</Text> : null}
+          </View>
+
+          {/* Location status */}
+          {(locationStatus === 'requesting' || locationStatus === 'granted' || locationError) && (
+            <View style={styles.locationBox}>
+              <Icon
+                name={locationError ? 'gps_off' : 'gps_fixed'}
+                size={16}
+                color={locationError ? COLORS.error : COLORS.secondary}
+              />
+              <View style={styles.locationBoxBody}>
+                <Text style={[styles.locationBoxText, locationError && { color: COLORS.onSurfaceVariant }]}>
+                  {locationError
+                    ? locationError.message || 'Location unavailable — enter your pincode manually.'
+                    : locationStatus === 'requesting'
+                    ? 'Detecting your area…'
+                    : detectedPincode
+                    ? `Area detected: ${detectedPincode}`
+                    : 'Location ready'}
+                </Text>
+                {locationError && (
+                  <View style={styles.locationBoxActions}>
+                    {onRetryLocation && (
+                      <TouchableOpacity onPress={onRetryLocation} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                        <Text style={styles.locationAction}>Retry</Text>
+                      </TouchableOpacity>
+                    )}
+                    {locationStatus === 'permanently_denied' && onOpenSettings && (
+                      <TouchableOpacity onPress={onOpenSettings} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                        <Text style={styles.locationAction}>Open Settings</Text>
+                      </TouchableOpacity>
+                    )}
+                  </View>
+                )}
+              </View>
+            </View>
+          )}
 
           {/* Request OTP Button */}
           <TouchableOpacity
             style={styles.primaryBtn}
-            onPress={() => onComplete('civilian', '834001')}
+            onPress={handleLogin}
             activeOpacity={0.85}
           >
             <Text style={styles.primaryBtnText}>Request OTP</Text>
@@ -69,7 +156,7 @@ export default function OnboardingScreen({ onComplete }) {
           {/* Aadhaar Login */}
           <TouchableOpacity
             style={styles.secondaryBtn}
-            onPress={() => onComplete('civilian', '834001')}
+            onPress={handleLogin}
             activeOpacity={0.85}
           >
             <Icon name="verified_user" size={20} color={COLORS.onSurface} />
@@ -189,6 +276,52 @@ const styles = StyleSheet.create({
     color: COLORS.onSurface,
     paddingVertical: 12,
     paddingHorizontal: 8,
+  },
+  input: {
+    ...FONTS.bodyLg,
+    color: COLORS.onSurface,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    borderRadius: RADIUS.lg,
+    paddingVertical: 12,
+    paddingHorizontal: 14,
+  },
+  inputError: {
+    borderColor: COLORS.error,
+  },
+  errorText: {
+    ...FONTS.labelSm,
+    color: COLORS.error,
+    paddingLeft: 4,
+  },
+  locationBox: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 8,
+    backgroundColor: COLORS.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant + '80',
+    borderRadius: RADIUS.lg,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+  },
+  locationBoxBody: {
+    flex: 1,
+    gap: 4,
+  },
+  locationBoxText: {
+    ...FONTS.labelSm,
+    color: COLORS.onSurfaceVariant,
+    lineHeight: 16,
+  },
+  locationBoxActions: {
+    flexDirection: 'row',
+    gap: 16,
+  },
+  locationAction: {
+    ...FONTS.labelMd,
+    color: COLORS.primary,
+    fontWeight: '600',
   },
   primaryBtn: {
     height: 48,

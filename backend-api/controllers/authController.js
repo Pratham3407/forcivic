@@ -3,6 +3,14 @@ const User = require('../models/User');
 const Admin = require('../models/Admin');
 const { JWT_SECRET } = require('../middleware/authMiddleware');
 
+// Derive district from pincode so new civilians land on the right leaderboard
+const districtFromPincode = (pincode) => {
+  if (!pincode) return 'Ranchi';
+  if (pincode.startsWith('831')) return 'Jamshedpur';
+  if (pincode.startsWith('826')) return 'Dhanbad';
+  return 'Ranchi';
+};
+
 // @desc    Request OTP for mobile authentication
 // @route   POST /api/v1/auth/request-otp
 // @access  Public
@@ -44,6 +52,7 @@ const verifyOtp = async (req, res, next) => {
         name: name || 'Ananya Roy',
         contact,
         pincode: pincode || '834001',
+        district: districtFromPincode(pincode),
         points: 240,
         verifiedReports: 8,
       });

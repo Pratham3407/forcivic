@@ -228,6 +228,129 @@ AI_SERVICE_URL=          # FastAPI service base URL, called from backend-api
  
 ## 13. Context Log (append-only — newest entry on top)
 
+### [2026-08-14 16:10] — opencode — Fix: issue markers invisible on Android (react-native-maps Fabric custom-marker regression)
+
+**Did (major):**
+- Root cause confirmed after running the app + backend live: the DATA pipeline was never the problem (all 20 live backend issues pass `hasValidCoordinates`, get 20 distinct `getIssueId` keys, priority distribution 12 critical/7 high/1 medium; real payload verified in Node against the actual modules). The markers were invisible due to a documented react-native-maps regression: **custom Marker child Views don't render on Android + New Architecture (Fabric) when `tracksViewChanges={false}` from the first frame** — the view is snapshotted before layout → blank pin (map + blue dot render, tap target exists). Exact combo affected: RN 0.81 / Expo SDK 54 / react-native-maps 1.20.x (react-native-maps issues #5877, #5836, #5909).
+- Also noted: live backend issues are all in **Gujarat (Anand/Changa, ~22.60 / 72.82, pincode 388421)** — NOT the Ranchi mock cluster. The India-fallback viewport + invisible markers both made the map look empty.
+- Fix: new `mobile-app/src/components/IssueMarker.js` implementing the community-tested workaround — starts `tracksViewChanges={true}` so the native side captures the laid-out view, flips to `false` after 600ms (`TRACK_VIEWS_CHANGE_TIMEOUT_MS`) so markers stop re-rendering. `MapScreen.js` native branch now renders `<IssueMarker>` (imports `MapView` from shim only; `Marker` binding moved into the wrapper).
+- Live run on this machine: backend started detached (port 5000, Mongo Atlas, 20 issues); Metro dev server started detached (port 8081); fetched the real Android dev bundle (HTTP 200, ~5 MB, contains `TRACK_VIEWS_CHANGE_TIMEOUT_MS` + `fitToCoordinates`). `expo export` android + web both clean; web bundle still 0 react-native-maps refs.
+- Both processes left running so the user can reload Expo Go and test immediately.
+
+**Checklist updates:** None.
+
+**Open issues / blockers:**
+- Physical-device visual confirmation still pending (user has granted location permission). Camera behavior: with GPS fix the map centers on the user (issues in Gujarat will appear around them if they're there); without a fix, the fit-to-issues camera (previous entry) frames the markers.
+- If the user's GPS location is far from all issues, centering on them shows no markers — possible future improvement: auto-fit when the user region contains no issues.
+
+**Next suggested step:**
+- User to reload the app in Expo Go on the phone and confirm pins render; then `web-app/Admin` portal.
+
+### [2026-08-14 15:40] — opencode — Fix: map stuck on whole-India viewport, no markers without GPS fix
+
+**Did (major):**
+- Root cause (reported on Android/Expo Go): the map only centered on the user's position once `useUserLocation()` delivered coordinates; with no GPS fix/permission it sat forever on `INDIA_FALLBACK_REGION` (`latitudeDelta: 38`, whole-country zoom) where all Ranchi markers overlap into one invisible speck. Marker rendering itself was fine.
+- `geocode.js`: new pure helpers — `collectBounds` (bbox over placeable coords), `fitRegionFromIssues(issues, {minDelta:0.01, maxDelta:10, paddingFactor:1.4})` → `{latitude, longitude, latitudeDelta, longitudeDelta}` or `null`, and `issuesFitZoomMeters(issues, {minMeters:300, maxMeters:20000, paddingFactor:1.4})` for the web canvas. Exported `FIT_*` constants.
+- `MapScreen.js`: `renderableIssues` + `fitRegion` (`useMemo`) now computed BEFORE `initialRegion`; `initialRegion` = user coords → `fitRegion` → `INDIA_FALLBACK_REGION` only when nothing is placeable. The native camera effect was merged: with a GPS fix it centers on the user once (unchanged); without one it calls `mapRef.fitToCoordinates(placeable, {edgePadding:{top:150,right:70,bottom:140,left:70}, animated:true})` guarded in try/catch with a fallback `animateToRegion(fitRegion)` — refits when backend issues load in (mock→live) or the filter set changes. Web canvas: `canvasZoomMeters` defaults from `issuesFitZoomMeters(issues)` (issue-spread-aware instead of fixed 2200) and a web-only effect refits when the issue set changes while GPS is absent (only when the user's zoom drifts >20% away, so manual zoom is respected).
+
+**Checklist updates:** None.
+
+**Open issues / blockers:**
+- Device behavior (fit-to-issues camera, marker tap after fit) still not exercised on hardware from this Windows machine — verified via 55 Node assertions (fit region/zoom clamp/edge cases + all prior), 30 geocode regressions, and clean `expo export` android + web (0 react-native-maps refs in web).
+- `docs/api-contracts.md` still absent (pre-existing).
+
+**Next suggested step:**
+- `web-app/Admin` portal (still empty Vite boilerplate).
+
+### [2026-08-14 15:10] — opencode — Map issue markers + working priority/status/category filters (shared source of truth)
+
+**Did (major):**
+- New `mobile-app/src/utils/issueFilters.js` (pure, Node-testable): `filterIssues(issues, {status,priority,category})` with **AND semantics**, `getPriorityLevel(score)` (≥4.5 critical / ≥3.5 high / ≥2.5 medium / else low; missing score → backend default 3.0), `getIssueId` (stable key: `_id||id||ticketId`, rejects `'undefined'`), `getCategoryOptions`, `hasValidCoordinates`, `OPEN_STATUSES` (Reported/Acknowledged/Assigned/In Progress), `DEFAULT_ISSUE_FILTERS = all/all/all`.
+- New `mobile-app/src/theme/priority.js`: `PRIORITY_VISUALS` (bg/text/border per tier — exact PriorityChip palette incl. `#ffddb8` high bg), `PRIORITY_MARKER_ICONS`, `priorityBadgeText` (non-color cues: `!`/`H`/`M`/`L` badge). `PriorityChip.js` refactored to consume it — single source so chips and markers can't drift.
+- `App.js`: added `issueFilters` state (default all/all/all so Test 1 "all issues on map" holds) + `filteredIssues = useMemo(filterIssues)` — **ONE filtered dataset drives BOTH feed list and map markers**. Feed `HomeScreen` now receives `filteredIssues`; `MapScreen` gets `issues={filteredIssues}`, `totalIssues`, `filters`, `onFiltersChange`.
+- `MapScreen.js` rewrite: the previously-decorative 3 filter chips became grouped, working controls (Status All/Open · Priority All/High/Medium/Low · Category All/<categories-from-data>) that toggle and combine with AND; markers render only issues with valid coords (`getIssueCoords`) keyed by `getIssueId` (stale markers removed on filter change via React reconciliation); markers styled by priority tier (color + icon + letter badge, critical pulse); existing bottom sheet enriched with `StatusBadge` + category + `locationName`; empty-state overlays ("No issues match your filters" + Clear filters when `totalIssues>0`); web canvas now skips no-coord issues and centers on issue centroid instead of fake pins (`centroidOfIssueCoords` added to `geocode.js`); My Location / follow / camera / permission UI untouched.
+- **Decisions:** Filters are single-value-per-group (radio) with AND across groups — matches existing chip semantics while satisfying the High+Open combo test. Category options derived from live issue data, not a second taxonomy. `my_issues` tab intentionally left on its own pincode list (separate semantics). No new dependencies, no backend changes.
+
+**Checklist updates:** None.
+
+**Open issues / blockers:**
+- `docs/api-contracts.md` still absent (pre-existing, no API change in this task).
+- Device-level verification (tap accuracy, GPS marker separation on hardware) not run here — verified via 72 Node assertions (42 filter/priority/key/centroid + 30 geocode), live-logic reasoning, and clean `expo export` web (0 react-native-maps refs) + android.
+
+**Next suggested step:**
+- `web-app/Admin` portal (still empty Vite boilerplate).
+
+### [2026-08-14 14:30] — opencode — Fix: runtime crash on Map tab (MapView.Marker removed in react-native-maps 1.20)
+
+**Did:**
+- Root cause: react-native-maps **1.20 removed the `MapView.Marker` static** — `lib/MapView.js` has no `.Marker` assignment and `lib/index.js` now exposes `Marker` as a **named export** only. `MapScreen.js` used `<MapView.Marker>`, which evaluated to `undefined` at render → "Element type is invalid … Check the render method of MapScreen" on Android.
+- Fix: `MapViewShim.native.js` now re-exports `export { default, Marker } from 'react-native-maps'`; `MapViewShim.web.js` adds `export const Marker = null` (unrendered on web). `MapScreen.js` imports `MapView, { Marker }` and renders `<Marker>` instead of `<MapView.Marker>`.
+- Verified: `expo export` android + web both compile; web bundle still contains 0 react-native-maps refs.
+
+**Checklist updates:** None.
+
+### [2026-08-14 14:15] — opencode — Live GPS location, reverse-geocoded pincode, real map
+
+**Did (major):**
+- Installed `expo-location ~19.0.8` + `react-native-maps 1.20.1` (SDK-54 pinned via `npx expo install`; expo stays `^54.0.36`, RN `0.81.5`); added `expo-location` config plugin (location-when-in-use permission string) to `mobile-app/app.json`.
+- New `mobile-app/src/hooks/useUserLocation.js`: single global location hook called once from `App.js`. Handles permission request (`canAskAgain` → permanently-denied), `getProviderStatusAsync` → services-disabled, one `watchPositionAsync` watcher (Balanced, 5s/25m), AppState re-activation refresh, `openSettings` (web-guarded), error classification, and cleanup on unmount.
+- New `mobile-app/src/services/geocode.js`: pure helpers `distanceMeters` (Haversine), `shouldReverseGeocode`, `extractPincode`, `getIssueCoords` (handles mock `coordinates{lat,lng}` AND backend GeoJSON `location.coordinates=[lng,lat]`), `bearingDegrees`.
+- Reverse-geocode flow: device `expo-location.reverseGeocodeAsync` first, backend Nominatim proxy fallback. Throttle constants: `REVERSE_GEOCODE_THRESHOLD_METERS=300`, `REVERSE_GEOCODE_MIN_INTERVAL_MS=30000` (geocode on first fix always; then only if moved ≥300m AND ≥30s elapsed), `REVERSE_GEOCODE_RETRY_INTERVAL_MS=15000` (retry earlier after a failure). Pincode stored as **string**, validated `^[1-9][0-9]{5}$` via existing `isValidPincode`; coords + pincode are **separate state**.
+- Backend: `backend-api/controllers/locationController.js` + `routes/locationRoutes.js` → `GET /api/v1/location/reverse?lat&lng` proxies OpenStreetMap Nominatim (keyless, User-Agent `ForLokCivic/1.0`, 6s AbortController timeout, 400 `INVALID_PARAMETERS` / 502), registered in `server.js`; `api.js` gains `reverseGeocode(lat, lng)` with null fallback.
+- Map: `MapScreen.js` rewritten — native `react-native-maps` (initialRegion, `showsUserLocation`, follow-mode with pan/press opt-out, markers via `MapView.Marker` with `tracksViewChanges={false}`, critical styling) on native; location-aware canvas fallback on web. `MapViewShim.native.js` / `MapViewShim.web.js` keep react-native-maps out of the web bundle (verified: 0 refs in web export, present in android export). My Location button + zoom controls + filter chips + bottom sheet preserved.
+- `App.js`: `pincode` init `'834001'` → `''`; effect syncs detected pincode into state; props wired to Onboarding/Report/Map screens. `OnboardingScreen.js` prefills pincode from detection + location status/retry/open-settings UI. `ReportIssueScreen.js` uses real coordinates (no hardcoded 23.37/85.32) + GPS status + "Use Current Location" button. `HomeScreen.js` shows "Detecting your location…" until pincode known. `Icon.js` gained `gps_fixed`, `gps_off`, `location_off`.
+
+**Decisions:**
+- Real `react-native-maps` (native) over enhancing the canvas map; web keeps the canvas fallback via platform split.
+- Geocoding is device-first + backend Nominatim proxy fallback; the backend owns the geocoder call so the app never embeds a key.
+- No hardcoded user location anywhere. `INDIA_FALLBACK_REGION` (22.9, 80.6, delta 38) in MapScreen is only the pre-GPS viewport, not a user position.
+- Location is a single `useUserLocation()` in App.js state — no separate location Context, no per-screen watchers (existing "context" = App state + props, consistent with the rest of the app).
+
+**Checklist updates:**
+- None (Section 6 items unchanged; this is a foundation feature for pincode filter / nearby-user alerts).
+
+**Open issues / blockers:**
+- Physical-device GPS/permission behavior not testable from this Windows machine — verified via bundle exports + pure-logic assertions + live backend curl only.
+- `docs/api-contracts.md` still doesn't exist (referenced by AGENTS.md §9); location endpoint is documented in `locationController.js` header comment.
+
+**Next suggested step:**
+- `web-app/Admin` portal (still empty Vite boilerplate) — status changes have no admin UI yet.
+
+
+
+**Did (major):**
+- Ran full automated E2E suite against live backend: 47/47 API checks pass (auth, RBAC-protected `/users/me`, all issue filters, geo search, create/upvote/error paths, and the complete lifecycle `Reported→Acknowledged→Assigned→In Progress→Resolved→Verified/Closed` with timeline verified).
+- Re-verified mobile-app: 16/16 validation unit tests + clean Metro web export (all 6 screens compile).
+- Fixed dead "Report an Issue" CTA on `HomeScreen.js` (wired to report tab via new `onReport` prop).
+- Fixed reporter attribution: `ReportIssueScreen.js` now sends `reportedByName` (was missing, so every report defaulted to 'Ananya Roy'); `App.js` passes the logged-in user's name.
+
+**Checklist updates:**
+- None.
+
+**Open issues / blockers:**
+- `web-app/Admin` is still an empty Vite boilerplate — status changes (admin side of the resolve flow) have no UI yet; they work via API only.
+
+### [2026-08-14 10:45] — opencode — Mobile-app field validation + live data wiring
+
+**Did (major):**
+- Added shared validation helpers (`mobile-app/src/utils/validation.js`) — 10-digit Indian mobile, 6-digit pincode, 12-digit Aadhaar, title/description/location rules. Unit-tested (16/16 pass).
+- `OnboardingScreen.js`: added real pincode field; phone + pincode validated before login; actual phone/pincode passed to App instead of hardcoded `'834001'`/dummy contact.
+- `ReportIssueScreen.js`: per-step validation blocks advancing on invalid title/description/location/pincode with inline error messages; submits real `latitude`/`longitude` matching the backend `createIssue` contract.
+- `HomeScreen.js`: rendered the previously-missing search bar (state/filter existed but no input was shown); hardened filtering against missing fields.
+- `App.js`: onboarding wires the entered phone into `verifyOtp`; backend save failures on create/upvote now surface an alert instead of silently faking success; 15s polling keeps the feed live.
+
+**Decisions:**
+- `api.js` mutations (POST) no longer silently fall back to mock data — they throw so failures are visible; GETs keep the mock fallback for offline demo. `verifyOtp` is wrapped in try/catch so login still works with the backend offline.
+
+**Checklist updates:**
+- None (no Section 6 checkbox changes).
+
+**Open issues / blockers:**
+- `web-app/Admin` is still an empty Vite boilerplate — no admin portal implemented.
+
+**Next suggested step:**
+- Build the admin dashboard (`web-app/Admin`) wired to `GET /api/v1/issues`.
+
 ### [2026-08-13 13:38] — Antigravity Agent — Implemented Node.js Backend API & Single Command Root Launcher
 
 **Did:**

@@ -1,3 +1,4 @@
+const mongoose = require('mongoose');
 const Issue = require('../models/Issue');
 const User = require('../models/User');
 
@@ -9,6 +10,16 @@ function calculatePriorityScore({ categorySeverity = 3.0, upvotes = 1, duplicate
   const communityWeight = Math.min((upvotes + duplicateReports * 2) * 0.2, 1.5);
   score += communityWeight;
   return Math.min(Math.round(score * 10) / 10, 5.0);
+}
+
+// Helper to build safe query for ticketId or _id
+function buildIssueIdQuery(id) {
+  if (!id || id === 'undefined') return null;
+  const conditions = [{ ticketId: id }];
+  if (mongoose.Types.ObjectId.isValid(id)) {
+    conditions.push({ _id: id });
+  }
+  return { $or: conditions };
 }
 
 // @desc    Get all issues with optional pincode / category / geo search
@@ -48,9 +59,13 @@ const getIssues = async (req, res, next) => {
 // @access  Public
 const getIssueById = async (req, res, next) => {
   try {
-    const issue = await Issue.findOne({
-      $or: [{ ticketId: req.params.id }, { _id: mongoose.Types.ObjectId.isValid(req.params.id) ? req.params.id : null }],
-    });
+    const query = buildIssueIdQuery(req.params.id);
+    if (!query) {
+      res.status(400);
+      throw new Error('Invalid issue ID provided');
+    }
+
+    const issue = await Issue.findOne(query);
 
     if (!issue) {
       res.status(404);
@@ -132,9 +147,13 @@ const createIssue = async (req, res, next) => {
 // @access  Public / Protected
 const upvoteIssue = async (req, res, next) => {
   try {
-    const issue = await Issue.findOne({
-      $or: [{ ticketId: req.params.id }, { _id: req.params.id }],
-    });
+    const query = buildIssueIdQuery(req.params.id);
+    if (!query) {
+      res.status(400);
+      throw new Error('Invalid issue ID provided');
+    }
+
+    const issue = await Issue.findOne(query);
 
     if (!issue) {
       res.status(404);
@@ -169,9 +188,13 @@ const updateIssueStatus = async (req, res, next) => {
   try {
     const { status, note } = req.body;
 
-    const issue = await Issue.findOne({
-      $or: [{ ticketId: req.params.id }, { _id: req.params.id }],
-    });
+    const query = buildIssueIdQuery(req.params.id);
+    if (!query) {
+      res.status(400);
+      throw new Error('Invalid issue ID provided');
+    }
+
+    const issue = await Issue.findOne(query);
 
     if (!issue) {
       res.status(404);

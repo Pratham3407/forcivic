@@ -1,8 +1,8 @@
 const mongoose = require('mongoose');
 
 const connectDB = async () => {
-  const mongoURI = process.env.MONGODB_URI || 'mongodb://127.0.0.1:27017/forcivic';
-  
+  const mongoURI = process.env.MONGODB_URI;
+
   try {
     console.log(`Connecting to MongoDB at: ${mongoURI}...`);
     await mongoose.connect(mongoURI, {
@@ -12,7 +12,7 @@ const connectDB = async () => {
   } catch (err) {
     console.warn(`Local MongoDB connection failed (${err.message}).`);
     console.log('Starting MongoMemoryServer fallback for seamless development...');
-    
+
     try {
       const { MongoMemoryServer } = require('mongodb-memory-server');
       const mongod = await MongoMemoryServer.create();

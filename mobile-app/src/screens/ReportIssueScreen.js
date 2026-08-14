@@ -3,15 +3,68 @@ import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Switch
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import { CATEGORIES, calculatePriorityScore } from '../shared/constants';
+import { isValidTitle, isValidDescription, isValidLocationName, isValidPincode } from '../utils/validation';
 
-export default function ReportIssueScreen({ existingIssues = [], onSubmitReport, onCancel }) {
+export default function ReportIssueScreen({
+  existingIssues = [],
+  userName = 'Ananya Roy',
+  defaultPincode = '',
+  coordinates = null,
+  locationStatus = 'idle',
+  locationError = null,
+  onDetectLocation = null,
+  onSubmitReport,
+  onCancel,
+}) {
   const [step, setStep] = useState(1); // 1: Category, 2: Details, 3: Location, 4: Review
   const [category, setCategory] = useState(CATEGORIES[0]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [isSafetyHazard, setIsSafetyHazard] = useState(false);
   const [locationName, setLocationName] = useState('Main Road, Ward 88');
-  const [pincode, setPincode] = useState('834001');
+  const [pincode, setPincode] = useState(defaultPincode);
+  const [errors, setErrors] = useState({});
+
+  const clearError = (key) => setErrors((prev) => ({ ...prev, [key]: undefined }));
+
+  const gpsStatusTitle =
+    coordinates
+      ? 'GPS Location Detected'
+      : locationStatus === 'requesting'
+      ? 'Detecting location…'
+      : locationStatus === 'services_disabled'
+      ? 'Location services are disabled'
+      : locationStatus === 'denied' || locationStatus === 'permanently_denied'
+      ? 'Location permission needed'
+      : locationStatus === 'error'
+      ? 'Could not detect location'
+      : 'Detect Current Location';
+
+  const gpsStatusMessage =
+    coordinates
+      ? 'Your report will be geotagged with this position.'
+      : locationError && locationError.message
+      ? locationError.message
+      : locationStatus === 'requesting'
+      ? 'Getting your coordinates…'
+      : locationStatus === 'granted' || locationStatus === 'idle'
+      ? 'Use your current location to auto-fill the pincode.'
+      : 'Tap below to retry.';
+
+  const handleNext = () => {
+    const nextErrors = {};
+    if (step === 2) {
+      if (!isValidTitle(title)) nextErrors.title = 'Title must be at least 5 characters.';
+      if (!isValidDescription(description)) nextErrors.description = 'Description must be at least 10 characters.';
+    } else if (step === 3) {
+      if (!isValidLocationName(locationName)) nextErrors.locationName = 'Enter a valid landmark or street address.';
+      if (!isValidPincode(pincode)) nextErrors.pincode = 'Enter a valid 6-digit pincode.';
+    }
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length === 0) {
+      setStep(step + 1);
+    }
+  };
 
   const calculatedScore = calculatePriorityScore({
     categorySeverity: category?.severityScore || 3.0,
@@ -23,6 +76,17 @@ export default function ReportIssueScreen({ existingIssues = [], onSubmitReport,
   });
 
   const handleSubmit = () => {
+    const nextErrors = {};
+    if (!isValidTitle(title)) nextErrors.title = 'Title must be at least 5 characters.';
+    if (!isValidDescription(description)) nextErrors.description = 'Description must be at least 10 characters.';
+    if (!isValidLocationName(locationName)) nextErrors.locationName = 'Enter a valid landmark or street address.';
+    if (!isValidPincode(pincode)) nextErrors.pincode = 'Enter a valid 6-digit pincode.';
+    setErrors(nextErrors);
+    if (Object.keys(nextErrors).length > 0) {
+      setStep(Object.keys(nextErrors).some((k) => k === 'title' || k === 'description') ? 2 : 3);
+      return;
+    }
+
     const newIssue = {
       id: `TKT-2026-${pincode}-${Math.floor(100 + Math.random() * 900)}`,
       category: category.name,
@@ -31,12 +95,15 @@ export default function ReportIssueScreen({ existingIssues = [], onSubmitReport,
       description: description || 'No detailed description provided.',
       locationName: locationName,
       pincode: pincode,
-      coordinates: { latitude: 23.37, longitude: 85.32 },
+      coordinates: coordinates || null,
+      latitude: coordinates ? coordinates.latitude : undefined,
+      longitude: coordinates ? coordinates.longitude : undefined,
       photoUrl: 'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?auto=format&fit=crop&w=800&q=80',
       status: 'Reported',
       priorityScore: calculatedScore,
       isSafetyHazard: isSafetyHazard,
-      reportedBy: { name: 'Ananya Roy', points: 240, pincode: pincode },
+      reportedByName: userName,
+      reportedBy: { name: userName, points: 240, pincode: pincode },
       upvotes: 1,
       duplicateReports: 1,
       department: category.department,
@@ -116,25 +183,33 @@ export default function ReportIssueScreen({ existingIssues = [], onSubmitReport,
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Title</Text>
               <TextInput
-                style={styles.input}
+                style={[styles.input, errors.title && styles.inputError]}
                 placeholder="e.g. Deep Pothole on Main Road Crossing"
                 placeholderTextColor={COLORS.outline}
                 value={title}
-                onChangeText={setTitle}
+                onChangeText={(t) => {
+                  setTitle(t);
+                  clearError('title');
+                }}
               />
+              {errors.title ? <Text style={styles.errorText}>{errors.title}</Text> : null}
             </View>
 
             <View style={styles.fieldGroup}>
               <Text style={styles.label}>Detailed Description</Text>
               <TextInput
-                style={[styles.input, styles.textArea]}
+                style={[styles.input, styles.textArea, errors.description && styles.inputError]}
                 placeholder="Describe the issue scale, hazard level, and exact landmark..."
                 placeholderTextColor={COLORS.outline}
                 multiline
                 numberOfLines={4}
                 value={description}
-                onChangeText={setDescription}
+                onChangeText={(t) => {
+                  setDescription(t);
+                  clearError('description');
+                }}
               />
+              {errors.description ? <Text style={styles.errorText}>{errors.description}</Text> : null}
             </View>
 
             {/* Safety Hazard Toggle */}
@@ -168,25 +243,49 @@ export default function ReportIssueScreen({ existingIssues = [], onSubmitReport,
             <View style={styles.mapCard}>
               <View style={styles.mapCardHeader}>
                 <Icon name="location_on" size={20} color={COLORS.primary} />
-                <Text style={styles.mapCardTitle}>GPS Location Detected</Text>
+                <Text style={styles.mapCardTitle}>{gpsStatusTitle}</Text>
               </View>
+              {coordinates && (
+                <Text style={styles.gpsCoords}>
+                  {coordinates.latitude.toFixed(5)}, {coordinates.longitude.toFixed(5)}
+                </Text>
+              )}
+              <Text style={styles.gpsStatusMsg}>{gpsStatusMessage}</Text>
+              <TouchableOpacity
+                style={styles.detectBtn}
+                onPress={() => onDetectLocation && onDetectLocation()}
+                activeOpacity={0.8}
+              >
+                <Icon name="gps_fixed" size={18} color={COLORS.primary} />
+                <Text style={styles.detectBtnText}>
+                  {coordinates ? 'Refresh Location' : 'Use Current Location'}
+                </Text>
+              </TouchableOpacity>
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Landmark / Street Address</Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, errors.locationName && styles.inputError]}
                   value={locationName}
-                  onChangeText={setLocationName}
+                  onChangeText={(t) => {
+                    setLocationName(t);
+                    clearError('locationName');
+                  }}
                 />
+                {errors.locationName ? <Text style={styles.errorText}>{errors.locationName}</Text> : null}
               </View>
               <View style={styles.fieldGroup}>
                 <Text style={styles.label}>Pincode</Text>
                 <TextInput
-                  style={styles.input}
+                  style={[styles.input, errors.pincode && styles.inputError]}
                   value={pincode}
-                  onChangeText={setPincode}
+                  onChangeText={(t) => {
+                    setPincode(t.replace(/\D/g, '').slice(0, 6));
+                    clearError('pincode');
+                  }}
                   keyboardType="numeric"
                   maxLength={6}
                 />
+                {errors.pincode ? <Text style={styles.errorText}>{errors.pincode}</Text> : null}
               </View>
             </View>
           </View>
@@ -247,7 +346,7 @@ export default function ReportIssueScreen({ existingIssues = [], onSubmitReport,
         )}
 
         {step < 4 ? (
-          <TouchableOpacity style={styles.nextBtn} onPress={() => setStep(step + 1)}>
+          <TouchableOpacity style={styles.nextBtn} onPress={handleNext}>
             <Text style={styles.nextBtnText}>Next Step</Text>
             <Icon name="arrow_forward" size={16} color={COLORS.onPrimary} />
           </TouchableOpacity>
@@ -295,6 +394,8 @@ const styles = StyleSheet.create({
   fieldGroup: { gap: 6 },
   label: { ...FONTS.labelLg, color: COLORS.onSurface },
   input: { backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.lg, paddingHorizontal: 14, paddingVertical: 12, ...FONTS.bodyLg, color: COLORS.onSurface },
+  inputError: { borderColor: COLORS.error },
+  errorText: { ...FONTS.labelSm, color: COLORS.error },
   textArea: { minHeight: 90, textAlignVertical: 'top' },
 
   hazardBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl },
@@ -306,6 +407,10 @@ const styles = StyleSheet.create({
   mapCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 16, gap: 16 },
   mapCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   mapCardTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
+  gpsCoords: { ...FONTS.labelMd, color: COLORS.primary },
+  gpsStatusMsg: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, marginTop: -8, lineHeight: 16 },
+  detectBtn: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.primaryFixed, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.primary + '40' },
+  detectBtnText: { ...FONTS.labelLg, color: COLORS.primary },
 
   reviewCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 16, gap: 12 },
   reviewRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },

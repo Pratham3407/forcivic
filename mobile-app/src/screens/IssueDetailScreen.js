@@ -38,7 +38,7 @@ export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
           <View style={styles.headerLeft}>
             <StatusBadge status={issue.status} />
             <Text style={styles.issueTitle}>{issue.title}</Text>
-            <Text style={styles.issueId}>#{issue.id}</Text>
+            <Text style={styles.issueId}>#{issue.ticketId || issue.id || issue._id}</Text>
           </View>
           <View style={styles.categoryIcon}>
             <Icon name="construction" size={24} color={COLORS.onPrimaryContainer} />
@@ -160,8 +160,11 @@ export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
           style={[styles.verifyBtn, verified && { backgroundColor: COLORS.secondary }]}
           onPress={() => {
             if (!verified) {
-              onUpvote(issue.id);
-              setVerified(true);
+              const targetId = issue.ticketId || issue._id || issue.id;
+              if (targetId) {
+                onUpvote(targetId);
+                setVerified(true);
+              }
             }
           }}
           activeOpacity={0.85}

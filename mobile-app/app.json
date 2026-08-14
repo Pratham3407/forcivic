@@ -26,6 +26,13 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
-    "plugins": []
+    "plugins": [
+      [
+        "expo-location",
+        {
+          "locationWhenInUsePermission": "ForCivic uses your location to show nearby civic issues and detect your area (pincode)."
+        }
+      ]
+    ]
   }
 }

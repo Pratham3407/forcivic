@@ -6,13 +6,18 @@ import Icon from '../components/Icon';
 import StatusBadge from '../components/StatusBadge';
 import PriorityChip from '../components/PriorityChip';
 
-export default function HomeScreen({ issues = [], pincode, onPincodeChange, onSelectIssue, onUpvoteIssue }) {
+export default function HomeScreen({ issues = [], pincode, onPincodeChange, onSelectIssue, onUpvoteIssue, onReport }) {
   const [search, setSearch] = useState('');
 
   const filteredIssues = issues.filter((i) => {
     if (search) {
       const q = search.toLowerCase();
-      return i.title.toLowerCase().includes(q) || i.category.toLowerCase().includes(q) || i.pincode.includes(q);
+      return (
+        (i.title || '').toLowerCase().includes(q) ||
+        (i.category || '').toLowerCase().includes(q) ||
+        (i.pincode || '').includes(q) ||
+        (i.locationName || '').toLowerCase().includes(q)
+      );
     }
     return true;
   });
@@ -25,12 +30,32 @@ export default function HomeScreen({ issues = [], pincode, onPincodeChange, onSe
           <Text style={styles.welcomeTitle}>Good Morning, Citizen</Text>
           <View style={styles.locationRow}>
             <Icon name="near_me" size={14} color={COLORS.onSurfaceVariant} />
-            <Text style={styles.locationText}>{pincode} • Ward Area</Text>
+            <Text style={styles.locationText}>
+              {pincode ? `${pincode} • Ward Area` : 'Detecting your location…'}
+            </Text>
           </View>
         </View>
         <View style={styles.avatar}>
           <Icon name="person" size={22} color={COLORS.primary} />
         </View>
+      </View>
+
+      {/* Search Bar */}
+      <View style={[styles.searchBar, SHADOWS.card]}>
+        <Icon name="search" size={20} color={COLORS.outline} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder="Search issues, category, pincode..."
+          placeholderTextColor={COLORS.outline}
+          value={search}
+          onChangeText={setSearch}
+          returnKeyType="search"
+        />
+        {search.length > 0 && (
+          <TouchableOpacity onPress={() => setSearch('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Icon name="close" size={18} color={COLORS.outline} />
+          </TouchableOpacity>
+        )}
       </View>
 
       {/* Civic Score Widget */}
@@ -70,7 +95,7 @@ export default function HomeScreen({ issues = [], pincode, onPincodeChange, onSe
       </LinearGradient>
 
       {/* Report Button */}
-      <TouchableOpacity style={styles.reportBtn} activeOpacity={0.85}>
+      <TouchableOpacity style={styles.reportBtn} activeOpacity={0.85} onPress={onReport}>
         <Icon name="add_circle" size={26} color={COLORS.onPrimary} />
         <Text style={styles.reportBtnText}>Report an Issue</Text>
       </TouchableOpacity>
@@ -97,9 +122,9 @@ export default function HomeScreen({ issues = [], pincode, onPincodeChange, onSe
         <Text style={styles.sectionLink}>View all</Text>
       </View>
 
-      {filteredIssues.slice(0, 3).map((issue) => (
+      {filteredIssues.slice(0, 3).map((issue, index) => (
         <TouchableOpacity
-          key={issue.id}
+          key={issue._id || issue.id || index}
           style={[styles.reportCard, SHADOWS.card]}
           onPress={() => onSelectIssue(issue)}
           activeOpacity={0.85}
@@ -156,6 +181,10 @@ const styles = StyleSheet.create({
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
   locationText: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
   avatar: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surfaceContainerHigh },
+
+  // Search
+  searchBar: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 24 },
+  searchInput: { flex: 1, ...FONTS.bodyMd, color: COLORS.onSurface, paddingVertical: 0 },
 
   // Civic Score
   scoreCard: { borderRadius: RADIUS.xl, padding: 16, marginBottom: 24, overflow: 'hidden' },

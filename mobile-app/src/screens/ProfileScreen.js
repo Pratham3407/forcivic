@@ -1,11 +1,45 @@
-import React from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import { MOCK_LEADERBOARD } from '../data/mockIssues';
+import { api } from '../services/api';
 
 export default function ProfileScreen({ user, userIssues = [] }) {
+  const [leaderboard, setLeaderboard] = useState([]);
+
+  // Fetch live leaderboard for the user's district
+  useEffect(() => {
+    let mounted = true;
+    api.getLeaderboard(user.district || 'Ranchi').then((data) => {
+      if (mounted && Array.isArray(data)) setLeaderboard(data);
+    });
+    return () => {
+      mounted = false;
+    };
+  }, [user.district]);
+
+  // Merge the user's current points into the board and rank everyone dynamically
+  const rankedList = (() => {
+    const base = leaderboard.length > 0 ? leaderboard : MOCK_LEADERBOARD;
+    const map = new Map(base.map((e) => [e.name, { ...e, isUser: false }]));
+    map.delete(`${user.name} (You)`);
+    map.set(user.name, {
+      ...(map.get(user.name) || {}),
+      name: user.name,
+      points: user.points || 0,
+      verified: user.verifiedReports || 0,
+      district: user.district || 'Ranchi',
+      isUser: true,
+    });
+    return Array.from(map.values())
+      .sort((a, b) => b.points - a.points)
+      .map((e, idx) => ({ ...e, rank: idx + 1 }));
+  })();
+
+  const myRank = (rankedList.find((e) => e.isUser) || {}).rank || user.rank || 4;
+
   return (
     <ScrollView style={styles.root} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
       {/* User Hero Card */}
@@ -31,7 +65,7 @@ export default function ProfileScreen({ user, userIssues = [] }) {
           </View>
           <View style={styles.scoreBannerBadge}>
             <Icon name="verified" size={16} color={COLORS.onPrimaryContainer} />
-            <Text style={styles.scoreBannerBadgeText}>Rank #{user.rank || 4} District Leaderboard</Text>
+            <Text style={styles.scoreBannerBadgeText}>Rank #{myRank} District Leaderboard</Text>
           </View>
         </LinearGradient>
       </View>
@@ -73,7 +107,7 @@ export default function ProfileScreen({ user, userIssues = [] }) {
       {/* District Leaderboard */}
       <Text style={styles.sectionHeading}>District Leaderboard ({user.district || 'Ranchi'})</Text>
       <View style={[styles.leaderboardCard, SHADOWS.card]}>
-        {MOCK_LEADERBOARD.map((item) => (
+        {rankedList.slice(0, 10).map((item) => (
           <View
             key={item.rank}
             style={[styles.leaderRow, item.isUser && styles.leaderRowUser]}

@@ -1,29 +1,16 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
-import { COLORS, FONTS, RADIUS } from '../theme/colors';
+import { FONTS, RADIUS } from '../theme/colors';
+import { PRIORITY_VISUALS } from '../theme/priority';
+import { getPriorityLevel } from '../utils/issueFilters';
 
 export default function PriorityChip({ score }) {
-  let bg = COLORS.surfaceContainer;
-  let text = COLORS.onSurfaceVariant;
-  let label = 'Normal';
-
-  if (score >= 4.5) {
-    bg = COLORS.errorContainer;
-    text = COLORS.onErrorContainer;
-    label = 'URGENT';
-  } else if (score >= 3.5) {
-    bg = '#ffddb8';
-    text = COLORS.tertiary;
-    label = 'High';
-  } else if (score >= 2.5) {
-    bg = COLORS.primaryFixed;
-    text = COLORS.primary;
-    label = 'Medium';
-  }
+  const level = getPriorityLevel(score);
+  const visuals = PRIORITY_VISUALS[level.key];
 
   return (
-    <View style={[styles.chip, { backgroundColor: bg }]}>
-      <Text style={[styles.text, { color: text }]}>{label}</Text>
+    <View style={[styles.chip, { backgroundColor: visuals.bg }]}>
+      <Text style={[styles.text, { color: visuals.text }]}>{visuals.label}</Text>
     </View>
   );
 }

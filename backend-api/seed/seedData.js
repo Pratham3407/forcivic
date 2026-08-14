@@ -1,3 +1,5 @@
+const path = require('path');
+const dotenv = require('dotenv');
 const connectDB = require('../config/db');
 const User = require('../models/User');
 const Admin = require('../models/Admin');
@@ -126,3 +128,18 @@ const seedData = async () => {
 };
 
 module.exports = seedData;
+
+// Allow `npm run seed` to run standalone (connect + seed + exit)
+if (require.main === module) {
+  dotenv.config({ path: path.join(__dirname, '..', '.env') });
+
+  const run = async () => {
+    await connectDB();
+    await seedData();
+    process.exit(0);
+  };
+  run().catch((err) => {
+    console.error('Seed failed:', err.message);
+    process.exit(1);
+  });
+}

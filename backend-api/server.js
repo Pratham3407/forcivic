@@ -1,5 +1,6 @@
 const express = require('express');
 const http = require('http');
+const path = require('path');
 const cors = require('cors');
 const dotenv = require('dotenv');
 const { Server } = require('socket.io');
@@ -7,7 +8,8 @@ const connectDB = require('./config/db');
 const seedData = require('./seed/seedData');
 const { errorHandler } = require('./middleware/errorMiddleware');
 
-dotenv.config();
+// Load env vars from backend-api/.env first, then atlas-credentials.env as fallback
+dotenv.config({ path: path.join(__dirname, '.env') });
 
 const app = express();
 const server = http.createServer(app);
@@ -30,6 +32,7 @@ app.use(express.json());
 app.use('/api/v1/auth', require('./routes/authRoutes'));
 app.use('/api/v1/issues', require('./routes/issueRoutes'));
 app.use('/api/v1/users', require('./routes/userRoutes'));
+app.use('/api/v1/location', require('./routes/locationRoutes'));
 
 // Health check endpoint
 app.get('/health', (req, res) => {
@@ -53,7 +56,7 @@ const PORT = process.env.PORT || 5000;
 const startServer = async () => {
   await connectDB();
   await seedData();
-  
+
   server.listen(PORT, () => {
     console.log(`=======================================================`);
     console.log(`  ForLok REST API Server running on port ${PORT}`);
