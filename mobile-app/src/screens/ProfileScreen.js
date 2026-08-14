@@ -1,299 +1,137 @@
 import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
+import { View, Text, ScrollView, StyleSheet, TouchableOpacity } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
-import { MOCK_LEADERBOARD } from '../data/mockIssues';
 import Icon from '../components/Icon';
+import { MOCK_LEADERBOARD } from '../data/mockIssues';
 
-export default function ProfileScreen({ user, userIssues }) {
-  const totalReports = userIssues?.length || 0;
-  const resolvedReports = userIssues?.filter(i => i.status === 'Resolved' || i.status === 'Verified/Closed').length || 0;
-
-  const progressPercent = user.points > 0 ? Math.min((user.points / 500) * 100, 100) : 0;
-
+export default function ProfileScreen({ user, userIssues = [] }) {
   return (
-    <ScrollView style={styles.container} contentContainerStyle={styles.content}>
-      {/* Profile Hero */}
-      <LinearGradient
-        colors={[COLORS.primary, COLORS.primaryContainer, COLORS.primaryLight]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.heroSection}
-      >
-        <View style={styles.avatarContainer}>
-          <View style={styles.avatar}>
-            <Text style={{ fontSize: 30 }}>👤</Text>
-          </View>
-          <View style={styles.rankBadge}>
-            <Text style={styles.rankText}>#{user.rank}</Text>
-          </View>
+    <ScrollView style={styles.root} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      {/* User Hero Card */}
+      <View style={[styles.heroCard, SHADOWS.card]}>
+        <View style={styles.avatarCircle}>
+          <Icon name="person" size={32} color={COLORS.primary} />
         </View>
-
         <Text style={styles.userName}>{user.name}</Text>
-        <View style={styles.roleRow}>
-          <View style={styles.rolePill}>
-            <View style={[styles.roleDot, { backgroundColor: user.role === 'civilian' ? COLORS.lime : COLORS.info }]} />
-            <Text style={styles.roleLabel}>
-              {user.role === 'civilian' ? 'Citizen Reporter' : 'Admin'}
+        <Text style={styles.userRole}>
+          {user.role === 'civilian' ? 'Verified Citizen' : 'District Admin'} • {user.district} ({user.pincode})
+        </Text>
+
+        {/* Civic Score Banner */}
+        <LinearGradient
+          colors={[COLORS.gradientStart, COLORS.gradientEnd]}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={styles.scoreBanner}
+        >
+          <View style={styles.scoreBannerLeft}>
+            <Text style={styles.scoreBannerLabel}>CIVIC POINTS</Text>
+            <Text style={styles.scoreBannerVal}>{user.points} pts</Text>
+          </View>
+          <View style={styles.scoreBannerBadge}>
+            <Icon name="verified" size={16} color={COLORS.onPrimaryContainer} />
+            <Text style={styles.scoreBannerBadgeText}>Rank #{user.rank || 4} District Leaderboard</Text>
+          </View>
+        </LinearGradient>
+      </View>
+
+      {/* Metrics Row */}
+      <View style={styles.metricsRow}>
+        <View style={[styles.metricBox, SHADOWS.card]}>
+          <Text style={styles.metricVal}>{user.verifiedReports || 8}</Text>
+          <Text style={styles.metricLabel}>Verified Reports</Text>
+        </View>
+        <View style={[styles.metricBox, SHADOWS.card]}>
+          <Text style={styles.metricVal}>{userIssues.length}</Text>
+          <Text style={styles.metricLabel}>Total Submitted</Text>
+        </View>
+        <View style={[styles.metricBox, SHADOWS.card]}>
+          <Text style={styles.metricVal}>100%</Text>
+          <Text style={styles.metricLabel}>Accuracy Rate</Text>
+        </View>
+      </View>
+
+      {/* Badges Section */}
+      <Text style={styles.sectionHeading}>Earned Civic Badges</Text>
+      <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.badgeScroll}>
+        {(user.badges || [
+          { title: 'Pothole Sentinel', icon: 'construction', date: 'Jul 2026' },
+          { title: 'Civic Guardian', icon: 'verified_user', date: 'Aug 2026' },
+          { title: 'Verified Spotter', icon: 'check_circle', date: 'Aug 2026' }
+        ]).map((b, i) => (
+          <View key={i} style={[styles.badgeCard, SHADOWS.card]}>
+            <View style={styles.badgeIconCircle}>
+              <Icon name={b.icon || 'verified'} size={24} color={COLORS.primary} />
+            </View>
+            <Text style={styles.badgeTitle}>{b.title}</Text>
+            <Text style={styles.badgeDate}>{b.date}</Text>
+          </View>
+        ))}
+      </ScrollView>
+
+      {/* District Leaderboard */}
+      <Text style={styles.sectionHeading}>District Leaderboard ({user.district || 'Ranchi'})</Text>
+      <View style={[styles.leaderboardCard, SHADOWS.card]}>
+        {MOCK_LEADERBOARD.map((item) => (
+          <View
+            key={item.rank}
+            style={[styles.leaderRow, item.isUser && styles.leaderRowUser]}
+          >
+            <Text style={[styles.leaderRank, item.rank <= 3 && { color: COLORS.primary, fontWeight: '700' }]}>
+              #{item.rank}
             </Text>
-          </View>
-          <Text style={styles.metaText}>📍 {user.district}, {user.state}</Text>
-        </View>
-
-        {/* Points Progress */}
-        <View style={styles.pointsCard}>
-          <View style={styles.pointsHeader}>
-            <Text style={styles.pointsTitle}>🏆 Civic Points</Text>
-            <Text style={styles.pointsValue}>{user.points}</Text>
-          </View>
-          <View style={styles.progressBarBg}>
-            <View style={[styles.progressBarFill, { width: `${progressPercent}%` }]} />
-          </View>
-          <Text style={styles.progressLabel}>
-            {500 - user.points > 0 ? `${500 - user.points} more to reach Gold Tier` : '🎉 Gold Tier Achieved!'}
-          </Text>
-        </View>
-      </LinearGradient>
-
-      {/* Stats Grid */}
-      <View style={styles.statsGrid}>
-        {[
-          { icon: '📋', val: totalReports, label: 'Reports Filed', color: COLORS.info },
-          { icon: '✅', val: user.verifiedReports, label: 'Verified', color: COLORS.success },
-          { icon: '🏆', val: `#${user.rank}`, label: 'District Rank', color: COLORS.warning },
-          { icon: '⭐', val: resolvedReports, label: 'Resolved', color: '#8B5CF6' },
-        ].map((stat, idx) => (
-          <View key={idx} style={styles.statCard}>
-            <Text style={{ fontSize: 20 }}>{stat.icon}</Text>
-            <Text style={[styles.statVal, { color: stat.color }]}>{stat.val}</Text>
-            <Text style={styles.statLabel}>{stat.label}</Text>
+            <View style={styles.leaderInfo}>
+              <Text style={[styles.leaderName, item.isUser && { fontWeight: '700', color: COLORS.primary }]}>
+                {item.name}
+              </Text>
+              <Text style={styles.leaderSub}>{item.verified} verified issues • {item.district}</Text>
+            </View>
+            <Text style={styles.leaderPoints}>{item.points} pts</Text>
           </View>
         ))}
       </View>
 
-      {/* Badges */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>🎖️ Badges Earned</Text>
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.badgeRow}>
-          {user.badges?.map((badge, idx) => (
-            <View key={idx} style={styles.badgeCard}>
-              <View style={styles.badgeIcon}>
-                <Text style={{ fontSize: 22 }}>
-                  {badge.title.includes('Pothole') ? '🛡️' :
-                   badge.title.includes('Guardian') ? '🏅' : '✅'}
-                </Text>
-              </View>
-              <Text style={styles.badgeTitle}>{badge.title}</Text>
-              <Text style={styles.badgeDate}>{badge.date}</Text>
-            </View>
-          ))}
-        </ScrollView>
-      </View>
-
-      {/* Leaderboard */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>🏅 District Leaderboard</Text>
-        <View style={styles.leaderboardCard}>
-          {MOCK_LEADERBOARD.map((entry) => (
-            <View
-              key={entry.rank}
-              style={[styles.leaderRow, entry.isUser && styles.leaderRowUser]}
-            >
-              <View style={[styles.leaderRank, entry.rank <= 3 && styles.leaderRankTop]}>
-                <Text style={[styles.leaderRankText, entry.rank <= 3 && { color: '#FFF' }]}>
-                  {entry.rank <= 3 ? ['🥇','🥈','🥉'][entry.rank-1] : `#${entry.rank}`}
-                </Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.leaderName, entry.isUser && { color: COLORS.primary }]}>
-                  {entry.name}
-                </Text>
-                <Text style={styles.leaderDistrict}>{entry.district} · {entry.verified} verified</Text>
-              </View>
-              <Text style={styles.leaderPoints}>{entry.points}</Text>
-              <Text style={styles.leaderPtsLabel}>pts</Text>
-            </View>
-          ))}
-        </View>
-      </View>
-
-      {/* Quick Actions */}
-      <View style={styles.section}>
-        <Text style={styles.sectionTitle}>⚙️ Quick Actions</Text>
-        {[
-          { icon: '📍', label: 'Change Default Pincode', desc: `Currently: ${user.pincode}` },
-          { icon: '🔔', label: 'Notification Settings', desc: 'Manage alerts' },
-          { icon: 'ℹ️', label: 'About ForLok', desc: 'v1.0.0 · SIH25031' },
-        ].map((action, idx) => (
-          <TouchableOpacity key={idx} style={styles.actionRow} activeOpacity={0.8}>
-            <Text style={{ fontSize: 18 }}>{action.icon}</Text>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.actionLabel}>{action.label}</Text>
-              <Text style={styles.actionDesc}>{action.desc}</Text>
-            </View>
-            <Icon name="chevronRight" size={16} color={COLORS.textLow} />
-          </TouchableOpacity>
-        ))}
-      </View>
+      <View style={{ height: 40 }} />
     </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  content: { paddingBottom: 40 },
-  heroSection: {
-    padding: 20,
-    paddingTop: 24,
-    borderBottomLeftRadius: RADIUS.xl,
-    borderBottomRightRadius: RADIUS.xl,
-    alignItems: 'center',
-  },
-  avatarContainer: { position: 'relative', marginBottom: 12 },
-  avatar: {
-    width: 72,
-    height: 72,
-    borderRadius: 36,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 3,
-    borderColor: COLORS.lime,
-  },
-  rankBadge: {
-    position: 'absolute',
-    bottom: -4,
-    right: -4,
-    backgroundColor: COLORS.lime,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADIUS.full,
-    borderWidth: 2,
-    borderColor: COLORS.primary,
-  },
-  rankText: { fontSize: 11, color: COLORS.primary, ...FONTS.headlineBold },
-  userName: { color: '#FFF', fontSize: 20, ...FONTS.headlineBold },
-  roleRow: { flexDirection: 'row', alignItems: 'center', gap: 12, marginTop: 6 },
-  rolePill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADIUS.full,
-  },
-  roleDot: { width: 6, height: 6, borderRadius: 3 },
-  roleLabel: { color: 'rgba(255,255,255,0.8)', fontSize: 11, ...FONTS.bodyMedium },
-  metaText: { color: 'rgba(255,255,255,0.5)', fontSize: 11 },
-  pointsCard: {
-    width: '100%',
-    backgroundColor: 'rgba(255,255,255,0.08)',
-    borderRadius: RADIUS.lg,
-    padding: 14,
-    marginTop: 16,
-    borderWidth: 1,
-    borderColor: 'rgba(255,255,255,0.1)',
-  },
-  pointsHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 10 },
-  pointsTitle: { color: 'rgba(255,255,255,0.7)', fontSize: 12, ...FONTS.captionBold },
-  pointsValue: { color: COLORS.lime, fontSize: 22, ...FONTS.headlineBold },
-  progressBarBg: {
-    height: 6,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    borderRadius: 3,
-    overflow: 'hidden',
-  },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: COLORS.lime,
-    borderRadius: 3,
-  },
-  progressLabel: { color: 'rgba(255,255,255,0.5)', fontSize: 10, marginTop: 6, textAlign: 'center' },
-  statsGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    paddingHorizontal: 16,
-    marginTop: -8,
-    gap: 10,
-  },
-  statCard: {
-    width: '47%',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.md,
-    padding: 14,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.slateBorder,
-    ...SHADOWS.card,
-  },
-  statVal: { fontSize: 22, ...FONTS.headlineBold, marginTop: 4 },
-  statLabel: { fontSize: 11, color: COLORS.textLow, marginTop: 2, ...FONTS.captionBold },
-  section: { marginTop: 24, paddingHorizontal: 16 },
-  sectionTitle: { fontSize: 15, color: COLORS.textHigh, ...FONTS.titleBold, marginBottom: 12 },
-  badgeRow: { gap: 12 },
-  badgeCard: {
-    width: 100,
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.md,
-    padding: 12,
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.slateBorder,
-    ...SHADOWS.card,
-  },
-  badgeIcon: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: COLORS.surfaceDim,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 6,
-  },
-  badgeTitle: { fontSize: 11, color: COLORS.textHigh, textAlign: 'center', ...FONTS.titleBold },
-  badgeDate: { fontSize: 9, color: COLORS.textLow, marginTop: 2 },
-  leaderboardCard: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    overflow: 'hidden',
-    borderWidth: 1,
-    borderColor: COLORS.slateBorder,
-  },
-  leaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    padding: 12,
-    gap: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.surfaceDim,
-  },
-  leaderRowUser: { backgroundColor: COLORS.primary + '08' },
-  leaderRank: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: COLORS.surfaceDim,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  leaderRankTop: { backgroundColor: COLORS.primary },
-  leaderRankText: { fontSize: 12, color: COLORS.textMid, ...FONTS.headlineBold },
-  leaderName: { fontSize: 13, color: COLORS.textHigh, ...FONTS.titleBold },
-  leaderDistrict: { fontSize: 10, color: COLORS.textLow, marginTop: 1 },
-  leaderPoints: { fontSize: 16, color: COLORS.primary, ...FONTS.headlineBold },
-  leaderPtsLabel: { fontSize: 10, color: COLORS.textLow, ...FONTS.captionBold },
-  actionRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: COLORS.surface,
-    padding: 14,
-    borderRadius: RADIUS.md,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: COLORS.slateBorder,
-  },
-  actionLabel: { fontSize: 13, color: COLORS.textHigh, ...FONTS.titleBold },
-  actionDesc: { fontSize: 11, color: COLORS.textLow, marginTop: 1 },
+  root: { flex: 1, backgroundColor: COLORS.bg },
+  content: { padding: 16 },
+
+  heroCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 20, alignItems: 'center', marginBottom: 20 },
+  avatarCircle: { width: 64, height: 64, borderRadius: 32, backgroundColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center', marginBottom: 12 },
+  userName: { ...FONTS.headlineSm, color: COLORS.onSurface },
+  userRole: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginTop: 2, marginBottom: 16 },
+
+  scoreBanner: { width: '100%', borderRadius: RADIUS.xl, padding: 16, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  scoreBannerLeft: { gap: 2 },
+  scoreBannerLabel: { ...FONTS.labelSm, color: COLORS.onPrimary, opacity: 0.8, letterSpacing: 1 },
+  scoreBannerVal: { ...FONTS.headlineSm, color: COLORS.onPrimary, fontWeight: '700' },
+  scoreBannerBadge: { backgroundColor: COLORS.primaryContainer, paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADIUS.full, flexDirection: 'row', alignItems: 'center', gap: 6 },
+  scoreBannerBadgeText: { ...FONTS.labelSm, color: COLORS.onPrimaryContainer },
+
+  metricsRow: { flexDirection: 'row', gap: 12, marginBottom: 24 },
+  metricBox: { flex: 1, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 14, alignItems: 'center' },
+  metricVal: { ...FONTS.headlineSm, color: COLORS.primary, fontWeight: '700' },
+  metricLabel: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, marginTop: 4, textAlign: 'center' },
+
+  sectionHeading: { ...FONTS.headlineSm, color: COLORS.onSurface, marginBottom: 12 },
+
+  badgeScroll: { marginBottom: 24, flexDirection: 'row' },
+  badgeCard: { width: 130, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 14, alignItems: 'center', marginRight: 12 },
+  badgeIconCircle: { width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  badgeTitle: { ...FONTS.labelLg, color: COLORS.onSurface, textAlign: 'center', fontSize: 13 },
+  badgeDate: { ...FONTS.labelSm, color: COLORS.outline, marginTop: 4 },
+
+  leaderboardCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, overflow: 'hidden' },
+  leaderRow: { flexDirection: 'row', alignItems: 'center', padding: 14, borderBottomWidth: 1, borderBottomColor: COLORS.outlineVariant + '40', gap: 12 },
+  leaderRowUser: { backgroundColor: COLORS.primaryFixed + '20' },
+  leaderRank: { ...FONTS.labelLg, color: COLORS.onSurfaceVariant, width: 28 },
+  leaderInfo: { flex: 1, gap: 2 },
+  leaderName: { ...FONTS.labelLg, color: COLORS.onSurface },
+  leaderSub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, fontSize: 12 },
+  leaderPoints: { ...FONTS.labelLg, color: COLORS.primary, fontWeight: '700' },
 });

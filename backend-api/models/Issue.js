@@ -1,0 +1,69 @@
+const mongoose = require('mongoose');
+
+const TimelineSchema = new mongoose.Schema({
+  status: { type: String, required: true },
+  time: { type: String, required: true },
+  note: { type: String, default: '' },
+});
+
+const IssueSchema = new mongoose.Schema(
+  {
+    ticketId: { type: String, required: true, unique: true },
+    category: { type: String, required: true },
+    categoryId: { type: String, required: true },
+    title: { type: String, required: true, trim: true },
+    description: { type: String, required: true },
+    locationName: { type: String, required: true },
+    pincode: { type: String, required: true, index: true },
+    location: {
+      type: {
+        type: String,
+        enum: ['Point'],
+        default: 'Point',
+      },
+      coordinates: {
+        type: [Number], // [longitude, latitude]
+        required: true,
+      },
+    },
+    photoUrl: { type: String },
+    resolutionPhotoUrl: { type: String },
+    status: {
+      type: String,
+      enum: ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed'],
+      default: 'Reported',
+      index: true,
+    },
+    priorityScore: { type: Number, default: 3.0, index: true },
+    isSafetyHazard: { type: Boolean, default: false },
+    reportedBy: {
+      name: String,
+      contact: String,
+      pincode: String,
+      userId: { type: mongoose.Schema.Types.ObjectId, ref: 'User' },
+    },
+    upvotes: { type: Number, default: 1 },
+    upvotedBy: [{ type: String }],
+    duplicateReports: { type: Number, default: 1 },
+    department: { type: String, required: true },
+    assignedWorker: {
+      name: String,
+      contact: String,
+      workerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Worker' },
+    },
+    officerInCharge: {
+      name: String,
+      contact: String,
+    },
+    slaHoursTotal: { type: Number, default: 48 },
+    slaHoursRemaining: { type: Number, default: 48 },
+    reportedAt: { type: String, default: () => new Date().toLocaleString() },
+    timeline: [TimelineSchema],
+  },
+  { timestamps: true }
+);
+
+// 2dsphere index for geospatial location queries
+IssueSchema.index({ location: '2dsphere' });
+
+module.exports = mongoose.model('Issue', IssueSchema);

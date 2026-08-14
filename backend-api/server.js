@@ -1,0 +1,66 @@
+const express = require('express');
+const http = require('http');
+const cors = require('cors');
+const dotenv = require('dotenv');
+const { Server } = require('socket.io');
+const connectDB = require('./config/db');
+const seedData = require('./seed/seedData');
+const { errorHandler } = require('./middleware/errorMiddleware');
+
+dotenv.config();
+
+const app = express();
+const server = http.createServer(app);
+
+// Socket.io for real-time status updates & alert notifications
+const io = new Server(server, {
+  cors: {
+    origin: '*',
+    methods: ['GET', 'POST', 'PATCH', 'DELETE'],
+  },
+});
+
+app.set('socketio', io);
+
+// Middleware
+app.use(cors());
+app.use(express.json());
+
+// Routes
+app.use('/api/v1/auth', require('./routes/authRoutes'));
+app.use('/api/v1/issues', require('./routes/issueRoutes'));
+app.use('/api/v1/users', require('./routes/userRoutes'));
+
+// Health check endpoint
+app.get('/health', (req, res) => {
+  res.json({ status: 'ok', service: 'ForLok Backend API', timestamp: new Date() });
+});
+
+// Error handling middleware
+app.use(errorHandler);
+
+// Socket.io connection handling
+io.on('connection', (socket) => {
+  console.log(`[Socket.io] Client connected: ${socket.id}`);
+  socket.on('disconnect', () => {
+    console.log(`[Socket.io] Client disconnected: ${socket.id}`);
+  });
+});
+
+const PORT = process.env.PORT || 5000;
+
+// Start server & connect DB
+const startServer = async () => {
+  await connectDB();
+  await seedData();
+  
+  server.listen(PORT, () => {
+    console.log(`=======================================================`);
+    console.log(`  ForLok REST API Server running on port ${PORT}`);
+    console.log(`  Health Check: http://localhost:${PORT}/health`);
+    console.log(`  API Base URL: http://localhost:${PORT}/api/v1`);
+    console.log(`=======================================================`);
+  });
+};
+
+startServer();

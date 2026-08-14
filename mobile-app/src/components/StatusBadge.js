@@ -1,36 +1,36 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { COLORS, FONTS, RADIUS } from '../theme/colors';
-import { STATUS_COLORS } from '../shared/constants';
 
-export default function StatusBadge({ status = 'Reported' }) {
-  const config = STATUS_COLORS[status] || { bg: '#E2E8F0', text: '#334155' };
+const STATUS_STYLES = {
+  Reported: { bg: COLORS.primaryFixed, text: COLORS.primary },
+  Acknowledged: { bg: COLORS.surfaceContainerHigh, text: COLORS.onSurface },
+  Assigned: { bg: COLORS.surfaceContainerHigh, text: COLORS.onSurface },
+  'In Progress': { bg: COLORS.secondaryContainer, text: COLORS.onSecondaryContainer },
+  Resolved: { bg: COLORS.secondaryContainer, text: COLORS.onSecondaryContainer },
+  'Verified/Closed': { bg: COLORS.secondaryContainer, text: COLORS.onSecondaryContainer },
+};
 
+export default function StatusBadge({ status }) {
+  const s = STATUS_STYLES[status] || STATUS_STYLES.Reported;
   return (
-    <View style={[styles.badge, { backgroundColor: config.bg }]}>
-      <View style={[styles.dot, { backgroundColor: config.text }]} />
-      <Text style={[styles.text, { color: config.text }]}>{status}</Text>
+    <View style={[styles.badge, { backgroundColor: s.bg }]}>
+      <Text style={[styles.text, { color: s.text }]}>
+        {status}
+      </Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   badge: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.full,
-    gap: 5,
-    alignSelf: 'flex-start',
-  },
-  dot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: RADIUS.sm,
   },
   text: {
-    fontSize: 11,
-    ...FONTS.titleBold,
+    ...FONTS.labelSm,
+    fontWeight: '700',
+    textTransform: 'uppercase',
   },
 });

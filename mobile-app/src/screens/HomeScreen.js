@@ -1,234 +1,209 @@
 import React, { useState } from 'react';
-import { View, Text, StyleSheet, FlatList, TouchableOpacity, Image, TextInput, Platform } from 'react-native';
+import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet, TextInput } from 'react-native';
+import { LinearGradient } from 'expo-linear-gradient';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
-import { CATEGORIES } from '../shared/constants';
-import PriorityChip from '../components/PriorityChip';
-import StatusBadge from '../components/StatusBadge';
 import Icon from '../components/Icon';
+import StatusBadge from '../components/StatusBadge';
+import PriorityChip from '../components/PriorityChip';
 
-export default function HomeScreen({ issues, onSelectIssue, onUpvoteIssue }) {
-  const [selectedCategory, setSelectedCategory] = useState('all');
-  const [searchQuery, setSearchQuery] = useState('');
+export default function HomeScreen({ issues = [], pincode, onPincodeChange, onSelectIssue, onUpvoteIssue }) {
+  const [search, setSearch] = useState('');
 
-  const filtered = issues.filter((issue) => {
-    const matchCat = selectedCategory === 'all' || issue.categoryId === selectedCategory;
-    const matchSearch =
-      !searchQuery ||
-      issue.title.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      issue.locationName.toLowerCase().includes(searchQuery.toLowerCase()) ||
-      issue.id.toLowerCase().includes(searchQuery.toLowerCase());
-    return matchCat && matchSearch;
+  const filteredIssues = issues.filter((i) => {
+    if (search) {
+      const q = search.toLowerCase();
+      return i.title.toLowerCase().includes(q) || i.category.toLowerCase().includes(q) || i.pincode.includes(q);
+    }
+    return true;
   });
 
-  const renderCategoryChip = ({ item }) => {
-    const isActive = selectedCategory === item.id;
-    return (
-      <TouchableOpacity
-        style={[styles.catChip, isActive && styles.catChipActive]}
-        onPress={() => setSelectedCategory(item.id)}
-        activeOpacity={0.8}
-      >
-        <Text style={[styles.catText, isActive && styles.catTextActive]}>{item.name}</Text>
-      </TouchableOpacity>
-    );
-  };
-
-  const renderIssue = ({ item }) => (
-    <TouchableOpacity
-      style={styles.card}
-      onPress={() => onSelectIssue(item)}
-      activeOpacity={0.92}
-    >
-      {/* Card Header */}
-      <View style={styles.cardHeader}>
-        <View style={styles.cardMeta}>
-          <Text style={styles.ticketId}>{item.id}</Text>
-          <View style={styles.catTag}>
-            <Text style={styles.catTagText}>{item.category}</Text>
-          </View>
-        </View>
-        <PriorityChip score={item.priorityScore} isSafetyHazard={item.isSafetyHazard} />
-      </View>
-
-      {/* Title & Location */}
-      <Text style={styles.cardTitle}>{item.title}</Text>
-      <View style={styles.locationRow}>
-        <Icon name="pin" size={12} />
-        <Text style={styles.locationText}>{item.locationName}</Text>
-      </View>
-
-      {/* Image */}
-      {item.photoUrl ? (
-        <Image source={{ uri: item.photoUrl }} style={styles.cardImage} resizeMode="cover" />
-      ) : null}
-
-      {/* Description */}
-      <Text style={styles.cardDesc} numberOfLines={2}>{item.description}</Text>
-
-      {/* Footer */}
-      <View style={styles.cardFooter}>
-        <StatusBadge status={item.status} />
-        <View style={styles.footerRight}>
-          <View style={styles.slaBox}>
-            <Icon name="clock" size={11} />
-            <Text style={styles.slaText}>{item.slaHoursRemaining}h left</Text>
-          </View>
-          <TouchableOpacity
-            style={styles.upvoteBtn}
-            onPress={() => onUpvoteIssue(item.id)}
-            activeOpacity={0.7}
-          >
-            <Text style={styles.upvoteArrow}>▲</Text>
-            <Text style={styles.upvoteCount}>{item.upvotes}</Text>
-          </TouchableOpacity>
-        </View>
-      </View>
-    </TouchableOpacity>
-  );
-
   return (
-    <View style={styles.container}>
-      {/* Search */}
-      <View style={styles.searchContainer}>
-        <View style={styles.searchRow}>
-          <Icon name="search" size={14} />
-          <TextInput
-            style={styles.searchInput}
-            placeholder="Search issues, areas, or ticket IDs..."
-            placeholderTextColor={COLORS.textLow}
-            value={searchQuery}
-            onChangeText={setSearchQuery}
-          />
+    <ScrollView style={styles.root} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      {/* Welcome Section */}
+      <View style={styles.welcomeRow}>
+        <View style={styles.welcomeText}>
+          <Text style={styles.welcomeTitle}>Good Morning, Citizen</Text>
+          <View style={styles.locationRow}>
+            <Icon name="near_me" size={14} color={COLORS.onSurfaceVariant} />
+            <Text style={styles.locationText}>{pincode} • Ward Area</Text>
+          </View>
+        </View>
+        <View style={styles.avatar}>
+          <Icon name="person" size={22} color={COLORS.primary} />
         </View>
       </View>
 
-      {/* Category Filter */}
-      <FlatList
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        data={[{ id: 'all', name: 'All' }, ...CATEGORIES]}
-        keyExtractor={(i) => i.id}
-        renderItem={renderCategoryChip}
-        contentContainerStyle={styles.catList}
-        style={styles.catScroll}
-      />
-
-      {/* Issues */}
-      <FlatList
-        data={filtered}
-        keyExtractor={(i) => i.id}
-        renderItem={renderIssue}
-        contentContainerStyle={styles.listContent}
-        ListEmptyComponent={
-          <View style={styles.emptyBox}>
-            <Text style={{ fontSize: 36 }}>🔍</Text>
-            <Text style={styles.emptyTitle}>No Issues Found</Text>
-            <Text style={styles.emptyDesc}>Adjust your filter or search query</Text>
+      {/* Civic Score Widget */}
+      <LinearGradient
+        colors={[COLORS.gradientStart, COLORS.gradientEnd]}
+        start={{ x: 0, y: 0 }}
+        end={{ x: 1, y: 1 }}
+        style={styles.scoreCard}
+      >
+        <View style={styles.scoreContent}>
+          <View>
+            <Text style={styles.scoreLabel}>CIVIC SCORE</Text>
+            <Text style={styles.scoreValue}>
+              1,240 <Text style={styles.scorePts}>pts</Text>
+            </Text>
+            <View style={styles.scoreBadge}>
+              <Icon name="verified" size={12} color={COLORS.onPrimaryContainer} />
+              <Text style={styles.scoreBadgeText}>Elite Citizen</Text>
+            </View>
           </View>
-        }
-      />
-    </View>
+          <View style={styles.scoreRight}>
+            <View style={styles.badgeRow}>
+              <View style={[styles.badgeCircle, { backgroundColor: COLORS.gradientEnd }]}>
+                <Icon name="add_road" size={16} color={COLORS.onPrimary} />
+              </View>
+              <View style={[styles.badgeCircle, { backgroundColor: COLORS.secondary, marginLeft: -8 }]}>
+                <Icon name="eco" size={16} color={COLORS.onPrimary} />
+              </View>
+              <View style={[styles.badgeCircle, { backgroundColor: COLORS.tertiary, marginLeft: -8 }]}>
+                <Icon name="group" size={16} color={COLORS.onPrimary} />
+              </View>
+            </View>
+            <Text style={styles.scoreTopText}>Top 5% this month</Text>
+          </View>
+        </View>
+        <View style={styles.scoreDecor} />
+      </LinearGradient>
+
+      {/* Report Button */}
+      <TouchableOpacity style={styles.reportBtn} activeOpacity={0.85}>
+        <Icon name="add_circle" size={26} color={COLORS.onPrimary} />
+        <Text style={styles.reportBtnText}>Report an Issue</Text>
+      </TouchableOpacity>
+
+      {/* Nearby Issues Mini-Map */}
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>Issues Nearby</Text>
+        <Text style={styles.sectionLink}>View full map</Text>
+      </View>
+      <View style={[styles.mapPreview, SHADOWS.card]}>
+        <View style={styles.mapPlaceholder}>
+          <Icon name="map" size={40} color={COLORS.outlineVariant} />
+          <Text style={styles.mapPlaceholderText}>Interactive Map</Text>
+        </View>
+        <View style={styles.mapBadge}>
+          <View style={styles.mapBadgeDot} />
+          <Text style={styles.mapBadgeText}>{filteredIssues.length} Active issues</Text>
+        </View>
+      </View>
+
+      {/* My Recent Reports */}
+      <View style={styles.sectionHeader}>
+        <Text style={styles.sectionTitle}>My Recent Reports</Text>
+        <Text style={styles.sectionLink}>View all</Text>
+      </View>
+
+      {filteredIssues.slice(0, 3).map((issue) => (
+        <TouchableOpacity
+          key={issue.id}
+          style={[styles.reportCard, SHADOWS.card]}
+          onPress={() => onSelectIssue(issue)}
+          activeOpacity={0.85}
+        >
+          <View style={styles.reportCardThumb}>
+            {issue.photoUrl ? (
+              <Image source={{ uri: issue.photoUrl }} style={styles.reportCardImg} />
+            ) : (
+              <Icon name="construction" size={20} color={COLORS.onSurfaceVariant} />
+            )}
+          </View>
+          <View style={styles.reportCardBody}>
+            <View style={styles.reportCardTop}>
+              <Text style={styles.reportCardTitle} numberOfLines={1}>{issue.title}</Text>
+              <StatusBadge status={issue.status} />
+            </View>
+            <Text style={styles.reportCardLocation} numberOfLines={1}>{issue.locationName}</Text>
+            <View style={styles.reportCardMeta}>
+              <Icon name="calendar_today" size={11} color={COLORS.outline} />
+              <Text style={styles.reportCardMetaText}>{issue.reportedAt}</Text>
+            </View>
+          </View>
+        </TouchableOpacity>
+      ))}
+
+      {/* Ward Announcements */}
+      <Text style={[styles.sectionTitle, { marginTop: 24, marginBottom: 8 }]}>Ward Announcements</Text>
+      <View style={[styles.announcementCard]}>
+        <View style={styles.announcementIcon}>
+          <Icon name="campaign" size={20} color={COLORS.primary} />
+        </View>
+        <View style={styles.announcementBody}>
+          <Text style={styles.announcementTitle}>Scheduled Water Cut</Text>
+          <Text style={styles.announcementDesc}>
+            Maintenance on Sunday, 10th Oct from 8 AM to 4 PM for your ward area.
+          </Text>
+          <Text style={styles.announcementLink}>Read more</Text>
+        </View>
+      </View>
+
+      <View style={{ height: 24 }} />
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  searchContainer: {
-    paddingHorizontal: 16,
-    paddingVertical: 10,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.slateBorder,
-  },
-  searchRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.surfaceDim,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 12,
-    paddingVertical: Platform.OS === 'web' ? 8 : 0,
-    gap: 8,
-  },
-  searchInput: { flex: 1, fontSize: 13, color: COLORS.textHigh, paddingVertical: 8 },
-  catScroll: {
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.slateBorder,
-    flexGrow: 0,
-  },
-  catList: { paddingHorizontal: 16, paddingVertical: 10, gap: 8 },
-  catChip: {
-    paddingHorizontal: 14,
-    paddingVertical: 7,
-    borderRadius: RADIUS.full,
-    backgroundColor: COLORS.surfaceDim,
-  },
-  catChipActive: { backgroundColor: COLORS.primary },
-  catText: { fontSize: 12, color: COLORS.textMid, ...FONTS.bodyMedium },
-  catTextActive: { color: COLORS.lime, ...FONTS.titleBold },
-  listContent: { padding: 16, gap: 14, paddingBottom: 30 },
-  card: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.lg,
-    padding: 16,
-    borderWidth: 1,
-    borderColor: COLORS.slateBorder,
-    ...SHADOWS.card,
-  },
-  cardHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'flex-start',
-    marginBottom: 8,
-  },
-  cardMeta: { gap: 4 },
-  ticketId: { fontSize: 10, fontFamily: 'monospace', color: COLORS.textLow, ...FONTS.captionBold },
-  catTag: {
-    backgroundColor: COLORS.primary + '0D',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADIUS.sm,
-    alignSelf: 'flex-start',
-  },
-  catTagText: { fontSize: 11, color: COLORS.primary, ...FONTS.titleBold },
-  cardTitle: { fontSize: 15, color: COLORS.textHigh, ...FONTS.headlineBold, marginBottom: 4 },
-  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 10 },
-  locationText: { fontSize: 12, color: COLORS.textMid, ...FONTS.bodyMedium },
-  cardImage: { width: '100%', height: 170, borderRadius: RADIUS.md, marginBottom: 10 },
-  cardDesc: { fontSize: 12, color: COLORS.textMid, lineHeight: 18, marginBottom: 12 },
-  cardFooter: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingTop: 10,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.surfaceDim,
-  },
-  footerRight: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  slaBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.warningBg,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: RADIUS.sm,
-  },
-  slaText: { fontSize: 11, color: COLORS.warning, ...FONTS.titleBold },
-  upvoteBtn: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-    backgroundColor: COLORS.successBg,
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
-  },
-  upvoteArrow: { color: COLORS.success, fontSize: 12, ...FONTS.headlineBold },
-  upvoteCount: { color: COLORS.success, fontSize: 12, ...FONTS.headlineBold },
-  emptyBox: { padding: 50, alignItems: 'center' },
-  emptyTitle: { fontSize: 16, color: COLORS.textHigh, ...FONTS.titleBold, marginTop: 10 },
-  emptyDesc: { fontSize: 13, color: COLORS.textLow, marginTop: 4 },
+  root: { flex: 1, backgroundColor: COLORS.bg },
+  content: { padding: 16, paddingTop: 8 },
+
+  // Welcome
+  welcomeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 },
+  welcomeText: { flex: 1 },
+  welcomeTitle: { ...FONTS.headlineLgMobile, color: COLORS.onSurface },
+  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  locationText: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
+  avatar: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surfaceContainerHigh },
+
+  // Civic Score
+  scoreCard: { borderRadius: RADIUS.xl, padding: 16, marginBottom: 24, overflow: 'hidden' },
+  scoreContent: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', zIndex: 1 },
+  scoreLabel: { ...FONTS.labelMd, color: COLORS.onPrimary, opacity: 0.9, textTransform: 'uppercase', letterSpacing: 2 },
+  scoreValue: { ...FONTS.headlineLg, color: COLORS.onPrimary, marginTop: 4 },
+  scorePts: { ...FONTS.labelLg, color: COLORS.onPrimary, opacity: 0.8 },
+  scoreBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: COLORS.primaryContainer, paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.full, marginTop: 8, alignSelf: 'flex-start' },
+  scoreBadgeText: { ...FONTS.labelSm, color: COLORS.onPrimaryContainer },
+  scoreRight: { alignItems: 'flex-end' },
+  badgeRow: { flexDirection: 'row' },
+  badgeCircle: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
+  scoreTopText: { ...FONTS.labelSm, color: COLORS.onPrimary, opacity: 0.8, marginTop: 8 },
+  scoreDecor: { position: 'absolute', right: -16, bottom: -16, width: 96, height: 96, borderRadius: 48, backgroundColor: 'rgba(255,255,255,0.1)' },
+
+  // Report Button
+  reportBtn: { height: 64, backgroundColor: COLORS.primary, borderRadius: RADIUS.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginBottom: 24 },
+  reportBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
+
+  // Section
+  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
+  sectionTitle: { ...FONTS.headlineSm, color: COLORS.onSurface },
+  sectionLink: { ...FONTS.labelMd, color: COLORS.primary },
+
+  // Mini-Map
+  mapPreview: { height: 180, borderRadius: RADIUS.xl, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.outlineVariant, marginBottom: 24, backgroundColor: COLORS.surfaceContainerLow },
+  mapPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
+  mapPlaceholderText: { ...FONTS.bodyMd, color: COLORS.outline },
+  mapBadge: { position: 'absolute', bottom: 12, left: 12, backgroundColor: COLORS.surfaceContainerLowest, paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADIUS.lg, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: COLORS.outlineVariant },
+  mapBadgeDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.error },
+  mapBadgeText: { ...FONTS.labelSm, fontWeight: '700', color: COLORS.onSurface },
+
+  // Report Card
+  reportCard: { backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl, padding: 16, flexDirection: 'row', gap: 12, marginBottom: 8 },
+  reportCardThumb: { width: 64, height: 64, borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceContainerHigh, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
+  reportCardImg: { width: '100%', height: '100%', resizeMode: 'cover' },
+  reportCardBody: { flex: 1 },
+  reportCardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
+  reportCardTitle: { ...FONTS.labelLg, color: COLORS.onSurface, flex: 1 },
+  reportCardLocation: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginTop: 4 },
+  reportCardMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
+  reportCardMetaText: { ...FONTS.labelSm, color: COLORS.outline, textTransform: 'uppercase' },
+
+  // Announcement
+  announcementCard: { backgroundColor: COLORS.surfaceContainerLow, borderRadius: RADIUS.xl, padding: 16, flexDirection: 'row', gap: 12, borderWidth: 1, borderColor: COLORS.outlineVariant + '50' },
+  announcementIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center' },
+  announcementBody: { flex: 1 },
+  announcementTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
+  announcementDesc: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginTop: 4 },
+  announcementLink: { ...FONTS.labelMd, color: COLORS.primary, marginTop: 6 },
 });

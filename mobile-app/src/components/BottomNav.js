@@ -1,125 +1,114 @@
 import React from 'react';
-import { View, Text, StyleSheet, TouchableOpacity, Platform } from 'react-native';
-import { COLORS, FONTS, RADIUS } from '../theme/colors';
+import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { COLORS, FONTS, SHADOWS, RADIUS } from '../theme/colors';
 import Icon from './Icon';
+import { LinearGradient } from 'expo-linear-gradient';
 
-const TAB_CONFIG = [
-  { id: 'feed', label: 'Feed', icon: 'feed' },
-  { id: 'map', label: 'Map', icon: 'map' },
-  { id: 'report', label: 'Report', icon: 'report', isPrimary: true },
-  { id: 'my_issues', label: 'Timeline', icon: 'timeline' },
-  { id: 'profile', label: 'Profile', icon: 'profile' },
+const TABS = [
+  { key: 'feed', label: 'Home', icon: 'home' },
+  { key: 'map', label: 'Map', icon: 'map' },
+  { key: 'report', label: 'Report', icon: 'add_circle', isFab: true },
+  { key: 'my_issues', label: 'Issues', icon: 'assignment' },
+  { key: 'profile', label: 'Profile', icon: 'person' },
 ];
 
 export default function BottomNav({ activeTab, onTabSelect }) {
   return (
-    <View style={styles.outerContainer}>
-      <View style={styles.navContainer}>
-        {TAB_CONFIG.map((tab) => {
-          const isActive = activeTab === tab.id;
+    <View style={[styles.container, SHADOWS.nav]}>
+      {TABS.map((tab) => {
+        const isActive = activeTab === tab.key;
 
-          if (tab.isPrimary) {
-            return (
-              <TouchableOpacity
-                key={tab.id}
-                style={styles.fabContainer}
-                onPress={() => onTabSelect(tab.id)}
-                activeOpacity={0.8}
-              >
-                <View style={styles.fab}>
-                  <Icon name="camera" size={16} />
-                  <Text style={styles.fabLabel}>Report</Text>
-                </View>
-              </TouchableOpacity>
-            );
-          }
-
+        if (tab.isFab) {
           return (
             <TouchableOpacity
-              key={tab.id}
-              style={styles.tabItem}
-              onPress={() => onTabSelect(tab.id)}
-              activeOpacity={0.7}
+              key={tab.key}
+              style={styles.fabWrapper}
+              onPress={() => onTabSelect(tab.key)}
+              activeOpacity={0.85}
             >
-              <Icon
-                name={tab.icon}
-                size={18}
-                style={{ opacity: isActive ? 1 : 0.5 }}
-              />
-              <Text style={[styles.tabLabel, isActive && styles.activeLabel]}>
+              <LinearGradient
+                colors={[COLORS.gradientStart, COLORS.gradientEnd]}
+                start={{ x: 0, y: 0 }}
+                end={{ x: 1, y: 1 }}
+                style={styles.fab}
+              >
+                <Icon name={tab.icon} size={28} color={COLORS.onPrimary} />
+              </LinearGradient>
+              <Text style={[styles.fabLabel, isActive && styles.activeLabel]}>
                 {tab.label}
               </Text>
-              {isActive && <View style={styles.activeBar} />}
             </TouchableOpacity>
           );
-        })}
-      </View>
+        }
+
+        return (
+          <TouchableOpacity
+            key={tab.key}
+            style={styles.tab}
+            onPress={() => onTabSelect(tab.key)}
+            activeOpacity={0.7}
+          >
+            <Icon
+              name={tab.icon}
+              size={22}
+              color={isActive ? COLORS.primary : COLORS.onSurfaceVariant}
+            />
+            <Text style={[styles.label, isActive && styles.activeLabel]}>
+              {tab.label}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  outerContainer: {
-    backgroundColor: COLORS.surface,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.slateBorder,
-    paddingBottom: Platform.OS === 'ios' ? 20 : 4,
-  },
-  navContainer: {
+  container: {
+    height: 64,
     flexDirection: 'row',
-    height: 58,
     alignItems: 'center',
     justifyContent: 'space-around',
-    paddingHorizontal: 4,
+    backgroundColor: COLORS.surfaceContainerLowest,
+    borderTopWidth: 1,
+    borderTopColor: COLORS.outlineVariant,
+    borderTopLeftRadius: 14,
+    borderTopRightRadius: 14,
+    paddingHorizontal: 12,
   },
-  tabItem: {
-    flex: 1,
+  tab: {
     alignItems: 'center',
     justifyContent: 'center',
-    paddingVertical: 6,
-    position: 'relative',
+    paddingVertical: 4,
+    paddingHorizontal: 16,
+    borderRadius: 14,
   },
-  tabLabel: {
-    fontSize: 10,
-    color: COLORS.textLow,
-    marginTop: 3,
-    ...FONTS.bodyMedium,
+  label: {
+    ...FONTS.labelSm,
+    color: COLORS.onSurfaceVariant,
+    marginTop: 2,
   },
   activeLabel: {
     color: COLORS.primary,
-    ...FONTS.titleBold,
+    fontWeight: '700',
   },
-  activeBar: {
-    position: 'absolute',
-    bottom: 0,
-    width: 20,
-    height: 3,
-    backgroundColor: COLORS.lime,
-    borderRadius: 2,
-  },
-  fabContainer: {
+  fabWrapper: {
     alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: -22,
+    marginTop: -28,
   },
   fab: {
-    flexDirection: 'row',
+    width: 56,
+    height: 56,
+    borderRadius: 28,
     alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.primary,
-    paddingHorizontal: 20,
-    paddingVertical: 12,
-    borderRadius: RADIUS.full,
-    borderWidth: 2.5,
-    borderColor: COLORS.lime,
-    ...Platform.select({
-      web: { boxShadow: '0 4px 14px rgba(0,0,0,0.18)' },
-      default: { elevation: 6 },
-    }),
+    justifyContent: 'center',
+    borderWidth: 4,
+    borderColor: COLORS.bg,
   },
   fabLabel: {
-    color: COLORS.textOnPrimary,
-    fontSize: 13,
-    ...FONTS.headlineBold,
+    ...FONTS.labelSm,
+    color: COLORS.primary,
+    fontWeight: '700',
+    marginTop: 2,
   },
 });

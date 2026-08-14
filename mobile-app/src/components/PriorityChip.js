@@ -2,60 +2,40 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { COLORS, FONTS, RADIUS } from '../theme/colors';
 
-export default function PriorityChip({ score = 3.0, isSafetyHazard = false }) {
-  let bgColor, textColor, label, icon;
+export default function PriorityChip({ score }) {
+  let bg = COLORS.surfaceContainer;
+  let text = COLORS.onSurfaceVariant;
+  let label = 'Normal';
 
-  if (isSafetyHazard || score >= 4.8) {
-    bgColor = COLORS.criticalBg;
-    textColor = COLORS.critical;
-    label = 'CRITICAL';
-    icon = '🚨';
-  } else if (score >= 4.0) {
-    bgColor = '#FFF7ED';
-    textColor = '#C2410C';
-    label = 'HIGH';
-    icon = '🔥';
-  } else if (score >= 3.0) {
-    bgColor = COLORS.warningBg;
-    textColor = COLORS.warning;
-    label = 'MEDIUM';
-    icon = '⚡';
-  } else {
-    bgColor = COLORS.successBg;
-    textColor = COLORS.success;
-    label = 'LOW';
-    icon = '●';
+  if (score >= 4.5) {
+    bg = COLORS.errorContainer;
+    text = COLORS.onErrorContainer;
+    label = 'URGENT';
+  } else if (score >= 3.5) {
+    bg = '#ffddb8';
+    text = COLORS.tertiary;
+    label = 'High';
+  } else if (score >= 2.5) {
+    bg = COLORS.primaryFixed;
+    text = COLORS.primary;
+    label = 'Medium';
   }
 
   return (
-    <View style={[styles.container, { backgroundColor: bgColor, borderColor: textColor + '20' }]}>
-      <Text style={styles.icon}>{icon}</Text>
-      <Text style={[styles.score, { color: textColor }]}>{score.toFixed(1)}</Text>
-      <Text style={[styles.label, { color: textColor }]}>{label}</Text>
+    <View style={[styles.chip, { backgroundColor: bg }]}>
+      <Text style={[styles.text, { color: text }]}>{label}</Text>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flexDirection: 'row',
-    alignItems: 'center',
+  chip: {
     paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: RADIUS.full,
-    gap: 4,
-    borderWidth: 1,
+    paddingVertical: 3,
+    borderRadius: RADIUS.md,
   },
-  icon: {
-    fontSize: 10,
-  },
-  score: {
-    fontSize: 11,
-    fontFamily: 'monospace',
-    ...FONTS.captionBold,
-  },
-  label: {
-    fontSize: 9,
-    ...FONTS.captionBold,
+  text: {
+    ...FONTS.labelSm,
+    fontWeight: '700',
   },
 });

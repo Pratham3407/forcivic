@@ -1,202 +1,227 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Platform } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useState } from 'react';
+import { View, Text, TouchableOpacity, ScrollView, Image, StyleSheet } from 'react-native';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
-import StatusBadge from '../components/StatusBadge';
+import PriorityChip from '../components/PriorityChip';
 
 export default function MapScreen({ issues = [], onSelectIssue }) {
-  // Group issues by severity for the legend
-  const criticalCount = issues.filter(i => i.priorityScore >= 4.5).length;
-  const highCount = issues.filter(i => i.priorityScore >= 3.5 && i.priorityScore < 4.5).length;
-  const normalCount = issues.filter(i => i.priorityScore < 3.5).length;
+  const [selectedIssue, setSelectedIssue] = useState(null);
+  const [activeFilter, setActiveFilter] = useState('open');
+
+  const filters = [
+    { key: 'open', label: 'Status: Open', icon: 'filter_list' },
+    { key: 'category', label: 'Category' },
+    { key: 'priority', label: 'High Priority' },
+  ];
+
+  const handleMarkerPress = (issue) => {
+    setSelectedIssue(issue);
+  };
+
+  const dismissSheet = () => setSelectedIssue(null);
 
   return (
-    <View style={styles.container}>
-      {/* Map Placeholder — styled as a real map surface */}
-      <View style={styles.mapArea}>
-        <LinearGradient
-          colors={['#E8F5E9', '#C8E6C9', '#A5D6A7']}
-          style={styles.mapGradient}
-        >
-          {/* Grid lines to simulate map */}
-          {[0,1,2,3,4,5].map(i => (
-            <View key={`h-${i}`} style={[styles.gridLineH, { top: `${(i+1)*14}%` }]} />
-          ))}
-          {[0,1,2,3,4,5,6].map(i => (
-            <View key={`v-${i}`} style={[styles.gridLineV, { left: `${(i+1)*12}%` }]} />
-          ))}
-
-          {/* Mock Road Labels */}
-          <View style={[styles.roadLabel, { top: '25%', left: '10%' }]}>
-            <Text style={styles.roadText}>Main Road</Text>
-          </View>
-          <View style={[styles.roadLabel, { top: '55%', left: '35%', transform: [{ rotate: '-25deg' }] }]}>
-            <Text style={styles.roadText}>Circular Rd</Text>
+    <View style={styles.root}>
+      {/* Map Area */}
+      <View style={styles.mapContainer}>
+        {/* Map Background */}
+        <View style={styles.mapBg}>
+          <View style={styles.mapGrid}>
+            {Array.from({ length: 8 }).map((_, i) => (
+              <View key={`h${i}`} style={[styles.gridLineH, { top: `${(i + 1) * 12}%` }]} />
+            ))}
+            {Array.from({ length: 6 }).map((_, i) => (
+              <View key={`v${i}`} style={[styles.gridLineV, { left: `${(i + 1) * 16}%` }]} />
+            ))}
           </View>
 
-          {/* Issue Pins */}
-          {issues.slice(0, 8).map((issue, idx) => {
+          {/* Markers */}
+          {issues.slice(0, 4).map((issue, idx) => {
             const positions = [
-              { top: '20%', left: '25%' },
               { top: '35%', left: '60%' },
-              { top: '50%', left: '30%' },
-              { top: '15%', left: '75%' },
-              { top: '65%', left: '55%' },
-              { top: '45%', left: '15%' },
-              { top: '70%', left: '80%' },
-              { top: '30%', left: '45%' },
+              { top: '55%', left: '25%' },
+              { top: '20%', left: '40%' },
+              { top: '65%', left: '70%' },
             ];
-            const pos = positions[idx] || { top: '50%', left: '50%' };
-            const pinColor = issue.priorityScore >= 4.5 ? COLORS.critical : issue.priorityScore >= 3.5 ? COLORS.warning : COLORS.success;
+            const isCritical = issue.priorityScore >= 4.5;
             return (
               <TouchableOpacity
                 key={issue.id}
-                style={[styles.pin, pos]}
-                onPress={() => onSelectIssue(issue)}
-                activeOpacity={0.8}
+                style={[styles.marker, positions[idx]]}
+                onPress={() => handleMarkerPress(issue)}
+                activeOpacity={0.85}
               >
-                <View style={[styles.pinHead, { backgroundColor: pinColor }]}>
-                  <Text style={styles.pinEmoji}>{issue.priorityScore >= 4.5 ? '🚨' : issue.priorityScore >= 3.5 ? '⚠️' : '📌'}</Text>
+                <View style={[styles.markerCircle, isCritical && styles.markerCritical]}>
+                  <Icon
+                    name={issue.isSafetyHazard ? 'warning' : 'construction'}
+                    size={18}
+                    color={isCritical ? COLORS.primary : COLORS.onSurfaceVariant}
+                  />
                 </View>
-                <View style={[styles.pinStem, { backgroundColor: pinColor }]} />
+                {isCritical && <View style={styles.markerPulse} />}
               </TouchableOpacity>
             );
           })}
-
-          {/* Central Label */}
-          <View style={styles.mapCenterLabel}>
-            <Text style={styles.mapCenterTitle}>Ranchi, Jharkhand</Text>
-            <Text style={styles.mapCenterSub}>Pincode 834001 · Live Issue Map</Text>
-          </View>
-        </LinearGradient>
-      </View>
-
-      {/* Legend Bar */}
-      <View style={styles.legendBar}>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: COLORS.critical }]} />
-          <Text style={styles.legendText}>Critical ({criticalCount})</Text>
         </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: COLORS.warning }]} />
-          <Text style={styles.legendText}>High ({highCount})</Text>
-        </View>
-        <View style={styles.legendItem}>
-          <View style={[styles.legendDot, { backgroundColor: COLORS.success }]} />
-          <Text style={styles.legendText}>Normal ({normalCount})</Text>
-        </View>
-      </View>
 
-      {/* Nearby Issues List */}
-      <View style={styles.nearbyHeader}>
-        <Text style={styles.nearbyTitle}>📍 Nearby Issues</Text>
-        <Text style={styles.nearbyCount}>{issues.length} issues</Text>
-      </View>
-      <ScrollView contentContainerStyle={styles.nearbyList}>
-        {issues.slice(0, 5).map((issue) => (
-          <TouchableOpacity
-            key={issue.id}
-            style={styles.nearbyCard}
-            onPress={() => onSelectIssue(issue)}
-            activeOpacity={0.9}
-          >
-            <View style={styles.nearbyLeft}>
-              <Text style={styles.nearbyCardTitle} numberOfLines={1}>{issue.title}</Text>
-              <Text style={styles.nearbyLocation}>{issue.locationName}</Text>
-            </View>
-            <View style={styles.nearbyRight}>
-              <StatusBadge status={issue.status} />
-            </View>
+        {/* Filter Chips */}
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          style={styles.filterBar}
+          contentContainerStyle={styles.filterBarContent}
+        >
+          {filters.map((f) => (
+            <TouchableOpacity
+              key={f.key}
+              style={[styles.filterChip, activeFilter === f.key && styles.filterChipActive]}
+              onPress={() => setActiveFilter(f.key)}
+              activeOpacity={0.8}
+            >
+              {f.icon && (
+                <Icon name={f.icon} size={16} color={activeFilter === f.key ? COLORS.onPrimary : COLORS.onSurface} />
+              )}
+              <Text style={[styles.filterText, activeFilter === f.key && styles.filterTextActive]}>
+                {f.label}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+
+        {/* Zoom Controls */}
+        <View style={styles.zoomControls}>
+          <TouchableOpacity style={styles.zoomBtn}>
+            <Icon name="add" size={22} color={COLORS.onSurface} />
           </TouchableOpacity>
-        ))}
-      </ScrollView>
+          <TouchableOpacity style={styles.zoomBtn}>
+            <Icon name="remove" size={22} color={COLORS.onSurface} />
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.zoomBtn, styles.zoomBtnPrimary]}>
+            <Icon name="my_location" size={22} color={COLORS.onPrimary} />
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Bottom Sheet */}
+      {selectedIssue && (
+        <View style={styles.bottomSheet}>
+          {/* Drag Handle */}
+          <TouchableOpacity style={styles.sheetHandle} onPress={dismissSheet}>
+            <View style={styles.sheetHandleBar} />
+          </TouchableOpacity>
+
+          <View style={styles.sheetContent}>
+            <View style={styles.sheetRow}>
+              {/* Thumbnail */}
+              <View style={styles.sheetThumb}>
+                {selectedIssue.photoUrl ? (
+                  <Image source={{ uri: selectedIssue.photoUrl }} style={styles.sheetThumbImg} />
+                ) : (
+                  <Icon name="construction" size={24} color={COLORS.onSurfaceVariant} />
+                )}
+              </View>
+
+              <View style={styles.sheetBody}>
+                <View style={styles.sheetTop}>
+                  <View style={{ flex: 1 }}>
+                    <Text style={styles.sheetTitle}>{selectedIssue.title}</Text>
+                    <View style={styles.sheetVerify}>
+                      <Icon name="verified" size={14} color={COLORS.secondary} />
+                      <Text style={styles.sheetVerifyText}>
+                        {selectedIssue.duplicateReports > 1 ? `${selectedIssue.duplicateReports} merged reports` : 'Verified report'}
+                      </Text>
+                    </View>
+                  </View>
+                  <PriorityChip score={selectedIssue.priorityScore} />
+                </View>
+
+                <View style={styles.sheetMeta}>
+                  <View style={styles.sheetMetaItem}>
+                    <Icon name="distance" size={16} color={COLORS.onSurfaceVariant} />
+                    <Text style={styles.sheetMetaText}>Nearby</Text>
+                  </View>
+                  <View style={styles.sheetMetaItem}>
+                    <Icon name="history" size={16} color={COLORS.onSurfaceVariant} />
+                    <Text style={styles.sheetMetaText}>{selectedIssue.reportedAt}</Text>
+                  </View>
+                </View>
+              </View>
+            </View>
+
+            <Text style={styles.sheetDesc} numberOfLines={2}>{selectedIssue.description}</Text>
+
+            {/* Actions */}
+            <View style={styles.sheetActions}>
+              <TouchableOpacity
+                style={styles.joinBtn}
+                onPress={() => {
+                  dismissSheet();
+                  onSelectIssue(selectedIssue);
+                }}
+                activeOpacity={0.85}
+              >
+                <Icon name="group_add" size={20} color={COLORS.onPrimary} />
+                <Text style={styles.joinBtnText}>View Details</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.shareBtn}>
+                <Icon name="share" size={20} color={COLORS.primary} />
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  mapArea: { height: 300 },
-  mapGradient: { flex: 1, position: 'relative', overflow: 'hidden' },
-  gridLineH: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    height: 1,
-    backgroundColor: 'rgba(0,100,0,0.07)',
-  },
-  gridLineV: {
-    position: 'absolute',
-    top: 0,
-    bottom: 0,
-    width: 1,
-    backgroundColor: 'rgba(0,100,0,0.07)',
-  },
-  roadLabel: { position: 'absolute' },
-  roadText: { fontSize: 9, color: 'rgba(0,80,0,0.35)', ...FONTS.captionBold },
-  pin: { position: 'absolute', alignItems: 'center', zIndex: 10 },
-  pinHead: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: '#FFF',
-    ...Platform.select({
-      web: { boxShadow: '0 2px 6px rgba(0,0,0,0.2)' },
-      default: { elevation: 4 },
-    }),
-  },
-  pinEmoji: { fontSize: 12 },
-  pinStem: { width: 3, height: 8, borderBottomLeftRadius: 2, borderBottomRightRadius: 2 },
-  mapCenterLabel: {
-    position: 'absolute',
-    bottom: 16,
-    left: 16,
-    backgroundColor: 'rgba(255,255,255,0.9)',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: RADIUS.md,
-    ...SHADOWS.card,
-  },
-  mapCenterTitle: { fontSize: 14, color: COLORS.textHigh, ...FONTS.titleBold },
-  mapCenterSub: { fontSize: 11, color: COLORS.textLow, marginTop: 1 },
-  legendBar: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 20,
-    paddingVertical: 10,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.slateBorder,
-  },
-  legendItem: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  legendDot: { width: 8, height: 8, borderRadius: 4 },
-  legendText: { fontSize: 11, color: COLORS.textMid, ...FONTS.bodyMedium },
-  nearbyHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-  },
-  nearbyTitle: { fontSize: 15, color: COLORS.textHigh, ...FONTS.titleBold },
-  nearbyCount: { fontSize: 12, color: COLORS.textLow, ...FONTS.bodyMedium },
-  nearbyList: { paddingHorizontal: 16, gap: 8, paddingBottom: 16 },
-  nearbyCard: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    padding: 14,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.slateBorder,
-  },
-  nearbyLeft: { flex: 1, marginRight: 10 },
-  nearbyCardTitle: { fontSize: 13, color: COLORS.textHigh, ...FONTS.titleBold },
-  nearbyLocation: { fontSize: 11, color: COLORS.textLow, marginTop: 3 },
-  nearbyRight: {},
+  root: { flex: 1, backgroundColor: COLORS.bg },
+
+  // Map
+  mapContainer: { flex: 1, position: 'relative' },
+  mapBg: { flex: 1, backgroundColor: COLORS.surfaceContainerLow },
+  mapGrid: { flex: 1, position: 'relative' },
+  gridLineH: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: COLORS.outlineVariant + '40' },
+  gridLineV: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: COLORS.outlineVariant + '40' },
+
+  // Markers
+  marker: { position: 'absolute', zIndex: 20 },
+  markerCircle: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, alignItems: 'center', justifyContent: 'center' },
+  markerCritical: { borderWidth: 2, borderColor: COLORS.primary },
+  markerPulse: { position: 'absolute', width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.primary + '20' },
+
+  // Filters
+  filterBar: { position: 'absolute', top: 16, left: 0, right: 0, zIndex: 10 },
+  filterBarContent: { paddingHorizontal: 16, gap: 8, flexDirection: 'row' },
+  filterChip: { flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, paddingHorizontal: 14, paddingVertical: 8, borderRadius: RADIUS.full },
+  filterChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
+  filterText: { ...FONTS.labelMd, color: COLORS.onSurface },
+  filterTextActive: { color: COLORS.onPrimary },
+
+  // Zoom
+  zoomControls: { position: 'absolute', right: 16, bottom: 24, gap: 8, zIndex: 20 },
+  zoomBtn: { width: 48, height: 48, borderRadius: RADIUS.xl, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, alignItems: 'center', justifyContent: 'center' },
+  zoomBtnPrimary: { backgroundColor: COLORS.primary, borderColor: COLORS.primary, marginTop: 4 },
+
+  // Bottom Sheet
+  bottomSheet: { position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 40, backgroundColor: COLORS.surfaceContainerLowest, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant },
+  sheetHandle: { alignItems: 'center', paddingVertical: 8 },
+  sheetHandleBar: { width: 40, height: 4, borderRadius: 2, backgroundColor: COLORS.outlineVariant },
+  sheetContent: { paddingHorizontal: 16, paddingBottom: 24, paddingTop: 8 },
+  sheetRow: { flexDirection: 'row', gap: 16 },
+  sheetThumb: { width: 96, height: 96, borderRadius: RADIUS.xl, backgroundColor: COLORS.surfaceContainer, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.outlineVariant, alignItems: 'center', justifyContent: 'center' },
+  sheetThumbImg: { width: '100%', height: '100%', resizeMode: 'cover' },
+  sheetBody: { flex: 1 },
+  sheetTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
+  sheetTitle: { ...FONTS.headlineSm, color: COLORS.onSurface },
+  sheetVerify: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
+  sheetVerifyText: { ...FONTS.labelMd, color: COLORS.secondary },
+  sheetMeta: { flexDirection: 'row', gap: 16, marginTop: 8 },
+  sheetMetaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  sheetMetaText: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
+  sheetDesc: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginTop: 16, lineHeight: 22 },
+  sheetActions: { flexDirection: 'row', gap: 16, marginTop: 24 },
+  joinBtn: { flex: 1, height: 48, backgroundColor: COLORS.primary, borderRadius: RADIUS.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  joinBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary },
+  shareBtn: { width: 48, height: 48, borderWidth: 1, borderColor: COLORS.outline, borderRadius: RADIUS.xl, alignItems: 'center', justifyContent: 'center' },
 });

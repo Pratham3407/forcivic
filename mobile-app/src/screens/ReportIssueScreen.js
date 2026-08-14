@@ -1,119 +1,98 @@
-import React, { useState, useRef } from 'react';
-import { View, Text, StyleSheet, ScrollView, TextInput, TouchableOpacity, Alert, Platform } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useState } from 'react';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Switch } from 'react-native';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
-import { CATEGORIES, calculatePriorityScore } from '../shared/constants';
 import Icon from '../components/Icon';
+import { CATEGORIES, calculatePriorityScore } from '../shared/constants';
 
-const STEPS = ['Category', 'Details', 'Location', 'Review'];
-
-export default function ReportIssueScreen({ existingIssues, onSubmitReport, onCancel }) {
-  const [step, setStep] = useState(0);
-  const [selectedCat, setSelectedCat] = useState(null);
+export default function ReportIssueScreen({ existingIssues = [], onSubmitReport, onCancel }) {
+  const [step, setStep] = useState(1); // 1: Category, 2: Details, 3: Location, 4: Review
+  const [category, setCategory] = useState(CATEGORIES[0]);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [locationName, setLocationName] = useState('');
-  const [pincode, setPincode] = useState('834001');
   const [isSafetyHazard, setIsSafetyHazard] = useState(false);
+  const [locationName, setLocationName] = useState('Main Road, Ward 88');
+  const [pincode, setPincode] = useState('834001');
 
-  const canProceed = () => {
-    if (step === 0) return !!selectedCat;
-    if (step === 1) return title.length >= 10 && description.length >= 20;
-    if (step === 2) return locationName.length >= 5 && pincode.length === 6;
-    return true;
-  };
+  const calculatedScore = calculatePriorityScore({
+    categorySeverity: category?.severityScore || 3.0,
+    upvotes: 1,
+    duplicateReports: 1,
+    proximitySensitiveSite: false,
+    hoursOpen: 0,
+    isSafetyHazard,
+  });
 
   const handleSubmit = () => {
-    const cat = CATEGORIES.find(c => c.id === selectedCat);
     const newIssue = {
-      id: `TKT-${new Date().getFullYear()}-${pincode}-${String(Math.floor(Math.random() * 900) + 100)}`,
-      category: cat?.name || 'Uncategorized',
-      categoryId: selectedCat,
-      title,
-      description,
-      locationName: `${locationName} (${pincode})`,
-      pincode,
-      coordinates: { latitude: 23.37, longitude: 85.33 },
-      photoUrl: null,
+      id: `TKT-2026-${pincode}-${Math.floor(100 + Math.random() * 900)}`,
+      category: category.name,
+      categoryId: category.id,
+      title: title || `${category.name} Issue`,
+      description: description || 'No detailed description provided.',
+      locationName: locationName,
+      pincode: pincode,
+      coordinates: { latitude: 23.37, longitude: 85.32 },
+      photoUrl: 'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?auto=format&fit=crop&w=800&q=80',
       status: 'Reported',
-      priorityScore: calculatePriorityScore({
-        categorySeverity: cat?.severityScore || 3.0,
-        upvotes: 1,
-        duplicateReports: 0,
-        isSafetyHazard,
-      }),
-      isSafetyHazard,
-      reportedBy: { name: 'You', points: 0, pincode },
+      priorityScore: calculatedScore,
+      isSafetyHazard: isSafetyHazard,
+      reportedBy: { name: 'Ananya Roy', points: 240, pincode: pincode },
       upvotes: 1,
-      duplicateReports: 0,
-      department: cat?.department || 'Municipal',
+      duplicateReports: 1,
+      department: category.department,
       assignedWorker: null,
-      officerInCharge: null,
-      slaHoursTotal: cat?.slaHours || 48,
-      slaHoursRemaining: cat?.slaHours || 48,
-      reportedAt: new Date().toLocaleString(),
-      timeline: [{ status: 'Reported', time: new Date().toLocaleString(), note: `Reported by citizen.` }],
+      slaHoursTotal: category.slaHours,
+      slaHoursRemaining: category.slaHours,
+      reportedAt: 'Just now',
+      timeline: [
+        { status: 'Reported', time: 'Just now', note: 'Issue submitted via ForCivic mobile application.' }
+      ]
     };
     onSubmitReport(newIssue);
   };
 
   return (
-    <View style={styles.container}>
-      {/* Progress Header */}
-      <LinearGradient
-        colors={[COLORS.primary, COLORS.primaryContainer]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 0 }}
-        style={styles.progressHeader}
-      >
-        <TouchableOpacity onPress={onCancel} style={styles.cancelBtn} activeOpacity={0.7}>
-          <Icon name="close" size={16} color="#FFF" />
+    <View style={styles.root}>
+      {/* Step Header */}
+      <View style={styles.topHeader}>
+        <TouchableOpacity style={styles.cancelBtn} onPress={onCancel}>
+          <Icon name="arrow_back" size={20} color={COLORS.onSurfaceVariant} />
         </TouchableOpacity>
-
-        <Text style={styles.progressTitle}>Report a Civic Issue</Text>
-
-        <View style={styles.stepsRow}>
-          {STEPS.map((s, i) => (
-            <View key={s} style={styles.stepItem}>
-              <View style={[styles.stepDot, i <= step && styles.stepDotActive]}>
-                <Text style={[styles.stepDotText, i <= step && styles.stepDotTextActive]}>
-                  {i < step ? '✓' : i + 1}
-                </Text>
-              </View>
-              <Text style={[styles.stepLabel, i <= step && styles.stepLabelActive]}>{s}</Text>
-              {i < STEPS.length - 1 && (
-                <View style={[styles.stepLine, i < step && styles.stepLineActive]} />
-              )}
-            </View>
-          ))}
+        <View style={styles.headerTitleContainer}>
+          <Text style={styles.headerTitle}>Report an Issue</Text>
+          <Text style={styles.headerSub}>Step {step} of 4</Text>
         </View>
-      </LinearGradient>
+        <View style={{ width: 40 }} />
+      </View>
 
-      <ScrollView style={styles.body} contentContainerStyle={styles.bodyContent}>
-        {/* Step 0: Category */}
-        {step === 0 && (
-          <View>
-            <Text style={styles.fieldLabel}>Select Issue Category</Text>
-            <View style={styles.catGrid}>
+      {/* Progress Stepper Bar */}
+      <View style={styles.progressBarBg}>
+        <View style={[styles.progressBarFill, { width: `${(step / 4) * 100}%` }]} />
+      </View>
+
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {step === 1 && (
+          <View style={styles.stepContainer}>
+            <Text style={styles.stepHeading}>Select Issue Category</Text>
+            <Text style={styles.stepSub}>Choose the category that best describes the civic problem</Text>
+            <View style={styles.categoryGrid}>
               {CATEGORIES.map((cat) => {
-                const isSelected = selectedCat === cat.id;
+                const isSelected = category.id === cat.id;
                 return (
                   <TouchableOpacity
                     key={cat.id}
-                    style={[styles.catCard, isSelected && styles.catCardActive]}
-                    onPress={() => setSelectedCat(cat.id)}
-                    activeOpacity={0.85}
+                    style={[styles.catCard, isSelected && styles.catCardSelected]}
+                    onPress={() => setCategory(cat)}
+                    activeOpacity={0.8}
                   >
-                    <Icon name={cat.icon} size={20} />
-                    <Text style={[styles.catName, isSelected && styles.catNameActive]} numberOfLines={2}>
-                      {cat.name}
-                    </Text>
-                    <Text style={styles.catSla}>SLA: {cat.slaHours}h</Text>
-                    {isSelected && (
-                      <View style={styles.catCheck}>
-                        <Text style={{ color: '#FFF', fontSize: 10 }}>✓</Text>
-                      </View>
-                    )}
+                    <View style={[styles.catIconCircle, isSelected && styles.catIconCircleSelected]}>
+                      <Icon name={cat.icon} size={20} color={isSelected ? COLORS.onPrimary : COLORS.primary} />
+                    </View>
+                    <View style={styles.catTextContainer}>
+                      <Text style={[styles.catName, isSelected && styles.catNameSelected]}>{cat.name}</Text>
+                      <Text style={styles.catExamples} numberOfLines={1}>{cat.examples}</Text>
+                    </View>
+                    {isSelected && <Icon name="check_circle" size={20} color={COLORS.primary} />}
                   </TouchableOpacity>
                 );
               })}
@@ -121,341 +100,224 @@ export default function ReportIssueScreen({ existingIssues, onSubmitReport, onCa
           </View>
         )}
 
-        {/* Step 1: Details */}
-        {step === 1 && (
-          <View>
-            <Text style={styles.fieldLabel}>Issue Title</Text>
-            <TextInput
-              style={styles.textInput}
-              value={title}
-              onChangeText={setTitle}
-              placeholder="e.g. Large pothole near school entrance"
-              placeholderTextColor={COLORS.textLow}
-            />
-            <Text style={styles.charCount}>{title.length}/120</Text>
-
-            <Text style={styles.fieldLabel}>Description</Text>
-            <TextInput
-              style={[styles.textInput, styles.textArea]}
-              value={description}
-              onChangeText={setDescription}
-              placeholder="Describe the issue in detail: impact on traffic, duration, severity..."
-              placeholderTextColor={COLORS.textLow}
-              multiline
-              numberOfLines={4}
-              textAlignVertical="top"
-            />
-            <Text style={styles.charCount}>{description.length}/500</Text>
-
-            <TouchableOpacity
-              style={[styles.hazardToggle, isSafetyHazard && styles.hazardToggleActive]}
-              onPress={() => setIsSafetyHazard(!isSafetyHazard)}
-              activeOpacity={0.8}
-            >
-              <Icon name="danger" size={18} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.hazardTitle, isSafetyHazard && { color: COLORS.critical }]}>
-                  Safety Hazard Flag
-                </Text>
-                <Text style={styles.hazardDesc}>
-                  Marks issue as immediate danger (auto-escalates to Critical 5.0)
-                </Text>
-              </View>
-              <View style={[styles.toggleDot, isSafetyHazard && styles.toggleDotActive]} />
-            </TouchableOpacity>
-
-            <TouchableOpacity style={styles.photoUploadBox} activeOpacity={0.8}>
-              <Icon name="camera" size={28} />
-              <Text style={styles.photoUploadText}>Add Photo Evidence</Text>
-              <Text style={styles.photoUploadHint}>Tap to capture or select an image</Text>
-            </TouchableOpacity>
-          </View>
-        )}
-
-        {/* Step 2: Location */}
         {step === 2 && (
-          <View>
-            <Text style={styles.fieldLabel}>Location / Address</Text>
-            <View style={styles.inputWithIcon}>
-              <Icon name="pin" size={14} />
+          <View style={styles.stepContainer}>
+            <Text style={styles.stepHeading}>Issue Details & Photo Evidence</Text>
+            <Text style={styles.stepSub}>Provide clear information to expedite civic dispatch</Text>
+
+            {/* Photo Mock Viewfinder */}
+            <View style={styles.viewfinder}>
+              <Icon name="photo_camera" size={36} color={COLORS.primary} />
+              <Text style={styles.viewfinderText}>Capture Evidence Photo</Text>
+              <Text style={styles.viewfinderSub}>Tap to open camera or upload image</Text>
+            </View>
+
+            {/* Form Fields */}
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Title</Text>
               <TextInput
-                style={styles.textInputFlat}
-                value={locationName}
-                onChangeText={setLocationName}
-                placeholder="Street, landmark, area name"
-                placeholderTextColor={COLORS.textLow}
+                style={styles.input}
+                placeholder="e.g. Deep Pothole on Main Road Crossing"
+                placeholderTextColor={COLORS.outline}
+                value={title}
+                onChangeText={setTitle}
               />
             </View>
 
-            <Text style={[styles.fieldLabel, { marginTop: 18 }]}>Pincode</Text>
-            <View style={styles.inputWithIcon}>
-              <Icon name="map" size={14} />
+            <View style={styles.fieldGroup}>
+              <Text style={styles.label}>Detailed Description</Text>
               <TextInput
-                style={styles.textInputFlat}
-                value={pincode}
-                onChangeText={setPincode}
-                placeholder="6-digit pincode"
-                keyboardType="number-pad"
-                maxLength={6}
-                placeholderTextColor={COLORS.textLow}
+                style={[styles.input, styles.textArea]}
+                placeholder="Describe the issue scale, hazard level, and exact landmark..."
+                placeholderTextColor={COLORS.outline}
+                multiline
+                numberOfLines={4}
+                value={description}
+                onChangeText={setDescription}
               />
             </View>
 
-            <View style={styles.gpsBox}>
-              <Icon name="pin" size={16} />
-              <Text style={styles.gpsText}>GPS auto-detect will be available on device</Text>
-            </View>
-          </View>
-        )}
-
-        {/* Step 3: Review */}
-        {step === 3 && (
-          <View>
-            <Text style={styles.reviewSectionTitle}>Review Your Report</Text>
-            {[
-              { label: 'Category', value: CATEGORIES.find(c => c.id === selectedCat)?.name },
-              { label: 'Title', value: title },
-              { label: 'Description', value: description },
-              { label: 'Location', value: locationName },
-              { label: 'Pincode', value: pincode },
-              { label: 'Safety Hazard', value: isSafetyHazard ? '🚨 YES — Critical' : 'No' },
-              { label: 'Est. Priority', value: calculatePriorityScore({
-                categorySeverity: CATEGORIES.find(c => c.id === selectedCat)?.severityScore || 3.0,
-                isSafetyHazard,
-              }).toFixed(1) + '/5.0' },
-              { label: 'SLA', value: (CATEGORIES.find(c => c.id === selectedCat)?.slaHours || 48) + ' hours' },
-            ].map((item, idx) => (
-              <View key={idx} style={styles.reviewRow}>
-                <Text style={styles.reviewLabel}>{item.label}</Text>
-                <Text style={styles.reviewValue}>{item.value}</Text>
+            {/* Safety Hazard Toggle */}
+            <View style={[styles.hazardBox, isSafetyHazard && styles.hazardBoxActive]}>
+              <View style={{ flex: 1 }}>
+                <View style={styles.hazardHeader}>
+                  <Icon name="warning" size={18} color={isSafetyHazard ? COLORS.error : COLORS.onSurface} />
+                  <Text style={[styles.hazardTitle, isSafetyHazard && { color: COLORS.error }]}>
+                    Public Safety Hazard
+                  </Text>
+                </View>
+                <Text style={styles.hazardSub}>
+                  Exposed high-voltage wires, open manholes, active water leakage
+                </Text>
               </View>
-            ))}
+              <Switch
+                value={isSafetyHazard}
+                onValueChange={setIsSafetyHazard}
+                trackColor={{ false: COLORS.outlineVariant, true: COLORS.errorContainer }}
+                thumbColor={isSafetyHazard ? COLORS.error : COLORS.surfaceContainerLowest}
+              />
+            </View>
           </View>
         )}
+
+        {step === 3 && (
+          <View style={styles.stepContainer}>
+            <Text style={styles.stepHeading}>Location Tagging</Text>
+            <Text style={styles.stepSub}>Ensure accurate GPS geotagging for municipal workers</Text>
+
+            <View style={styles.mapCard}>
+              <View style={styles.mapCardHeader}>
+                <Icon name="location_on" size={20} color={COLORS.primary} />
+                <Text style={styles.mapCardTitle}>GPS Location Detected</Text>
+              </View>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Landmark / Street Address</Text>
+                <TextInput
+                  style={styles.input}
+                  value={locationName}
+                  onChangeText={setLocationName}
+                />
+              </View>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>Pincode</Text>
+                <TextInput
+                  style={styles.input}
+                  value={pincode}
+                  onChangeText={setPincode}
+                  keyboardType="numeric"
+                  maxLength={6}
+                />
+              </View>
+            </View>
+          </View>
+        )}
+
+        {step === 4 && (
+          <View style={styles.stepContainer}>
+            <Text style={styles.stepHeading}>Review & Submit</Text>
+            <Text style={styles.stepSub}>Verify report details before final broadcast</Text>
+
+            <View style={[styles.reviewCard, SHADOWS.card]}>
+              <View style={styles.reviewRow}>
+                <Text style={styles.reviewLabel}>Category:</Text>
+                <Text style={styles.reviewVal}>{category.name}</Text>
+              </View>
+              <View style={styles.reviewRow}>
+                <Text style={styles.reviewLabel}>Department:</Text>
+                <Text style={styles.reviewVal}>{category.department}</Text>
+              </View>
+              <View style={styles.reviewRow}>
+                <Text style={styles.reviewLabel}>Target SLA:</Text>
+                <Text style={styles.reviewVal}>{category.slaHours} Hours</Text>
+              </View>
+              <View style={styles.reviewRow}>
+                <Text style={styles.reviewLabel}>Priority Score:</Text>
+                <Text style={[styles.reviewVal, { color: COLORS.primary, fontWeight: '700' }]}>
+                  {calculatedScore} / 5.0 {isSafetyHazard && '(CRITICAL)'}
+                </Text>
+              </View>
+              <View style={styles.reviewRow}>
+                <Text style={styles.reviewLabel}>Location:</Text>
+                <Text style={styles.reviewVal}>{locationName} ({pincode})</Text>
+              </View>
+            </View>
+
+            <View style={styles.rewardBanner}>
+              <Icon name="verified" size={20} color={COLORS.secondary} />
+              <Text style={styles.rewardText}>
+                Submitting this verified issue earns you +25 Civic Points!
+              </Text>
+            </View>
+          </View>
+        )}
+
+        <View style={{ height: 40 }} />
       </ScrollView>
 
-      {/* Footer Buttons */}
-      <View style={styles.footer}>
-        {step > 0 && (
-          <TouchableOpacity
-            style={styles.backBtn}
-            onPress={() => setStep(step - 1)}
-            activeOpacity={0.8}
-          >
-            <Text style={styles.backBtnText}>← Back</Text>
+      {/* Footer Navigation Buttons */}
+      <View style={styles.bottomNav}>
+        {step > 1 ? (
+          <TouchableOpacity style={styles.prevBtn} onPress={() => setStep(step - 1)}>
+            <Text style={styles.prevBtnText}>Back</Text>
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={styles.prevBtn} onPress={onCancel}>
+            <Text style={styles.prevBtnText}>Cancel</Text>
           </TouchableOpacity>
         )}
-        <TouchableOpacity
-          style={[styles.nextBtn, !canProceed() && styles.nextBtnDisabled]}
-          onPress={() => {
-            if (step < 3) setStep(step + 1);
-            else handleSubmit();
-          }}
-          disabled={!canProceed()}
-          activeOpacity={0.85}
-        >
-          <LinearGradient
-            colors={canProceed() ? [COLORS.primary, COLORS.primaryContainer] : ['#CBD5E1', '#CBD5E1']}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 0 }}
-            style={styles.nextBtnGradient}
-          >
-            <Text style={[styles.nextBtnText, !canProceed() && { color: COLORS.textLow }]}>
-              {step === 3 ? 'Submit Report' : 'Continue →'}
-            </Text>
-          </LinearGradient>
-        </TouchableOpacity>
+
+        {step < 4 ? (
+          <TouchableOpacity style={styles.nextBtn} onPress={() => setStep(step + 1)}>
+            <Text style={styles.nextBtnText}>Next Step</Text>
+            <Icon name="arrow_forward" size={16} color={COLORS.onPrimary} />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={[styles.nextBtn, { backgroundColor: COLORS.secondary }]} onPress={handleSubmit}>
+            <Text style={styles.nextBtnText}>Submit Issue</Text>
+            <Icon name="check" size={16} color={COLORS.onPrimary} />
+          </TouchableOpacity>
+        )}
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  progressHeader: {
-    paddingHorizontal: 16,
-    paddingTop: 14,
-    paddingBottom: 16,
-  },
-  cancelBtn: {
-    position: 'absolute',
-    top: 14,
-    right: 16,
-    width: 30,
-    height: 30,
-    borderRadius: 15,
-    backgroundColor: 'rgba(255,255,255,0.1)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    zIndex: 10,
-  },
-  progressTitle: {
-    color: COLORS.textOnPrimary,
-    fontSize: 18,
-    ...FONTS.headlineBold,
-    marginBottom: 16,
-  },
-  stepsRow: { flexDirection: 'row', alignItems: 'center' },
-  stepItem: { flexDirection: 'row', alignItems: 'center' },
-  stepDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    backgroundColor: 'rgba(255,255,255,0.15)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  stepDotActive: { backgroundColor: COLORS.lime },
-  stepDotText: { fontSize: 11, color: 'rgba(255,255,255,0.5)', ...FONTS.captionBold },
-  stepDotTextActive: { color: COLORS.primary },
-  stepLabel: { fontSize: 10, color: 'rgba(255,255,255,0.4)', marginLeft: 4, marginRight: 8 },
-  stepLabelActive: { color: COLORS.lime, ...FONTS.titleBold },
-  stepLine: { width: 16, height: 2, backgroundColor: 'rgba(255,255,255,0.15)', marginRight: 8 },
-  stepLineActive: { backgroundColor: COLORS.lime },
-  body: { flex: 1 },
-  bodyContent: { padding: 16, paddingBottom: 30 },
-  fieldLabel: {
-    fontSize: 12,
-    color: COLORS.textLow,
-    ...FONTS.captionBold,
-    marginBottom: 8,
-    marginTop: 4,
-  },
-  textInput: {
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.md,
-    borderWidth: 1.5,
-    borderColor: COLORS.slateBorder,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 14,
-    color: COLORS.textHigh,
-    ...FONTS.bodyMedium,
-  },
-  textArea: { minHeight: 100, textAlignVertical: 'top' },
-  charCount: { fontSize: 10, color: COLORS.textLow, textAlign: 'right', marginTop: 4, marginBottom: 12 },
-  inputWithIcon: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.md,
-    borderWidth: 1.5,
-    borderColor: COLORS.slateBorder,
-    paddingHorizontal: 12,
-    gap: 8,
-  },
-  textInputFlat: {
-    flex: 1,
-    paddingVertical: 12,
-    fontSize: 14,
-    color: COLORS.textHigh,
-  },
-  catGrid: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    gap: 10,
-  },
-  catCard: {
-    width: '31%',
-    backgroundColor: COLORS.surface,
-    borderRadius: RADIUS.md,
-    padding: 12,
-    alignItems: 'center',
-    borderWidth: 2,
-    borderColor: COLORS.slateBorder,
-    position: 'relative',
-    ...SHADOWS.card,
-  },
-  catCardActive: { borderColor: COLORS.primary, backgroundColor: COLORS.primary + '08' },
-  catName: { fontSize: 11, color: COLORS.textHigh, ...FONTS.titleBold, textAlign: 'center', marginTop: 6 },
-  catNameActive: { color: COLORS.primary },
-  catSla: { fontSize: 9, color: COLORS.textLow, marginTop: 3 },
-  catCheck: {
-    position: 'absolute',
-    top: 6,
-    right: 6,
-    width: 16,
-    height: 16,
-    borderRadius: 8,
-    backgroundColor: COLORS.primary,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  hazardToggle: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    backgroundColor: COLORS.surface,
-    padding: 14,
-    borderRadius: RADIUS.md,
-    borderWidth: 1.5,
-    borderColor: COLORS.slateBorder,
-    marginBottom: 16,
-  },
-  hazardToggleActive: { borderColor: COLORS.critical, backgroundColor: COLORS.criticalBg },
-  hazardTitle: { fontSize: 13, color: COLORS.textHigh, ...FONTS.titleBold },
-  hazardDesc: { fontSize: 11, color: COLORS.textLow, marginTop: 2 },
-  toggleDot: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    borderWidth: 2,
-    borderColor: COLORS.slateBorder,
-    backgroundColor: COLORS.surfaceDim,
-  },
-  toggleDotActive: { backgroundColor: COLORS.critical, borderColor: COLORS.critical },
-  photoUploadBox: {
-    borderWidth: 2,
-    borderColor: COLORS.slateBorder,
-    borderStyle: 'dashed',
-    borderRadius: RADIUS.lg,
-    paddingVertical: 28,
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.surfaceAlt,
-  },
-  photoUploadText: { fontSize: 14, color: COLORS.textHigh, ...FONTS.titleBold },
-  photoUploadHint: { fontSize: 11, color: COLORS.textLow },
-  gpsBox: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: COLORS.infoBg,
-    padding: 12,
-    borderRadius: RADIUS.md,
-    marginTop: 16,
-    borderWidth: 1,
-    borderColor: COLORS.infoBorder,
-  },
-  gpsText: { fontSize: 12, color: COLORS.info, ...FONTS.bodyMedium },
-  reviewSectionTitle: { fontSize: 18, color: COLORS.textHigh, ...FONTS.headlineBold, marginBottom: 16 },
-  reviewRow: {
-    flexDirection: 'row',
-    paddingVertical: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.surfaceDim,
-  },
-  reviewLabel: { width: 110, fontSize: 12, color: COLORS.textLow, ...FONTS.captionBold },
-  reviewValue: { flex: 1, fontSize: 13, color: COLORS.textHigh, ...FONTS.bodyMedium },
-  footer: {
-    flexDirection: 'row',
-    padding: 16,
-    gap: 10,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.slateBorder,
-    backgroundColor: COLORS.surface,
-  },
-  backBtn: {
-    paddingHorizontal: 18,
-    paddingVertical: 14,
-    borderRadius: RADIUS.md,
-    borderWidth: 1.5,
-    borderColor: COLORS.slateBorder,
-    justifyContent: 'center',
-  },
-  backBtnText: { fontSize: 14, color: COLORS.textMid, ...FONTS.titleBold },
-  nextBtn: { flex: 1, borderRadius: RADIUS.md, overflow: 'hidden' },
-  nextBtnDisabled: { opacity: 0.6 },
-  nextBtnGradient: { paddingVertical: 14, alignItems: 'center', borderRadius: RADIUS.md },
-  nextBtnText: { color: COLORS.textOnPrimary, fontSize: 15, ...FONTS.headlineBold },
+  root: { flex: 1, backgroundColor: COLORS.bg },
+  topHeader: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, backgroundColor: COLORS.surfaceContainerLowest, borderBottomWidth: 1, borderBottomColor: COLORS.outlineVariant },
+  cancelBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
+  headerTitleContainer: { alignItems: 'center' },
+  headerTitle: { ...FONTS.headlineSm, color: COLORS.onSurface },
+  headerSub: { ...FONTS.labelSm, color: COLORS.outline },
+
+  progressBarBg: { height: 4, backgroundColor: COLORS.surfaceContainerHigh },
+  progressBarFill: { height: 4, backgroundColor: COLORS.primary },
+
+  content: { padding: 16 },
+  stepContainer: { gap: 16 },
+  stepHeading: { ...FONTS.headlineSm, color: COLORS.onSurface },
+  stepSub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
+
+  categoryGrid: { gap: 10, marginTop: 8 },
+  catCard: { flexDirection: 'row', alignItems: 'center', padding: 14, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, gap: 12 },
+  catCardSelected: { borderColor: COLORS.primary, backgroundColor: COLORS.primaryFixed + '30' },
+  catIconCircle: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center' },
+  catIconCircleSelected: { backgroundColor: COLORS.primary },
+  catTextContainer: { flex: 1, gap: 2 },
+  catName: { ...FONTS.labelLg, color: COLORS.onSurface },
+  catNameSelected: { color: COLORS.primary, fontWeight: '700' },
+  catExamples: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, fontSize: 12 },
+
+  viewfinder: { height: 140, borderRadius: RADIUS.xl, borderWidth: 2, borderColor: COLORS.outlineVariant, borderStyle: 'dashed', backgroundColor: COLORS.surfaceContainerLow, alignItems: 'center', justifyContent: 'center', gap: 6, marginBottom: 8 },
+  viewfinderText: { ...FONTS.labelLg, color: COLORS.primary },
+  viewfinderSub: { ...FONTS.labelSm, color: COLORS.outline },
+
+  fieldGroup: { gap: 6 },
+  label: { ...FONTS.labelLg, color: COLORS.onSurface },
+  input: { backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.lg, paddingHorizontal: 14, paddingVertical: 12, ...FONTS.bodyLg, color: COLORS.onSurface },
+  textArea: { minHeight: 90, textAlignVertical: 'top' },
+
+  hazardBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl },
+  hazardBoxActive: { borderColor: COLORS.error, backgroundColor: COLORS.errorContainer + '40' },
+  hazardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  hazardTitle: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: '700' },
+  hazardSub: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, marginTop: 4 },
+
+  mapCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 16, gap: 16 },
+  mapCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  mapCardTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
+
+  reviewCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 16, gap: 12 },
+  reviewRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  reviewLabel: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
+  reviewVal: { ...FONTS.labelLg, color: COLORS.onSurface },
+
+  rewardBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, backgroundColor: COLORS.secondaryContainer + '50', borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.secondaryContainer },
+  rewardText: { ...FONTS.labelLg, color: COLORS.onSecondaryContainer, flex: 1 },
+
+  bottomNav: { height: 64, backgroundColor: COLORS.surfaceContainerLowest, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  prevBtn: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: RADIUS.lg },
+  prevBtnText: { ...FONTS.labelLg, color: COLORS.onSurfaceVariant },
+  nextBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: RADIUS.xl },
+  nextBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
 });

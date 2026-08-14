@@ -1,108 +1,108 @@
-import React from 'react';
-import { View, Text, StyleSheet, ScrollView, TouchableOpacity, Image, Platform } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useState } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
-import { STATUS_LIFECYCLE, STATUS_COLORS } from '../shared/constants';
-import PriorityChip from '../components/PriorityChip';
-import StatusBadge from '../components/StatusBadge';
 import Icon from '../components/Icon';
+import StatusBadge from '../components/StatusBadge';
+import { STATUS_LIFECYCLE } from '../shared/constants';
 
 export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
-  const currentStepIdx = STATUS_LIFECYCLE.indexOf(issue.status);
+  const [verified, setVerified] = useState(false);
+
+  if (!issue) return null;
+
+  const currentIdx = STATUS_LIFECYCLE.indexOf(issue.status);
 
   return (
-    <View style={styles.container}>
+    <View style={styles.root}>
       {/* Top Bar */}
       <View style={styles.topBar}>
-        <TouchableOpacity onPress={onBack} style={styles.backBtn} activeOpacity={0.7}>
-          <Icon name="back" size={18} />
-          <Text style={styles.backText}>Back</Text>
-        </TouchableOpacity>
-        <Text style={styles.ticketId}>{issue.id}</Text>
+        <View style={styles.topBarLeft}>
+          <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
+            <Icon name="arrow_back" size={22} color={COLORS.onSurfaceVariant} />
+          </TouchableOpacity>
+          <Text style={styles.topBarTitle}>Issues</Text>
+        </View>
+        <View style={styles.topBarRight}>
+          <TouchableOpacity style={styles.iconBtn}>
+            <Icon name="share" size={20} color={COLORS.onSurfaceVariant} />
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.iconBtn}>
+            <Icon name="notifications" size={20} color={COLORS.onSurfaceVariant} />
+          </TouchableOpacity>
+        </View>
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        {/* Hero Image */}
-        {issue.photoUrl && (
-          <Image source={{ uri: issue.photoUrl }} style={styles.heroImage} resizeMode="cover" />
-        )}
-
-        {/* Issue Header Card */}
-        <View style={styles.headerCard}>
-          <View style={styles.headerRow}>
-            <View style={{ flex: 1 }}>
-              <View style={styles.catTag}>
-                <Text style={styles.catText}>{issue.category}</Text>
-              </View>
-              <Text style={styles.issueTitle}>{issue.title}</Text>
-            </View>
-            <PriorityChip score={issue.priorityScore} isSafetyHazard={issue.isSafetyHazard} />
+      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {/* Header Info */}
+        <View style={styles.headerSection}>
+          <View style={styles.headerLeft}>
+            <StatusBadge status={issue.status} />
+            <Text style={styles.issueTitle}>{issue.title}</Text>
+            <Text style={styles.issueId}>#{issue.id}</Text>
           </View>
-
-          <View style={styles.locationRow}>
-            <Icon name="pin" size={12} />
-            <Text style={styles.locationText}>{issue.locationName}</Text>
-          </View>
-
-          <Text style={styles.description}>{issue.description}</Text>
-
-          {/* Stats Row */}
-          <View style={styles.statsRow}>
-            <View style={styles.statPill}>
-              <Icon name="clock" size={12} />
-              <Text style={styles.statText}>SLA: {issue.slaHoursRemaining}h left</Text>
-            </View>
-            <View style={styles.statPill}>
-              <Icon name="upvote" size={12} />
-              <Text style={styles.statText}>{issue.upvotes} upvotes</Text>
-            </View>
-            <TouchableOpacity
-              style={styles.upvoteAction}
-              onPress={() => onUpvote(issue.id)}
-              activeOpacity={0.7}
-            >
-              <Text style={styles.upvoteActionText}>▲ Upvote</Text>
-            </TouchableOpacity>
+          <View style={styles.categoryIcon}>
+            <Icon name="construction" size={24} color={COLORS.onPrimaryContainer} />
           </View>
         </View>
 
-        {/* Timeline Section */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>📋 Resolution Timeline</Text>
+        {/* Assignment Info */}
+        <View style={styles.assignGrid}>
+          <View style={styles.assignItem}>
+            <Text style={styles.assignLabel}>ASSIGNED TO</Text>
+            <View style={styles.assignValue}>
+              <Icon name="domain" size={16} color={COLORS.primary} />
+              <Text style={styles.assignText}>{issue.department}</Text>
+            </View>
+          </View>
+          <View style={styles.assignItem}>
+            <Text style={styles.assignLabel}>EST. RESOLUTION</Text>
+            <View style={styles.assignValue}>
+              <Icon name="calendar_today" size={16} color={COLORS.primary} />
+              <Text style={styles.assignText}>{issue.slaHoursRemaining}h remaining</Text>
+            </View>
+          </View>
+        </View>
 
-          <View style={styles.timelineContainer}>
-            {STATUS_LIFECYCLE.map((statusStep, idx) => {
-              const timelineEntry = issue.timeline?.find(t => t.status === statusStep);
-              const isCompleted = idx <= currentStepIdx;
-              const isCurrent = idx === currentStepIdx;
-              const isLast = idx === STATUS_LIFECYCLE.length - 1;
+        {/* Status Timeline */}
+        <View style={[styles.timelineCard, SHADOWS.card]}>
+          <Text style={styles.timelineTitle}>Live Progress</Text>
+          <View style={styles.timeline}>
+            {[...STATUS_LIFECYCLE].reverse().map((status, idx) => {
+              const reverseIdx = STATUS_LIFECYCLE.length - 1 - idx;
+              const isDone = reverseIdx < currentIdx;
+              const isCurrent = reverseIdx === currentIdx;
+              const isFuture = reverseIdx > currentIdx;
+              const timelineEntry = issue.timeline?.find((t) => t.status === status);
 
               return (
-                <View key={statusStep} style={styles.timelineItem}>
-                  {/* Vertical Line */}
-                  {!isLast && (
-                    <View style={[styles.timelineLine, isCompleted && styles.timelineLineActive]} />
+                <View key={status} style={[styles.timelineItem, isFuture && { opacity: 0.4 }]}>
+                  {/* Connecting line */}
+                  {idx < STATUS_LIFECYCLE.length - 1 && (
+                    <View style={[styles.timelineLine, isDone && { backgroundColor: COLORS.secondary }, isCurrent && { backgroundColor: COLORS.surfaceVariant }]} />
                   )}
-
                   {/* Dot */}
                   <View style={[
                     styles.timelineDot,
-                    isCompleted && styles.timelineDotActive,
-                    isCurrent && styles.timelineDotCurrent,
+                    isDone && { backgroundColor: COLORS.secondary },
+                    isCurrent && { backgroundColor: COLORS.primary },
+                    isFuture && { backgroundColor: COLORS.surfaceContainerHighest, borderWidth: 2, borderColor: COLORS.outlineVariant },
                   ]}>
-                    {isCompleted && <Text style={styles.dotCheck}>✓</Text>}
+                    {isDone && <Icon name="check" size={12} color={COLORS.onSecondary} />}
+                    {isCurrent && <Icon name="sync" size={12} color={COLORS.onPrimary} />}
                   </View>
-
-                  {/* Content */}
-                  <View style={[styles.timelineContent, isCurrent && styles.timelineContentCurrent]}>
-                    <Text style={[styles.timelineStatus, isCompleted && styles.timelineStatusActive]}>
-                      {statusStep}
+                  {/* Text */}
+                  <View style={styles.timelineText}>
+                    <Text style={[styles.timelineStatus, isCurrent && { color: COLORS.primary, fontWeight: '700' }]}>
+                      {status}
                     </Text>
                     {timelineEntry && (
                       <>
-                        <Text style={styles.timelineTime}>{timelineEntry.time}</Text>
                         <Text style={styles.timelineNote}>{timelineEntry.note}</Text>
+                        <Text style={styles.timelineTime}>{timelineEntry.time}</Text>
                       </>
+                    )}
+                    {isFuture && !timelineEntry && (
+                      <Text style={styles.timelineNote}>Pending</Text>
                     )}
                   </View>
                 </View>
@@ -111,266 +111,134 @@ export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
           </View>
         </View>
 
-        {/* Assigned Officers */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>👷 Assigned Personnel</Text>
-
-          {issue.assignedWorker && (
-            <View style={styles.personCard}>
-              <View style={styles.personAvatar}>
-                <Text style={{ fontSize: 20 }}>👷</Text>
-              </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.personName}>{issue.assignedWorker.name}</Text>
-                <Text style={styles.personRole}>Field Worker</Text>
-              </View>
-              <TouchableOpacity style={styles.callBtn} activeOpacity={0.8}>
-                <Icon name="phone" size={14} />
-              </TouchableOpacity>
+        {/* Field Updates */}
+        {issue.photoUrl && (
+          <View style={styles.fieldSection}>
+            <View style={styles.fieldHeader}>
+              <Text style={styles.fieldTitle}>Field Updates</Text>
+              <Text style={styles.fieldCount}>1 Photo</Text>
             </View>
-          )}
-
-          {issue.officerInCharge && (
-            <View style={styles.personCard}>
-              <View style={styles.personAvatar}>
-                <Text style={{ fontSize: 20 }}>🏛️</Text>
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <View style={[styles.fieldPhoto, SHADOWS.card]}>
+                <Image source={{ uri: issue.photoUrl }} style={styles.fieldPhotoImg} />
               </View>
-              <View style={{ flex: 1 }}>
-                <Text style={styles.personName}>{issue.officerInCharge.name}</Text>
-                <Text style={styles.personRole}>Officer In Charge</Text>
-              </View>
-              <TouchableOpacity style={styles.callBtn} activeOpacity={0.8}>
-                <Icon name="phone" size={14} />
-              </TouchableOpacity>
-            </View>
-          )}
-
-          {!issue.assignedWorker && !issue.officerInCharge && (
-            <View style={styles.noPerson}>
-              <Text style={styles.noPersonText}>Not yet assigned. Awaiting admin action.</Text>
-            </View>
-          )}
-        </View>
-
-        {/* Resolution Proof */}
-        {issue.resolutionPhotoUrl && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>✅ Resolution Proof</Text>
-            <Image source={{ uri: issue.resolutionPhotoUrl }} style={styles.proofImage} resizeMode="cover" />
+              {issue.resolutionPhotoUrl && (
+                <View style={[styles.fieldPhoto, SHADOWS.card]}>
+                  <Image source={{ uri: issue.resolutionPhotoUrl }} style={styles.fieldPhotoImg} />
+                </View>
+              )}
+            </ScrollView>
           </View>
         )}
 
-        {/* Reporter Info */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>📢 Reporter</Text>
-          <View style={styles.reporterCard}>
-            <View style={styles.reporterAvatar}>
-              <Text style={{ fontSize: 18 }}>👤</Text>
-            </View>
-            <View>
-              <Text style={styles.reporterName}>{issue.reportedBy?.name}</Text>
-              <Text style={styles.reporterMeta}>
-                {issue.reportedBy?.points} points · Pincode {issue.reportedBy?.pincode}
-              </Text>
+        {/* Officer Feedback */}
+        {issue.assignedWorker && (
+          <View style={styles.officerSection}>
+            <Text style={styles.officerTitle}>Officer Feedback</Text>
+            <View style={styles.officerMsg}>
+              <View style={styles.officerAvatar}>
+                <Icon name="person" size={18} color={COLORS.primary} />
+              </View>
+              <View style={styles.officerBubble}>
+                <View style={styles.officerBubbleTop}>
+                  <Text style={styles.officerName}>{issue.assignedWorker.name}</Text>
+                </View>
+                <Text style={styles.officerText}>
+                  Work crew has been deployed. Updates will follow as progress is made on this issue.
+                </Text>
+              </View>
             </View>
           </View>
-          <Text style={styles.reportedAt}>Reported on: {issue.reportedAt}</Text>
-        </View>
+        )}
+
+        <View style={{ height: 100 }} />
       </ScrollView>
+
+      {/* Bottom Action */}
+      <View style={styles.bottomAction}>
+        <TouchableOpacity
+          style={[styles.verifyBtn, verified && { backgroundColor: COLORS.secondary }]}
+          onPress={() => {
+            if (!verified) {
+              onUpvote(issue.id);
+              setVerified(true);
+            }
+          }}
+          activeOpacity={0.85}
+        >
+          <Icon name={verified ? 'check_circle' : 'verified'} size={20} color={COLORS.onPrimary} />
+          <Text style={styles.verifyBtnText}>
+            {verified ? 'Resolution Verified' : 'Verify Resolution'}
+          </Text>
+        </TouchableOpacity>
+        <Text style={styles.verifyHint}>
+          Click only if the issue is fully resolved to your satisfaction.
+        </Text>
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: COLORS.bg },
-  topBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    padding: 12,
-    paddingHorizontal: 16,
-    backgroundColor: COLORS.surface,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.slateBorder,
-  },
-  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  backText: { fontSize: 14, color: COLORS.textHigh, ...FONTS.titleBold },
-  ticketId: { fontSize: 11, fontFamily: 'monospace', color: COLORS.textLow, ...FONTS.captionBold },
-  scrollContent: { paddingBottom: 40 },
-  heroImage: {
-    width: '100%',
-    height: 200,
-  },
-  headerCard: {
-    backgroundColor: COLORS.surface,
-    padding: 16,
-    marginHorizontal: 16,
-    marginTop: -12,
-    borderRadius: RADIUS.lg,
-    ...SHADOWS.elevated,
-  },
-  headerRow: { flexDirection: 'row', gap: 10, marginBottom: 8 },
-  catTag: {
-    backgroundColor: COLORS.primary + '0D',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: RADIUS.sm,
-    alignSelf: 'flex-start',
-    marginBottom: 6,
-  },
-  catText: { fontSize: 11, color: COLORS.primary, ...FONTS.titleBold },
-  issueTitle: { fontSize: 17, color: COLORS.textHigh, ...FONTS.headlineBold, lineHeight: 22 },
-  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginBottom: 10 },
-  locationText: { fontSize: 12, color: COLORS.textMid, ...FONTS.bodyMedium },
-  description: { fontSize: 13, color: COLORS.textMid, lineHeight: 20, marginBottom: 14 },
-  statsRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.surfaceDim,
-  },
-  statPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.surfaceDim,
-    paddingHorizontal: 8,
-    paddingVertical: 4,
-    borderRadius: RADIUS.full,
-  },
-  statText: { fontSize: 11, color: COLORS.textMid, ...FONTS.bodyMedium },
-  upvoteAction: {
-    marginLeft: 'auto',
-    backgroundColor: COLORS.successBg,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: RADIUS.full,
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
-  },
-  upvoteActionText: { color: COLORS.success, fontSize: 12, ...FONTS.headlineBold },
-  section: {
-    marginTop: 20,
-    marginHorizontal: 16,
-  },
-  sectionTitle: {
-    fontSize: 15,
-    color: COLORS.textHigh,
-    ...FONTS.titleBold,
-    marginBottom: 14,
-  },
-  timelineContainer: { paddingLeft: 4 },
-  timelineItem: {
-    flexDirection: 'row',
-    position: 'relative',
-    marginBottom: 4,
-  },
-  timelineLine: {
-    position: 'absolute',
-    left: 8,
-    top: 20,
-    bottom: -4,
-    width: 2,
-    backgroundColor: COLORS.surfaceDim,
-  },
-  timelineLineActive: { backgroundColor: COLORS.lime },
-  timelineDot: {
-    width: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: COLORS.surfaceDim,
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginRight: 12,
-    marginTop: 2,
-    zIndex: 2,
-  },
-  timelineDotActive: { backgroundColor: COLORS.primaryLight },
-  timelineDotCurrent: {
-    backgroundColor: COLORS.lime,
-    borderWidth: 3,
-    borderColor: COLORS.primary,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-  },
-  dotCheck: { color: '#FFF', fontSize: 9, ...FONTS.headlineBold },
-  timelineContent: {
-    flex: 1,
-    paddingBottom: 16,
-    minHeight: 40,
-  },
-  timelineContentCurrent: {
-    backgroundColor: COLORS.primary + '08',
-    padding: 10,
-    borderRadius: RADIUS.md,
-    marginBottom: 4,
-  },
-  timelineStatus: { fontSize: 13, color: COLORS.textLow, ...FONTS.titleBold },
-  timelineStatusActive: { color: COLORS.textHigh },
-  timelineTime: { fontSize: 11, color: COLORS.textLow, marginTop: 2 },
-  timelineNote: { fontSize: 12, color: COLORS.textMid, marginTop: 4, lineHeight: 17 },
-  personCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: COLORS.surface,
-    padding: 14,
-    borderRadius: RADIUS.md,
-    gap: 12,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: COLORS.slateBorder,
-  },
-  personAvatar: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: COLORS.surfaceDim,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  personName: { fontSize: 13, color: COLORS.textHigh, ...FONTS.titleBold },
-  personRole: { fontSize: 11, color: COLORS.textLow, marginTop: 1 },
-  callBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: COLORS.successBg,
-    justifyContent: 'center',
-    alignItems: 'center',
-    borderWidth: 1,
-    borderColor: COLORS.successBorder,
-  },
-  noPerson: {
-    backgroundColor: COLORS.warningBg,
-    padding: 14,
-    borderRadius: RADIUS.md,
-    borderWidth: 1,
-    borderColor: COLORS.warningBorder,
-  },
-  noPersonText: { fontSize: 12, color: COLORS.warning, ...FONTS.bodyMedium },
-  proofImage: {
-    width: '100%',
-    height: 180,
-    borderRadius: RADIUS.md,
-  },
-  reporterCard: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    marginBottom: 8,
-  },
-  reporterAvatar: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: COLORS.surfaceDim,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  reporterName: { fontSize: 13, color: COLORS.textHigh, ...FONTS.titleBold },
-  reporterMeta: { fontSize: 11, color: COLORS.textLow, marginTop: 1 },
-  reportedAt: { fontSize: 11, color: COLORS.textLow, ...FONTS.bodyMedium },
+  root: { flex: 1, backgroundColor: COLORS.bg },
+
+  // Top Bar
+  topBar: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, backgroundColor: COLORS.surfaceContainerLowest, borderBottomWidth: 1, borderBottomColor: COLORS.outlineVariant },
+  topBarLeft: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  topBarRight: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  backBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  iconBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
+  topBarTitle: { ...FONTS.headlineMdMobile, color: COLORS.primary },
+
+  content: { padding: 16 },
+
+  // Header
+  headerSection: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 },
+  headerLeft: { flex: 1, gap: 8 },
+  issueTitle: { ...FONTS.headlineMdMobile, color: COLORS.onSurface, marginTop: 4 },
+  issueId: { ...FONTS.labelMd, color: COLORS.outline, letterSpacing: 1 },
+  categoryIcon: { width: 48, height: 48, borderRadius: RADIUS.xl, backgroundColor: COLORS.primaryContainer, alignItems: 'center', justifyContent: 'center' },
+
+  // Assignment Grid
+  assignGrid: { flexDirection: 'row', gap: 16, paddingTop: 24, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant, marginBottom: 24 },
+  assignItem: { flex: 1, gap: 4 },
+  assignLabel: { ...FONTS.labelSm, color: COLORS.outline, textTransform: 'uppercase', letterSpacing: 2 },
+  assignValue: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  assignText: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: '700' },
+
+  // Timeline
+  timelineCard: { backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl, padding: 24, marginBottom: 24 },
+  timelineTitle: { ...FONTS.labelLg, color: COLORS.onSurface, marginBottom: 24 },
+  timeline: { gap: 24 },
+  timelineItem: { flexDirection: 'row', gap: 16 },
+  timelineLine: { position: 'absolute', left: 11, top: 24, bottom: -24, width: 2, backgroundColor: COLORS.surfaceVariant },
+  timelineDot: { width: 24, height: 24, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  timelineText: { flex: 1 },
+  timelineStatus: { ...FONTS.labelLg, color: COLORS.onSurface },
+  timelineNote: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginTop: 2 },
+  timelineTime: { ...FONTS.labelSm, color: COLORS.outline, marginTop: 2 },
+
+  // Field Updates
+  fieldSection: { marginBottom: 24 },
+  fieldHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 },
+  fieldTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
+  fieldCount: { ...FONTS.labelSm, color: COLORS.primary, textTransform: 'uppercase', fontWeight: '700', letterSpacing: 2 },
+  fieldPhoto: { width: 192, height: 108, borderRadius: RADIUS.xl, overflow: 'hidden', marginRight: 16, borderWidth: 1, borderColor: COLORS.outlineVariant },
+  fieldPhotoImg: { width: '100%', height: '100%', resizeMode: 'cover' },
+
+  // Officer
+  officerSection: { gap: 16, marginBottom: 24 },
+  officerTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
+  officerMsg: { flexDirection: 'row', gap: 12 },
+  officerAvatar: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.primaryContainer + '50', alignItems: 'center', justifyContent: 'center' },
+  officerBubble: { flex: 1, backgroundColor: COLORS.surfaceContainer, padding: 16, borderRadius: 16, borderTopLeftRadius: 0, borderWidth: 1, borderColor: COLORS.outlineVariant },
+  officerBubbleTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 },
+  officerName: { ...FONTS.labelMd, color: COLORS.onSurface, fontWeight: '700' },
+  officerText: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
+
+  // Bottom Action
+  bottomAction: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: COLORS.surfaceContainerLowest, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant, padding: 16 },
+  verifyBtn: { height: 48, backgroundColor: COLORS.primary, borderRadius: RADIUS.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  verifyBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary },
+  verifyHint: { ...FONTS.labelSm, color: COLORS.outline, textAlign: 'center', marginTop: 8 },
 });

@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { StyleSheet, View, StatusBar, Platform } from 'react-native';
+import React, { useState, useEffect } from 'react';
+import { StyleSheet, View, StatusBar } from 'react-native';
 import Header from './src/components/Header';
 import BottomNav from './src/components/BottomNav';
 import OnboardingScreen from './src/screens/OnboardingScreen';
@@ -10,6 +10,7 @@ import IssueDetailScreen from './src/screens/IssueDetailScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
 import { MOCK_ISSUES, MOCK_USER } from './src/data/mockIssues';
 import { COLORS } from './src/theme/colors';
+import { api } from './src/services/api';
 
 export default function App() {
   const [isOnboarded, setIsOnboarded] = useState(false);
@@ -20,39 +21,59 @@ export default function App() {
   const [selectedIssue, setSelectedIssue] = useState(null);
   const [user, setUser] = useState(MOCK_USER);
 
-  // Upvote issue handler
-  const handleUpvoteIssue = (issueId) => {
+  // Load issues from backend API on mount or pincode change
+  useEffect(() => {
+    async function loadBackendIssues() {
+      const fetchedIssues = await api.getIssues(pincode);
+      if (fetchedIssues && Array.isArray(fetchedIssues) && fetchedIssues.length > 0) {
+        setIssues(fetchedIssues);
+      }
+    }
+    loadBackendIssues();
+  }, [pincode]);
+
+  // Upvote issue handler (optimistic update + API call)
+  const handleUpvoteIssue = async (issueId) => {
     setIssues((prevIssues) =>
       prevIssues.map((iss) =>
-        iss.id === issueId ? { ...iss, upvotes: iss.upvotes + 1 } : iss
+        iss.id === issueId || iss.ticketId === issueId
+          ? { ...iss, upvotes: (iss.upvotes || 1) + 1 }
+          : iss
       )
     );
     setUser((prev) => ({ ...prev, points: prev.points + 5 }));
+    await api.upvoteIssue(issueId);
   };
 
-  // Submit new report handler
-  const handleSubmitReport = (newIssue) => {
-    setIssues((prev) => [newIssue, ...prev]);
+  // Submit new report handler (API call + local append)
+  const handleSubmitReport = async (newIssue) => {
+    const savedIssue = await api.createIssue(newIssue);
+    setIssues((prev) => [savedIssue || newIssue, ...prev]);
     setUser((prev) => ({
       ...prev,
       points: prev.points + 25,
       verifiedReports: prev.verifiedReports + 1,
     }));
-    setSelectedIssue(newIssue);
+    setSelectedIssue(savedIssue || newIssue);
     setActiveTab('my_issues');
+  };
+
+  // Onboarding completion
+  const handleOnboardingComplete = async (role, pin) => {
+    setUserRole(role);
+    setPincode(pin);
+    const authRes = await api.verifyOtp('+91 98351 90214', 'Ananya Roy', pin);
+    if (authRes.user) {
+      setUser(authRes.user);
+    }
+    setIsOnboarded(true);
   };
 
   if (!isOnboarded) {
     return (
       <View style={styles.safeArea}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
-        <OnboardingScreen
-          onComplete={(role, pin) => {
-            setUserRole(role);
-            setPincode(pin);
-            setIsOnboarded(true);
-          }}
-        />
+        <OnboardingScreen onComplete={handleOnboardingComplete} />
       </View>
     );
   }
@@ -60,8 +81,8 @@ export default function App() {
   return (
     <View style={styles.safeArea}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
-      
-      {/* Global ForLok Header */}
+
+      {/* Global ForCivic Header */}
       <Header
         pincode={pincode}
         role={userRole}
@@ -105,7 +126,7 @@ export default function App() {
 
             {activeTab === 'my_issues' && (
               <HomeScreen
-                issues={issues.filter(i => i.reportedBy?.pincode === pincode)}
+                issues={issues.filter((i) => (i.reportedBy?.pincode || i.pincode) === pincode)}
                 pincode={pincode}
                 onPincodeChange={setPincode}
                 onSelectIssue={setSelectedIssue}

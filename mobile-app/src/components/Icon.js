@@ -1,86 +1,92 @@
-// SVG Icon component using @expo/vector-icons (ships with Expo)
-// Uses Ionicons which has great civic/utility icons
 import React from 'react';
-import { View, Text, StyleSheet } from 'react-native';
+import { Text, View, StyleSheet } from 'react-native';
 import { COLORS } from '../theme/colors';
 
-// Category icon mapping using Unicode + styled containers
+// Material Symbols icon mapping to Unicode/emoji for zero-dependency rendering
 const ICON_MAP = {
   // Navigation
   home: '🏠',
-  feed: '📋',
   map: '🗺️',
-  report: '📸',
-  timeline: '⏱️',
-  profile: '👤',
-  bell: '🔔',
-  back: '←',
+  add_circle: '➕',
+  assignment: '📋',
+  person: '👤',
+  arrow_back: '←',
+  arrow_forward: '→',
+  // Actions
+  notifications: '🔔',
+  location_on: '📍',
+  near_me: '📌',
   search: '🔍',
-  filter: '⚙️',
-  
-  // Category Icons
-  Construction: '🚧',
-  Trash2: '🗑️',
-  Droplets: '💧',
-  Waves: '🌊',
-  Zap: '⚡',
-  AlertTriangle: '⚠️',
-  Car: '🚗',
-  HeartPulse: '🏥',
-  Trees: '🌳',
-  CloudRain: '🏭',
-  Building2: '🏗️',
-  Bath: '🚿',
-  ShieldAlert: '🛡️',
-
-  // Status & Actions
+  filter_list: '⚙',
+  share: '↗',
+  send: '➤',
+  fullscreen: '⤢',
+  my_location: '◎',
+  add: '+',
+  remove: '−',
+  more_vert: '⋮',
+  // Issue types
+  warning: '⚠',
+  construction: '🔧',
+  water_drop: '💧',
+  delete: '🗑',
+  eco: '🌿',
+  park: '🌳',
+  // Status
   check: '✓',
-  upvote: '▲',
-  phone: '📞',
-  camera: '📷',
-  pin: '📍',
-  star: '⭐',
-  trophy: '🏆',
-  badge: '🎖️',
-  fire: '🔥',
-  clock: '⏰',
-  shield: '🛡️',
-  verified: '✅',
-  warning: '⚠️',
-  danger: '🚨',
-  info: 'ℹ️',
-  close: '✕',
-  chevronRight: '›',
-  plus: '+',
+  check_circle: '✓',
+  verified: '✓',
+  verified_user: '🛡',
+  sync: '↻',
+  pending: '⏳',
+  // Content
+  thumb_up: '👍',
+  chat_bubble: '💬',
+  photo_camera: '📷',
+  calendar_today: '📅',
+  distance: '📏',
+  history: '⏱',
+  campaign: '📢',
+  domain: '🏢',
+  group: '👥',
+  group_add: '👥',
+  add_road: '🛣',
+  military_tech: '🏅',
+  flag: '🚩',
+  // UI
+  lock: '🔒',
+  mail: '✉',
+  visibility: '👁',
+  visibility_off: '🚫',
+  info: 'ℹ',
+  report: '⚠',
+  process_chart: '📊',
+  leaderboard: '🏆',
+  dynamic_feed: '📰',
+  account_balance: '🏛',
 };
 
-export default function Icon({ name, size = 18, color, style }) {
-  const emoji = ICON_MAP[name] || '●';
+export default function Icon({ name, size = 24, color = COLORS.onSurface, style }) {
+  const icon = ICON_MAP[name] || '•';
   return (
-    <Text style={[{ fontSize: size, lineHeight: size * 1.3 }, color && { color }, style]}>
-      {emoji}
+    <Text style={[{ fontSize: size * 0.85, color, textAlign: 'center', lineHeight: size }, style]}>
+      {icon}
     </Text>
   );
 }
 
-// Styled icon in a circular container  
-export function IconBadge({ name, size = 18, bgColor = COLORS.surfaceDim, color, style }) {
-  const containerSize = size * 2;
+// Badge wrapper for icons in circular backgrounds
+export function IconBadge({ name, size = 24, color, bgColor, style }) {
   return (
-    <View
-      style={[
-        {
-          width: containerSize,
-          height: containerSize,
-          borderRadius: containerSize / 2,
-          backgroundColor: bgColor,
-          justifyContent: 'center',
-          alignItems: 'center',
-        },
-        style,
-      ]}
-    >
-      <Icon name={name} size={size} color={color} />
+    <View style={[styles.badge, { width: size * 1.6, height: size * 1.6, backgroundColor: bgColor || COLORS.primaryFixed, borderRadius: size }, style]}>
+      <Icon name={name} size={size} color={color || COLORS.primary} />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  badge: {
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+});
