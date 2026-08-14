@@ -67,6 +67,21 @@ const ICON_MAP = {
   leaderboard: '🏆',
   dynamic_feed: '📰',
   account_balance: '🏛',
+  // Auth / settings
+  translate: '🌐',
+  language: '🌐',
+  logout: '↪',
+  edit: '✎',
+  settings: '⚙',
+  chevron_right: '›',
+  arrow_drop_down: '⌄',
+  add_photo_alternate: '🖼',
+  photo_library: '🖼',
+  video_library: '🎞',
+  play_circle: '▶',
+  upload: '⬆',
+  not_interested: '🚫',
+  close: '✕',
 };
 
 export default function Icon({ name, size = 24, color = COLORS.onSurface, style }) {

@@ -28,6 +28,15 @@ const IssueSchema = new mongoose.Schema(
     },
     photoUrl: { type: String },
     resolutionPhotoUrl: { type: String },
+    media: [
+      {
+        type: { type: String, enum: ['image', 'video'], required: true },
+        url: { type: String, required: true },
+        mimeType: { type: String },
+        filename: { type: String },
+        size: { type: Number },
+      },
+    ],
     status: {
       type: String,
       enum: ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed'],
@@ -45,6 +54,7 @@ const IssueSchema = new mongoose.Schema(
     upvotes: { type: Number, default: 1 },
     upvotedBy: [{ type: String }],
     duplicateReports: { type: Number, default: 1 },
+    commentCount: { type: Number, default: 0 },
     department: { type: String, required: true },
     assignedWorker: {
       name: String,

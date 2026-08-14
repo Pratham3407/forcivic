@@ -1,6 +1,7 @@
 import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { COLORS, FONTS, RADIUS } from '../theme/colors';
+import { useI18n } from '../i18n/LanguageContext';
 
 const STATUS_STYLES = {
   Reported: { bg: COLORS.primaryFixed, text: COLORS.primary },
@@ -11,12 +12,23 @@ const STATUS_STYLES = {
   'Verified/Closed': { bg: COLORS.secondaryContainer, text: COLORS.onSecondaryContainer },
 };
 
+const STATUS_KEY = {
+  Reported: 'detail.statusReported',
+  Acknowledged: 'detail.statusAcknowledged',
+  Assigned: 'detail.statusAssigned',
+  'In Progress': 'detail.statusInProgress',
+  Resolved: 'detail.statusResolved',
+  'Verified/Closed': 'detail.statusVerified',
+};
+
 export default function StatusBadge({ status }) {
+  const { t } = useI18n();
   const s = STATUS_STYLES[status] || STATUS_STYLES.Reported;
+  const label = t(STATUS_KEY[status] || 'detail.statusReported');
   return (
     <View style={[styles.badge, { backgroundColor: s.bg }]}>
       <Text style={[styles.text, { color: s.text }]}>
-        {status}
+        {label}
       </Text>
     </View>
   );

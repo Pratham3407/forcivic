@@ -5,12 +5,13 @@ const UserSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     contact: { type: String, required: true, unique: true, trim: true },
     role: { type: String, enum: ['civilian'], default: 'civilian' },
-    pincode: { type: String, default: '834001' },
+    pincode: { type: String, default: '', trim: true },
     district: { type: String, default: 'Ranchi' },
     state: { type: String, default: 'Jharkhand' },
-    points: { type: Number, default: 240 },
-    verifiedReports: { type: Number, default: 8 },
-    rank: { type: Number, default: 4 },
+    points: { type: Number, default: 0 },
+    verifiedReports: { type: Number, default: 0 },
+    avatarUrl: { type: String, default: '' },
+    rank: { type: Number, default: 0 },
     badges: [
       {
         title: String,

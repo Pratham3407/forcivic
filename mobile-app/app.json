@@ -32,7 +32,16 @@
         {
           "locationWhenInUsePermission": "ForCivic uses your location to show nearby civic issues and detect your area (pincode)."
         }
-      ]
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ForCivic uses your photos to attach evidence to your issue report.",
+          "cameraPermission": "ForCivic uses your camera to take a photo of the issue as evidence.",
+          "microphonePermission": "ForCivic uses the microphone to record video evidence of the issue."
+        }
+      ],
+      "expo-secure-store"
     ]
   }
 }

@@ -16,6 +16,8 @@ import {
   hasValidCoordinates,
 } from '../utils/issueFilters';
 import { PRIORITY_VISUALS, PRIORITY_MARKER_ICONS, priorityBadgeText } from '../theme/priority';
+import { useI18n } from '../i18n/LanguageContext';
+import { categoryLabel } from '../i18n';
 
 const DEFAULT_DELTA = 0.02;
 // Generic country viewport shown only while waiting for the first GPS fix —
@@ -23,16 +25,16 @@ const DEFAULT_DELTA = 0.02;
 // device reports real coordinates.
 const INDIA_FALLBACK_REGION = { latitude: 22.9, longitude: 80.6, latitudeDelta: 38, longitudeDelta: 38 };
 
-const STATUS_OPTIONS = [
-  { value: 'all', label: 'All' },
-  { value: 'open', label: 'Open' },
+const STATUS_OPTIONS = (t) => [
+  { value: 'all', label: t('home.filterStatusAll') },
+  { value: 'open', label: t('home.filterStatusOpen') },
 ];
 
-const PRIORITY_OPTIONS = [
-  { value: 'all', label: 'All' },
-  { value: 'high', label: 'High' },
-  { value: 'medium', label: 'Medium' },
-  { value: 'low', label: 'Low' },
+const PRIORITY_OPTIONS = (t) => [
+  { value: 'all', label: t('home.filterPriorityAll') },
+  { value: 'high', label: t('home.filterPriorityHigh') },
+  { value: 'medium', label: t('home.filterPriorityMedium') },
+  { value: 'low', label: t('home.filterPriorityLow') },
 ];
 
 // Web fallback: the stylized canvas, location-aware. Centers on the user when
@@ -142,6 +144,7 @@ export default function MapScreen({
   onSelectIssue = () => {},
   userLocation = {},
 }) {
+  const { t } = useI18n();
   const { coordinates, status, error, refreshLocation, retry, openSettings } = userLocation;
 
   const [selectedIssue, setSelectedIssue] = useState(null);
@@ -198,11 +201,11 @@ export default function MapScreen({
 
   const filterGroups = useMemo(
     () => [
-      { key: 'status', label: 'Status', options: STATUS_OPTIONS },
-      { key: 'priority', label: 'Priority', options: PRIORITY_OPTIONS },
-      { key: 'category', label: 'Category', options: categoryOptions },
+      { key: 'status', label: t('map.filterStatus'), options: STATUS_OPTIONS(t) },
+      { key: 'priority', label: t('map.filterPriority'), options: PRIORITY_OPTIONS(t) },
+      { key: 'category', label: t('map.filterCategory'), options: categoryOptions },
     ],
-    [categoryOptions]
+    [categoryOptions, t]
   );
 
   const handleMarkerPress = (issue) => setSelectedIssue(issue);
@@ -315,16 +318,16 @@ export default function MapScreen({
   // Blocking location errors (permission / services / GPS failure)
   const blockingCard = (() => {
     if (status === LOCATION_STATUS.DENIED) {
-      return { icon: 'location_off', title: 'Location permission required', message: error?.message || 'Allow location access to see issues near you.', actions: [{ label: 'Retry', onPress: retry }] };
+      return { icon: 'location_off', title: t('map.locationPermissionRequired'), message: error?.message || t('map.allowLocationAccess'), actions: [{ label: t('map.retry'), onPress: retry }] };
     }
     if (status === LOCATION_STATUS.PERMANENTLY_DENIED) {
-      return { icon: 'location_off', title: 'Location access blocked', message: error?.message || 'Enable location permission in Settings to continue.', actions: [{ label: 'Retry', onPress: retry }, { label: 'Open Settings', onPress: openSettings, primary: true }] };
+      return { icon: 'location_off', title: t('map.locationAccessBlocked'), message: error?.message || t('map.enableLocationPermission'), actions: [{ label: t('map.retry'), onPress: retry }, { label: t('map.openSettings'), onPress: openSettings, primary: true }] };
     }
     if (status === LOCATION_STATUS.SERVICES_DISABLED) {
-      return { icon: 'gps_off', title: 'Location services are disabled', message: error?.message || 'Turn on device location services to continue.', actions: [{ label: 'Retry', onPress: retry }] };
+      return { icon: 'gps_off', title: t('map.locationServicesDisabled'), message: error?.message || t('map.turnOnLocationServices'), actions: [{ label: t('map.retry'), onPress: retry }] };
     }
     if (status === LOCATION_STATUS.ERROR && error && error.code === 'GpsError') {
-      return { icon: 'gps_off', title: "Couldn't get your location", message: error?.message || 'Check GPS or network and try again.', actions: [{ label: 'Retry', onPress: retry }] };
+      return { icon: 'gps_off', title: t('map.couldNotGetLocation'), message: error?.message || t('map.checkGpsNetwork'), actions: [{ label: t('map.retry'), onPress: retry }] };
     }
     return null;
   })();
@@ -429,11 +432,11 @@ export default function MapScreen({
           <View style={styles.emptyOverlay}>
             <Icon name="map" size={34} color={COLORS.outline} />
             <Text style={styles.emptyTitle}>
-              {noIssuesAfterFilter ? 'No issues match your filters' : 'No civic issues reported yet'}
+              {noIssuesAfterFilter ? t('map.noMatch') : t('home.noIssues')}
             </Text>
             {noIssuesAfterFilter && (
               <TouchableOpacity style={styles.emptyAction} onPress={clearFilters} activeOpacity={0.8}>
-                <Text style={styles.emptyActionText}>Clear filters</Text>
+                <Text style={styles.emptyActionText}>{t('map.clear')}</Text>
               </TouchableOpacity>
             )}
           </View>
@@ -469,13 +472,13 @@ export default function MapScreen({
             {showLocatingChip && (
               <View style={styles.smallChip}>
                 <Icon name="gps_fixed" size={14} color={COLORS.primary} />
-                <Text style={styles.smallChipText}>Locating you…</Text>
+                <Text style={styles.smallChipText}>{t('home.detectingLocation')}</Text>
               </View>
             )}
             {showPincodeUnavailableChip && (
               <View style={styles.smallChip}>
                 <Icon name="info" size={14} color={COLORS.warning} />
-                <Text style={styles.smallChipText}>Pincode unavailable — map still works</Text>
+                <Text style={styles.smallChipText}>{t('map.pincodeUnavailable')}</Text>
               </View>
             )}
           </>
@@ -523,7 +526,7 @@ export default function MapScreen({
                     <View style={styles.sheetTags}>
                       <StatusBadge status={selectedIssue.status} />
                       {selectedIssue.category ? (
-                        <Text style={styles.sheetCategory} numberOfLines={1}>{selectedIssue.category}</Text>
+                        <Text style={styles.sheetCategory} numberOfLines={1}>{categoryLabel(selectedIssue.category)}</Text>
                       ) : null}
                     </View>
                   </View>
@@ -533,7 +536,7 @@ export default function MapScreen({
                 <View style={styles.sheetMeta}>
                   <View style={styles.sheetMetaItem}>
                     <Icon name="distance" size={16} color={COLORS.onSurfaceVariant} />
-                    <Text style={styles.sheetMetaText}>Nearby</Text>
+                    <Text style={styles.sheetMetaText}>{t('map.nearby')}</Text>
                   </View>
                   <View style={styles.sheetMetaItem}>
                     <Icon name="history" size={16} color={COLORS.onSurfaceVariant} />
@@ -561,7 +564,7 @@ export default function MapScreen({
                 activeOpacity={0.85}
               >
                 <Icon name="group_add" size={20} color={COLORS.onPrimary} />
-                <Text style={styles.joinBtnText}>View Details</Text>
+                <Text style={styles.joinBtnText}>{t('map.viewDetails')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.shareBtn}>
                 <Icon name="share" size={20} color={COLORS.primary} />

@@ -1,10 +1,33 @@
 // ForLok Shared Constants - Canonical Source of Truth
+// Metro-local ESM copy of /shared/constants.js (see AGENTS.md §4 — keep in sync).
+// FLAG_REASONS here is enriched with UI labels/icons; the canonical key list
+// lives in the root /shared copy (backend validates against it).
 
 export const ROLES = {
   CIVILIAN: 'civilian',
   DISTRICT_ADMIN: 'district_admin',
   CITY_ADMIN: 'city_admin',
 };
+
+// Canonical location choices — the citizen PICKS these at signup (never derived
+// from pincode). Mirrors /shared/constants.js (AGENTS.md §4 — keep in sync).
+export const INDIAN_STATES = [
+  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh',
+  'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka',
+  'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya',
+  'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Rajasthan', 'Sikkim',
+  'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand',
+  'West Bengal', 'Andaman & Nicobar Islands', 'Chandigarh',
+  'Dadra & Nagar Haveli and Daman & Diu', 'Delhi', 'Jammu & Kashmir',
+  'Ladakh', 'Lakshadweep', 'Puducherry',
+];
+
+export const JHARKHAND_DISTRICTS = [
+  'Bokaro', 'Chatra', 'Deoghar', 'Dhanbad', 'Dumka', 'East Singhbhum',
+  'Garhwa', 'Giridih', 'Godda', 'Gumla', 'Hazaribagh', 'Jamtara', 'Khunti',
+  'Koderma', 'Latehar', 'Lohardaga', 'Pakur', 'Palamu', 'Ramgarh',
+  'Ranchi', 'Sahibganj', 'Seraikela-Kharsawan', 'Simdega', 'West Singhbhum',
+];
 
 export const STATUS_LIFECYCLE = [
   'Reported',
@@ -13,6 +36,31 @@ export const STATUS_LIFECYCLE = [
   'In Progress',
   'Resolved',
   'Verified/Closed',
+];
+
+// Server-awarded citizen points (authoritative — see backend-api/controllers/issueController.js)
+export const POINTS = {
+  REPORT: 25,
+  UPVOTE: 5,
+  VERIFY: 10,
+};
+
+// Server-enforced media upload limits (app displays hints; backend enforces)
+export const MEDIA_LIMITS = {
+  MAX_IMAGE_MB: 5,
+  MAX_VIDEO_MB: 50,
+  MAX_FILES: 6,
+};
+
+// Moderation flag reasons for the flag-an-issue flow. Keep in sync with
+// FLAG_REASONS in backend-api/controllers/flagController.js — the backend
+// rejects unknown reason keys with a 400.
+export const FLAG_REASONS = [
+  { key: 'spam_duplicate', label: 'Spam or duplicate', icon: 'delete' },
+  { key: 'offensive', label: 'Offensive or inappropriate', icon: 'report' },
+  { key: 'wrong_location', label: 'Wrong location or details', icon: 'location_off' },
+  { key: 'fake_report', label: 'Fake or misleading report', icon: 'visibility_off' },
+  { key: 'other', label: 'Other', icon: 'more_vert' },
 ];
 
 export const STATUS_COLORS = {

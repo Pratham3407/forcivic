@@ -1,7 +1,6 @@
 const path = require('path');
 const dotenv = require('dotenv');
 const connectDB = require('../config/db');
-const User = require('../models/User');
 const Admin = require('../models/Admin');
 const Worker = require('../models/Worker');
 const Issue = require('../models/Issue');
@@ -100,27 +99,37 @@ const seedIssues = [
 
 const seedData = async () => {
   try {
-    const issueCount = await Issue.countDocuments();
-    if (issueCount === 0) {
-      console.log('Seeding initial mock issues into MongoDB...');
-      await Issue.insertMany(seedIssues);
+    // Demo dataset: insert each seed issue ONLY if its ticketId is missing.
+    // Never deletes or overwrites — real citizen data (e.g. a reporter's own
+    // issue) is always preserved, and re-running `npm run seed` is idempotent.
+    const existingTickets = await Issue.distinct('ticketId', { ticketId: { $in: seedIssues.map((i) => i.ticketId) } });
+    const missing = seedIssues.filter((i) => !existingTickets.includes(i.ticketId));
+    if (missing.length) {
+      console.log(`Seeding ${missing.length} missing demo issue(s) into MongoDB...`);
+      await Issue.insertMany(missing);
       console.log('Seed completed successfully!');
     } else {
-      console.log(`Database already has ${issueCount} issues. Skipping seed.`);
+      console.log('All demo issues already present. Skipping issue seed.');
     }
 
-    const userCount = await User.countDocuments();
-    if (userCount === 0) {
-      await User.create({
-        name: 'Ananya Roy',
-        contact: '+91 98351 90214',
-        pincode: '834001',
-        district: 'Ranchi',
-        points: 240,
-        verifiedReports: 8,
-        rank: 4,
+    // NOTE: no default/demo user is seeded. Every citizen creates a real
+    // account via /auth/request-otp + /auth/verify-otp. Seed issues carry only
+    // historical reporter names (no userId), so they never appear in a real
+    // user's "My Reports".
+
+    const adminCount = await Admin.countDocuments();
+    if (adminCount === 0) {
+      // Demo admin for the web portal (district_admin). The password here is
+      // plaintext but the Admin model's pre-save hook hashes it via bcrypt.
+      await Admin.create({
+        name: 'Ranchi District Admin',
+        email: 'admin@forlok.gov.in',
+        password: 'admin123',
+        role: 'district_admin',
+        assignedArea: 'Ranchi District',
+        department: 'Municipal Corporation',
       });
-      console.log('Seeded default civilian user.');
+      console.log('Seeded default district admin (admin@forlok.gov.in / admin123).');
     }
   } catch (err) {
     console.error('Error seeding data:', err.message);

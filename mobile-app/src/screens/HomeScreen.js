@@ -1,37 +1,88 @@
-import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet, TextInput } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import React, { useMemo, useState } from 'react';
+import { View, Text, FlatList, TouchableOpacity, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
-import StatusBadge from '../components/StatusBadge';
-import PriorityChip from '../components/PriorityChip';
+import SocialIssueCard from '../components/SocialIssueCard';
+import FlagModal from '../components/FlagModal';
+import { getIssueId } from '../utils/issueFilters';
+import { DEFAULT_ISSUE_FILTERS } from '../utils/issueFilters';
+import { useI18n } from '../i18n/LanguageContext';
+import { categoryLabel } from '../i18n';
 
-export default function HomeScreen({ issues = [], pincode, onPincodeChange, onSelectIssue, onUpvoteIssue, onReport }) {
+// Social feed — the ONLY consumer of the pre-ordered, pre-filtered issue
+// dataset (computed once in App.js). Local search is a thin client-side filter
+// on top of that shared dataset; it never re-reads the backend.
+export default function HomeScreen({
+  issues = [],
+  totalIssues = 0,
+  pincode,
+  userName = 'Citizen',
+  userPoint = null,
+  feedStatus = 'loaded',
+  refreshing = false,
+  onRefresh,
+  filters = DEFAULT_ISSUE_FILTERS,
+  onClearFilters,
+  onShowMap,
+  onSelectIssue,
+  onUpvoteIssue,
+  onFlagIssue,
+  onReport,
+}) {
+  const { t } = useI18n();
   const [search, setSearch] = useState('');
+  const [flagTarget, setFlagTarget] = useState(null);
+  const [flagSubmitting, setFlagSubmitting] = useState(false);
 
-  const filteredIssues = issues.filter((i) => {
-    if (search) {
-      const q = search.toLowerCase();
-      return (
+  const visibleIssues = useMemo(() => {
+    if (!search) return issues;
+    const q = search.toLowerCase();
+    return issues.filter(
+      (i) =>
         (i.title || '').toLowerCase().includes(q) ||
         (i.category || '').toLowerCase().includes(q) ||
         (i.pincode || '').includes(q) ||
         (i.locationName || '').toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
+    );
+  }, [issues, search]);
 
-  return (
-    <ScrollView style={styles.root} contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-      {/* Welcome Section */}
+  const hasActiveFilters =
+    filters.status !== 'all' || filters.priority !== 'all' || filters.category !== 'all';
+
+  const filterSummary = [
+    filters.status !== 'all' ? (filters.status === 'open' ? t('home.filterStatusOpen') : filters.status) : null,
+    filters.priority !== 'all' ? filters.priority : null,
+    filters.category !== 'all' ? categoryLabel(t, filters.category) : null,
+  ]
+    .filter(Boolean)
+    .join(' · ');
+
+  const firstName = String(userName || '').trim().split(' ')[0] || '';
+
+  const handleFlag = async (reason, note) => {
+    const issueId = flagTarget ? getIssueId(flagTarget) : null;
+    if (!issueId) return;
+    setFlagSubmitting(true);
+    try {
+      await onFlagIssue(issueId, reason, note);
+    } catch (err) {
+      // Alert already surfaced by the handler; just close.
+    } finally {
+      setFlagTarget(null);
+      setFlagSubmitting(false);
+    }
+  };
+
+  const renderHeader = () => (
+    <View>
+      {/* Welcome */}
       <View style={styles.welcomeRow}>
         <View style={styles.welcomeText}>
-          <Text style={styles.welcomeTitle}>Good Morning, Citizen</Text>
+          <Text style={styles.welcomeTitle}>{firstName ? `${t('home.greeting')}, ${firstName}` : t('home.greeting')}</Text>
           <View style={styles.locationRow}>
             <Icon name="near_me" size={14} color={COLORS.onSurfaceVariant} />
             <Text style={styles.locationText}>
-              {pincode ? `${pincode} • Ward Area` : 'Detecting your location…'}
+              {pincode ? `${pincode} • Ward Area` : t('home.detectingLocation')}
             </Text>
           </View>
         </View>
@@ -40,12 +91,12 @@ export default function HomeScreen({ issues = [], pincode, onPincodeChange, onSe
         </View>
       </View>
 
-      {/* Search Bar */}
+      {/* Search */}
       <View style={[styles.searchBar, SHADOWS.card]}>
         <Icon name="search" size={20} color={COLORS.outline} />
         <TextInput
           style={styles.searchInput}
-          placeholder="Search issues, category, pincode..."
+          placeholder={t('home.searchPlaceholder')}
           placeholderTextColor={COLORS.outline}
           value={search}
           onChangeText={setSearch}
@@ -58,115 +109,115 @@ export default function HomeScreen({ issues = [], pincode, onPincodeChange, onSe
         )}
       </View>
 
-      {/* Civic Score Widget */}
-      <LinearGradient
-        colors={[COLORS.gradientStart, COLORS.gradientEnd]}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.scoreCard}
-      >
-        <View style={styles.scoreContent}>
-          <View>
-            <Text style={styles.scoreLabel}>CIVIC SCORE</Text>
-            <Text style={styles.scoreValue}>
-              1,240 <Text style={styles.scorePts}>pts</Text>
-            </Text>
-            <View style={styles.scoreBadge}>
-              <Icon name="verified" size={12} color={COLORS.onPrimaryContainer} />
-              <Text style={styles.scoreBadgeText}>Elite Citizen</Text>
-            </View>
-          </View>
-          <View style={styles.scoreRight}>
-            <View style={styles.badgeRow}>
-              <View style={[styles.badgeCircle, { backgroundColor: COLORS.gradientEnd }]}>
-                <Icon name="add_road" size={16} color={COLORS.onPrimary} />
-              </View>
-              <View style={[styles.badgeCircle, { backgroundColor: COLORS.secondary, marginLeft: -8 }]}>
-                <Icon name="eco" size={16} color={COLORS.onPrimary} />
-              </View>
-              <View style={[styles.badgeCircle, { backgroundColor: COLORS.tertiary, marginLeft: -8 }]}>
-                <Icon name="group" size={16} color={COLORS.onPrimary} />
-              </View>
-            </View>
-            <Text style={styles.scoreTopText}>Top 5% this month</Text>
-          </View>
-        </View>
-        <View style={styles.scoreDecor} />
-      </LinearGradient>
-
-      {/* Report Button */}
+      {/* Report CTA */}
       <TouchableOpacity style={styles.reportBtn} activeOpacity={0.85} onPress={onReport}>
         <Icon name="add_circle" size={26} color={COLORS.onPrimary} />
-        <Text style={styles.reportBtnText}>Report an Issue</Text>
+        <Text style={styles.reportBtnText}>{t('home.reportCta')}</Text>
       </TouchableOpacity>
 
-      {/* Nearby Issues Mini-Map */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>Issues Nearby</Text>
-        <Text style={styles.sectionLink}>View full map</Text>
-      </View>
-      <View style={[styles.mapPreview, SHADOWS.card]}>
-        <View style={styles.mapPlaceholder}>
-          <Icon name="map" size={40} color={COLORS.outlineVariant} />
-          <Text style={styles.mapPlaceholderText}>Interactive Map</Text>
-        </View>
-        <View style={styles.mapBadge}>
-          <View style={styles.mapBadgeDot} />
-          <Text style={styles.mapBadgeText}>{filteredIssues.length} Active issues</Text>
-        </View>
-      </View>
-
-      {/* My Recent Reports */}
-      <View style={styles.sectionHeader}>
-        <Text style={styles.sectionTitle}>My Recent Reports</Text>
-        <Text style={styles.sectionLink}>View all</Text>
-      </View>
-
-      {filteredIssues.slice(0, 3).map((issue, index) => (
-        <TouchableOpacity
-          key={issue._id || issue.id || index}
-          style={[styles.reportCard, SHADOWS.card]}
-          onPress={() => onSelectIssue(issue)}
-          activeOpacity={0.85}
-        >
-          <View style={styles.reportCardThumb}>
-            {issue.photoUrl ? (
-              <Image source={{ uri: issue.photoUrl }} style={styles.reportCardImg} />
-            ) : (
-              <Icon name="construction" size={20} color={COLORS.onSurfaceVariant} />
-            )}
-          </View>
-          <View style={styles.reportCardBody}>
-            <View style={styles.reportCardTop}>
-              <Text style={styles.reportCardTitle} numberOfLines={1}>{issue.title}</Text>
-              <StatusBadge status={issue.status} />
-            </View>
-            <Text style={styles.reportCardLocation} numberOfLines={1}>{issue.locationName}</Text>
-            <View style={styles.reportCardMeta}>
-              <Icon name="calendar_today" size={11} color={COLORS.outline} />
-              <Text style={styles.reportCardMetaText}>{issue.reportedAt}</Text>
-            </View>
-          </View>
-        </TouchableOpacity>
-      ))}
-
-      {/* Ward Announcements */}
-      <Text style={[styles.sectionTitle, { marginTop: 24, marginBottom: 8 }]}>Ward Announcements</Text>
-      <View style={[styles.announcementCard]}>
-        <View style={styles.announcementIcon}>
-          <Icon name="campaign" size={20} color={COLORS.primary} />
-        </View>
-        <View style={styles.announcementBody}>
-          <Text style={styles.announcementTitle}>Scheduled Water Cut</Text>
-          <Text style={styles.announcementDesc}>
-            Maintenance on Sunday, 10th Oct from 8 AM to 4 PM for your ward area.
+      {/* Error banner (data still shown underneath) */}
+      {feedStatus === 'error' && (
+        <View style={styles.errorBanner}>
+          <Icon name="report" size={16} color={COLORS.onErrorContainer} />
+          <Text style={styles.errorBannerText}>
+            {t('home.errorBanner')}
           </Text>
-          <Text style={styles.announcementLink}>Read more</Text>
         </View>
-      </View>
+      )}
 
-      <View style={{ height: 24 }} />
-    </ScrollView>
+      {/* Active filter summary — shared with the map */}
+      {hasActiveFilters && (
+        <View style={styles.filterRow}>
+          <TouchableOpacity style={styles.filterRowBody} activeOpacity={0.7} onPress={onShowMap}>
+            <Icon name="filter_list" size={15} color={COLORS.primary} />
+            <Text style={styles.filterRowText} numberOfLines={1}>
+              {t('home.activeFilters')}: {filterSummary}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.filterRowClear}
+            onPress={onClearFilters}
+            activeOpacity={0.7}
+            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          >
+            <Text style={styles.filterRowLink}>{t('map.clear')}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* Results strip */}
+      <View style={styles.resultsRow}>
+        <Text style={styles.resultsText}>
+          {t('home.resultsOf', { shown: visibleIssues.length, total: totalIssues })}
+        </Text>
+        <Text style={styles.sortNote}>{t('home.nearbyPriorityRecent')}</Text>
+      </View>
+    </View>
+  );
+
+  const renderEmpty = () => {
+    if (feedStatus === 'loading' && issues.length === 0) {
+      return (
+        <View style={styles.empty}>
+          <ActivityIndicator color={COLORS.primary} />
+          <Text style={styles.emptyTitle}>{t('home.loadingFeed')}</Text>
+        </View>
+      );
+    }
+    if (hasActiveFilters) {
+      return (
+        <View style={styles.empty}>
+          <Icon name="filter_list" size={40} color={COLORS.outlineVariant} />
+          <Text style={styles.emptyTitle}>{t('map.noMatch')}</Text>
+          <Text style={styles.emptySub}>{t('map.noMatchSub')}</Text>
+          <TouchableOpacity style={styles.emptyBtn} onPress={onClearFilters} activeOpacity={0.85}>
+            <Text style={styles.emptyBtnText}>{t('map.clear')}</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    return (
+      <View style={styles.empty}>
+        <Icon name="map" size={40} color={COLORS.outlineVariant} />
+        <Text style={styles.emptyTitle}>{t('home.noIssues')}</Text>
+        <Text style={styles.emptySub}>{t('home.noIssuesSub')}</Text>
+        <TouchableOpacity style={styles.emptyBtn} onPress={onReport} activeOpacity={0.85}>
+          <Text style={styles.emptyBtnText}>{t('home.reportCta')}</Text>
+        </TouchableOpacity>
+      </View>
+    );
+  };
+
+  return (
+    <View style={styles.root}>
+      <FlatList
+        data={visibleIssues}
+        keyExtractor={(item, index) => getIssueId(item) || `feed-${index}`}
+        renderItem={({ item }) => (
+          <SocialIssueCard
+            issue={item}
+            userPoint={userPoint}
+            onPress={() => onSelectIssue(item)}
+            onUpvote={() => onUpvoteIssue(getIssueId(item))}
+            onFlag={() => setFlagTarget(item)}
+          />
+        )}
+        ListHeaderComponent={renderHeader}
+        ListEmptyComponent={renderEmpty}
+        ListFooterComponent={<View style={{ height: 24 }} />}
+        refreshing={refreshing}
+        onRefresh={onRefresh}
+        contentContainerStyle={styles.content}
+        showsVerticalScrollIndicator={false}
+      />
+      <FlagModal
+        visible={!!flagTarget}
+        issueTitle={flagTarget?.title}
+        onClose={() => setFlagTarget(null)}
+        onSubmit={handleFlag}
+        submitting={flagSubmitting}
+      />
+    </View>
   );
 }
 
@@ -175,7 +226,7 @@ const styles = StyleSheet.create({
   content: { padding: 16, paddingTop: 8 },
 
   // Welcome
-  welcomeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 },
+  welcomeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 },
   welcomeText: { flex: 1 },
   welcomeTitle: { ...FONTS.headlineLgMobile, color: COLORS.onSurface },
   locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
@@ -183,56 +234,33 @@ const styles = StyleSheet.create({
   avatar: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surfaceContainerHigh },
 
   // Search
-  searchBar: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 24 },
+  searchBar: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 16 },
   searchInput: { flex: 1, ...FONTS.bodyMd, color: COLORS.onSurface, paddingVertical: 0 },
 
-  // Civic Score
-  scoreCard: { borderRadius: RADIUS.xl, padding: 16, marginBottom: 24, overflow: 'hidden' },
-  scoreContent: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', zIndex: 1 },
-  scoreLabel: { ...FONTS.labelMd, color: COLORS.onPrimary, opacity: 0.9, textTransform: 'uppercase', letterSpacing: 2 },
-  scoreValue: { ...FONTS.headlineLg, color: COLORS.onPrimary, marginTop: 4 },
-  scorePts: { ...FONTS.labelLg, color: COLORS.onPrimary, opacity: 0.8 },
-  scoreBadge: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: COLORS.primaryContainer, paddingHorizontal: 10, paddingVertical: 4, borderRadius: RADIUS.full, marginTop: 8, alignSelf: 'flex-start' },
-  scoreBadgeText: { ...FONTS.labelSm, color: COLORS.onPrimaryContainer },
-  scoreRight: { alignItems: 'flex-end' },
-  badgeRow: { flexDirection: 'row' },
-  badgeCircle: { width: 36, height: 36, borderRadius: 18, borderWidth: 2, borderColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
-  scoreTopText: { ...FONTS.labelSm, color: COLORS.onPrimary, opacity: 0.8, marginTop: 8 },
-  scoreDecor: { position: 'absolute', right: -16, bottom: -16, width: 96, height: 96, borderRadius: 48, backgroundColor: 'rgba(255,255,255,0.1)' },
-
-  // Report Button
-  reportBtn: { height: 64, backgroundColor: COLORS.primary, borderRadius: RADIUS.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginBottom: 24 },
+  // Report CTA
+  reportBtn: { height: 56, backgroundColor: COLORS.primary, borderRadius: RADIUS.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginBottom: 16 },
   reportBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
 
-  // Section
-  sectionHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 },
-  sectionTitle: { ...FONTS.headlineSm, color: COLORS.onSurface },
-  sectionLink: { ...FONTS.labelMd, color: COLORS.primary },
+  // Error banner
+  errorBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.errorContainer, paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS.lg, marginBottom: 12 },
+  errorBannerText: { ...FONTS.labelMd, color: COLORS.onErrorContainer, flex: 1 },
 
-  // Mini-Map
-  mapPreview: { height: 180, borderRadius: RADIUS.xl, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.outlineVariant, marginBottom: 24, backgroundColor: COLORS.surfaceContainerLow },
-  mapPlaceholder: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8 },
-  mapPlaceholderText: { ...FONTS.bodyMd, color: COLORS.outline },
-  mapBadge: { position: 'absolute', bottom: 12, left: 12, backgroundColor: COLORS.surfaceContainerLowest, paddingHorizontal: 12, paddingVertical: 6, borderRadius: RADIUS.lg, flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: COLORS.outlineVariant },
-  mapBadgeDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.error },
-  mapBadgeText: { ...FONTS.labelSm, fontWeight: '700', color: COLORS.onSurface },
+  // Filter summary
+  filterRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.primaryFixed, paddingLeft: 4, paddingVertical: 4, paddingRight: 12, borderRadius: RADIUS.lg, marginBottom: 12 },
+  filterRowBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingVertical: 6 },
+  filterRowText: { ...FONTS.labelMd, color: COLORS.primary, flex: 1 },
+  filterRowClear: { paddingLeft: 12 },
+  filterRowLink: { ...FONTS.labelMd, color: COLORS.primary, fontWeight: '700', textTransform: 'uppercase' },
 
-  // Report Card
-  reportCard: { backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl, padding: 16, flexDirection: 'row', gap: 12, marginBottom: 8 },
-  reportCardThumb: { width: 64, height: 64, borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceContainerHigh, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' },
-  reportCardImg: { width: '100%', height: '100%', resizeMode: 'cover' },
-  reportCardBody: { flex: 1 },
-  reportCardTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', gap: 8 },
-  reportCardTitle: { ...FONTS.labelLg, color: COLORS.onSurface, flex: 1 },
-  reportCardLocation: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginTop: 4 },
-  reportCardMeta: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 6 },
-  reportCardMetaText: { ...FONTS.labelSm, color: COLORS.outline, textTransform: 'uppercase' },
+  // Results strip
+  resultsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
+  resultsText: { ...FONTS.labelMd, color: COLORS.outline },
+  sortNote: { ...FONTS.labelMd, color: COLORS.primary, fontWeight: '700' },
 
-  // Announcement
-  announcementCard: { backgroundColor: COLORS.surfaceContainerLow, borderRadius: RADIUS.xl, padding: 16, flexDirection: 'row', gap: 12, borderWidth: 1, borderColor: COLORS.outlineVariant + '50' },
-  announcementIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center' },
-  announcementBody: { flex: 1 },
-  announcementTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
-  announcementDesc: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginTop: 4 },
-  announcementLink: { ...FONTS.labelMd, color: COLORS.primary, marginTop: 6 },
+  // Empty states
+  empty: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 8 },
+  emptyTitle: { ...FONTS.headlineSm, color: COLORS.onSurface, textAlign: 'center' },
+  emptySub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, textAlign: 'center' },
+  emptyBtn: { marginTop: 12, backgroundColor: COLORS.primary, paddingHorizontal: 20, paddingVertical: 12, borderRadius: RADIUS.xl },
+  emptyBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
 });

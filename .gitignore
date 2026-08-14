@@ -39,3 +39,6 @@ venv/
 Thumbs.db
 .idea/
 .vscode/
+
+# Backend local media uploads
+backend-api/uploads/

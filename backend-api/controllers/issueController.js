@@ -1,6 +1,11 @@
 const mongoose = require('mongoose');
 const Issue = require('../models/Issue');
 const User = require('../models/User');
+const Notification = require('../models/Notification');
+const { isValidPincode, fail } = require('../utils/validation');
+const { STATUS_LIFECYCLE, MEDIA_LIMITS, POINTS } = require('../../shared/constants');
+
+const MAX_MEDIA_FILES = MEDIA_LIMITS.MAX_FILES;
 
 // Explainable Priority Score Formula per Section 8 of AGENTS.md
 function calculatePriorityScore({ categorySeverity = 3.0, upvotes = 1, duplicateReports = 1, isSafetyHazard = false }) {
@@ -22,9 +27,30 @@ function buildIssueIdQuery(id) {
   return { $or: conditions };
 }
 
+// Send a user-scoped notification (and a socket room emit for the target user).
+async function notifyUser(userId, issue, type, message, app) {
+  if (!userId) return;
+  try {
+    const notification = await Notification.create({
+      userId,
+      issueId: issue._id,
+      type,
+      message,
+      issueTicketId: issue.ticketId,
+      issueTitle: issue.title,
+    });
+    const io = app && app.get('socketio');
+    if (io) {
+      io.to(`user:${String(userId)}`).emit('notification', notification);
+    }
+  } catch (err) {
+    console.warn(`[Notifications] Failed to notify ${userId}:`, err.message);
+  }
+}
+
 // @desc    Get all issues with optional pincode / category / geo search
 // @route   GET /api/v1/issues
-// @access  Public
+// @access  Public (optional auth: hasUpvoted derived from the JWT when present)
 const getIssues = async (req, res, next) => {
   try {
     const { pincode, category, status, lat, lng, radiusKm = 10 } = req.query;
@@ -47,7 +73,13 @@ const getIssues = async (req, res, next) => {
       };
     }
 
-    const issues = await Issue.find(query).sort({ priorityScore: -1, createdAt: -1 });
+    const issues = await Issue.find(query).sort({ priorityScore: -1, createdAt: -1 }).lean();
+    const identity = req.user ? String(req.user.id) : null;
+    if (identity) {
+      issues.forEach((issue) => {
+        issue.hasUpvoted = (issue.upvotedBy || []).includes(identity);
+      });
+    }
     res.json(issues);
   } catch (error) {
     next(error);
@@ -56,20 +88,22 @@ const getIssues = async (req, res, next) => {
 
 // @desc    Get single issue by ticketId or _id
 // @route   GET /api/v1/issues/:id
-// @access  Public
+// @access  Public (optional auth: hasUpvoted from the JWT when present)
 const getIssueById = async (req, res, next) => {
   try {
     const query = buildIssueIdQuery(req.params.id);
     if (!query) {
-      res.status(400);
-      throw new Error('Invalid issue ID provided');
+      return fail(res, 400, 'INVALID_ISSUE_ID', 'Invalid issue ID provided');
     }
 
-    const issue = await Issue.findOne(query);
+    const issue = await Issue.findOne(query).lean();
 
     if (!issue) {
-      res.status(404);
-      throw new Error('Issue not found');
+      return fail(res, 404, 'NOT_FOUND', 'Issue not found');
+    }
+
+    if (req.user) {
+      issue.hasUpvoted = (issue.upvotedBy || []).includes(String(req.user.id));
     }
 
     res.json(issue);
@@ -78,11 +112,16 @@ const getIssueById = async (req, res, next) => {
   }
 };
 
-// @desc    Create new civic issue
+// @desc    Create new civic issue (reporter identity from the JWT)
 // @route   POST /api/v1/issues
-// @access  Public / Protected
+// @access  Protected (civilian)
 const createIssue = async (req, res, next) => {
   try {
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return fail(res, 401, 'UNAUTHORIZED', 'Authenticated user no longer exists');
+    }
+
     const {
       title,
       description,
@@ -90,45 +129,84 @@ const createIssue = async (req, res, next) => {
       categoryId,
       department,
       locationName,
-      pincode = '834001',
-      latitude = 23.37,
-      longitude = 85.32,
+      pincode,
+      latitude,
+      longitude,
       photoUrl,
+      media,
       isSafetyHazard = false,
-      reportedByName = 'Ananya Roy',
       slaHours = 48,
     } = req.body;
 
-    const ticketId = `TKT-2026-${pincode}-${Math.floor(100 + Math.random() * 900)}`;
+    const issuePincode = String(pincode || user.pincode || '');
+    if (!isValidPincode(issuePincode)) {
+      return fail(res, 422, 'VALIDATION_ERROR', 'Enter a valid 6-digit pincode');
+    }
+    if (latitude === undefined || longitude === undefined || !Number.isFinite(Number(latitude)) || !Number.isFinite(Number(longitude))) {
+      return fail(res, 422, 'VALIDATION_ERROR', 'Valid latitude and longitude are required');
+    }
+
+    // Validate media references (files themselves are validated at upload time).
+    const cleanMedia = Array.isArray(media) ? media.slice(0, MAX_MEDIA_FILES) : [];
+    for (const m of cleanMedia) {
+      if (!m || (m.type !== 'image' && m.type !== 'video') || !m.url || typeof m.url !== 'string') {
+        return fail(res, 422, 'VALIDATION_ERROR', 'Each media item needs { type: "image"|"video", url }');
+      }
+    }
+
+    const firstImage = cleanMedia.find((m) => m.type === 'image');
+    const ticketId = `TKT-2026-${issuePincode}-${Math.floor(100 + Math.random() * 900)}`;
     const priorityScore = calculatePriorityScore({ categorySeverity: 3.5, upvotes: 1, duplicateReports: 1, isSafetyHazard });
 
     const newIssue = await Issue.create({
       ticketId,
-      title: title || `${category || 'Civic'} Issue`,
-      description: description || 'No detailed description provided.',
+      title: String(title || 'Civic Issue').trim().slice(0, 120),
+      description: String(description || '').trim(),
       category: category || 'Roads & Infrastructure',
       categoryId: categoryId || 'roads_infra',
       department: department || 'PWD / Roads',
       locationName: locationName || 'Main Road, Ranchi',
-      pincode,
+      pincode: issuePincode,
       location: {
         type: 'Point',
         coordinates: [parseFloat(longitude), parseFloat(latitude)],
       },
-      photoUrl: photoUrl || 'https://images.unsplash.com/photo-1515162816999-a0c47dc192f7?auto=format&fit=crop&w=800&q=80',
+      photoUrl: (firstImage && firstImage.url) || photoUrl || '',
+      media: cleanMedia,
       status: 'Reported',
       priorityScore,
       isSafetyHazard,
-      reportedBy: { name: reportedByName, pincode },
+      reportedBy: {
+        name: user.name,
+        contact: user.contact,
+        pincode: user.pincode,
+        userId: user._id,
+      },
       upvotes: 1,
+      // The reporter's own upvote is recorded, so the toggle cannot double-count:
+      // they see hasUpvoted=true and tapping removes it (back to 0) instead of
+      // adding a second vote.
+      upvotedBy: [String(user._id)],
       duplicateReports: 1,
       slaHoursTotal: slaHours,
       slaHoursRemaining: slaHours,
       reportedAt: new Date().toLocaleString(),
       timeline: [
-        { status: 'Reported', time: new Date().toLocaleString(), note: `Issue reported by ${reportedByName}.` },
+        { status: 'Reported', time: new Date().toLocaleString(), note: `Issue reported by ${user.name}.` },
       ],
     });
+
+    // Reward the reporter server-side (authoritative, survives logout/relogin).
+    await User.updateOne({ _id: user._id }, { $inc: { points: POINTS.REPORT } });
+
+    // Acknowledgement notification to the reporter.
+    await notifyUser(
+      user._id,
+      newIssue,
+      'acknowledged',
+      `Your issue ${newIssue.ticketId} has been recorded and is now under review.`,
+      req.app
+    );
 
     // Emit Socket.io event if available
     const io = req.app.get('socketio');
@@ -142,25 +220,46 @@ const createIssue = async (req, res, next) => {
   }
 };
 
-// @desc    Upvote issue & reward citizen points
+// Allowed citizen-driven status moves for verify/reopen actions
+const CITIZEN_TRANSITIONS = {
+  'Verified/Closed': ['Resolved'],
+  Reported: ['Resolved'],
+};
+
+// @desc    Upvote issue & reward citizen points (toggle per authenticated user)
 // @route   POST /api/v1/issues/:id/upvote
-// @access  Public / Protected
+// @access  Protected (civilian)
 const upvoteIssue = async (req, res, next) => {
   try {
+    const { asDuplicate = false } = req.body || {};
     const query = buildIssueIdQuery(req.params.id);
     if (!query) {
-      res.status(400);
-      throw new Error('Invalid issue ID provided');
+      return fail(res, 400, 'INVALID_ISSUE_ID', 'Invalid issue ID provided');
     }
 
     const issue = await Issue.findOne(query);
-
     if (!issue) {
-      res.status(404);
-      throw new Error('Issue not found');
+      return fail(res, 404, 'NOT_FOUND', 'Issue not found');
     }
 
-    issue.upvotes += 1;
+    // Identity is ALWAYS the authenticated JWT — never a client-supplied userId.
+    const identity = String(req.user.id);
+    let hasUpvoted = false;
+    const already = issue.upvotedBy.includes(identity);
+    if (already) {
+      issue.upvotedBy = issue.upvotedBy.filter((u) => u !== identity);
+      issue.upvotes = Math.max(0, issue.upvotes - 1);
+    } else {
+      issue.upvotedBy.push(identity);
+      issue.upvotes += 1;
+      hasUpvoted = true;
+    }
+
+    // When an upvote arrives from the duplicate-check flow ("this is my issue"),
+    // treat it as a merge: bump duplicateReports so priority rises accordingly.
+    if (asDuplicate) {
+      issue.duplicateReports += 1;
+    }
     issue.priorityScore = calculatePriorityScore({
       categorySeverity: 3.5,
       upvotes: issue.upvotes,
@@ -170,12 +269,21 @@ const upvoteIssue = async (req, res, next) => {
 
     await issue.save();
 
-    const io = req.app.get('socketio');
-    if (io) {
-      io.emit('issue_upvoted', { issueId: issue.ticketId, upvotes: issue.upvotes });
+    // Only reward the first upvote — unvoting must not mint points.
+    if (hasUpvoted) {
+      await User.updateOne({ _id: req.user.id }, { $inc: { points: POINTS.UPVOTE } });
     }
 
-    res.json({ message: 'Upvote successful', issue });
+    const io = req.app.get('socketio');
+    if (io) {
+      io.emit('issue_upvoted', { issueId: issue.ticketId, upvotes: issue.upvotes, hasUpvoted });
+    }
+
+    res.json({
+      message: hasUpvoted ? 'Upvote successful' : 'Upvote removed',
+      issue,
+      hasUpvoted,
+    });
   } catch (error) {
     next(error);
   }
@@ -183,24 +291,48 @@ const upvoteIssue = async (req, res, next) => {
 
 // @desc    Update issue status & timeline
 // @route   PATCH /api/v1/issues/:id/status
-// @access  Protected (Admin / Worker)
+// @access  Protected (civilian reporter verifies/reopens; admin roles manage)
 const updateIssueStatus = async (req, res, next) => {
   try {
     const { status, note } = req.body;
+    const ALLOWED_STATUSES = STATUS_LIFECYCLE;
+    const role = req.user.role;
+
+    if (!status || !ALLOWED_STATUSES.includes(status)) {
+      return fail(res, 400, 'INVALID_STATUS', `Invalid status. Must be one of: ${ALLOWED_STATUSES.join(', ')}`);
+    }
 
     const query = buildIssueIdQuery(req.params.id);
     if (!query) {
-      res.status(400);
-      throw new Error('Invalid issue ID provided');
+      return fail(res, 400, 'INVALID_ISSUE_ID', 'Invalid issue ID provided');
     }
 
     const issue = await Issue.findOne(query);
-
     if (!issue) {
-      res.status(404);
-      throw new Error('Issue not found');
+      return fail(res, 404, 'NOT_FOUND', 'Issue not found');
     }
 
+    const isAdmin = role === 'district_admin' || role === 'city_admin';
+    const isReporter = String(issue.reportedBy?.userId || '') === String(req.user.id);
+
+    if (isAdmin) {
+      // Admin roles may drive the full lifecycle (future web portal).
+    } else {
+      // Civilians may only verify/reopen their OWN reported issue.
+      if (!isReporter) {
+        return fail(res, 403, 'FORBIDDEN', 'Only the citizen who reported this issue can verify or reopen it');
+      }
+      if (status === 'Verified/Closed' || status === 'Reported') {
+        const allowedSources = CITIZEN_TRANSITIONS[status] || [];
+        if (!allowedSources.includes(issue.status)) {
+          return fail(res, 400, 'INVALID_TRANSITION', `Cannot move issue from "${issue.status}" to "${status}".`);
+        }
+      } else {
+        return fail(res, 403, 'FORBIDDEN', 'Citizens cannot change administrative status directly');
+      }
+    }
+
+    const wasVerified = issue.status === 'Verified/Closed';
     issue.status = status;
     issue.timeline.push({
       status,
@@ -209,6 +341,20 @@ const updateIssueStatus = async (req, res, next) => {
     });
 
     await issue.save();
+
+    // Points + verified count fire only on the reporter's verify transition.
+    if (!isAdmin && status === 'Verified/Closed' && !wasVerified) {
+      await User.updateOne({ _id: req.user.id }, { $inc: { points: POINTS.VERIFY, verifiedReports: 1 } });
+    }
+
+    // Notify the reporter of the new status (their own verify included).
+    await notifyUser(
+      issue.reportedBy?.userId,
+      issue,
+      'status_update',
+      `Your issue ${issue.ticketId} is now "${status}".`,
+      req.app
+    );
 
     const io = req.app.get('socketio');
     if (io) {
@@ -221,4 +367,14 @@ const updateIssueStatus = async (req, res, next) => {
   }
 };
 
-module.exports = { getIssues, getIssueById, createIssue, upvoteIssue, updateIssueStatus };
+module.exports = {
+  getIssues,
+  getIssueById,
+  createIssue,
+  upvoteIssue,
+  updateIssueStatus,
+  buildIssueIdQuery,
+  calculatePriorityScore,
+  POINTS,
+  MAX_MEDIA_FILES,
+};

@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo } from 'react';
-import { StyleSheet, View, StatusBar } from 'react-native';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
+import { StyleSheet, View, Text, ActivityIndicator, StatusBar } from 'react-native';
 import Header from './src/components/Header';
 import BottomNav from './src/components/BottomNav';
 import OnboardingScreen from './src/screens/OnboardingScreen';
@@ -8,127 +8,400 @@ import MapScreen from './src/screens/MapScreen';
 import ReportIssueScreen from './src/screens/ReportIssueScreen';
 import IssueDetailScreen from './src/screens/IssueDetailScreen';
 import ProfileScreen from './src/screens/ProfileScreen';
-import { MOCK_ISSUES, MOCK_USER } from './src/data/mockIssues';
-import { COLORS } from './src/theme/colors';
-import { api } from './src/services/api';
+import LanguageSelectionScreen from './src/screens/LanguageSelectionScreen';
+import NotificationsScreen from './src/screens/NotificationsScreen';
+import { COLORS, FONTS } from './src/theme/colors';
+import { api, setAuthToken, setOnUnauthorized } from './src/services/api';
+import * as authStorage from './src/utils/authStorage';
 import { useUserLocation } from './src/hooks/useUserLocation';
-import { filterIssues, DEFAULT_ISSUE_FILTERS } from './src/utils/issueFilters';
+import { filterIssues, getIssueId, DEFAULT_ISSUE_FILTERS } from './src/utils/issueFilters';
+import { orderFeedIssues } from './src/utils/feedUtils';
+import { LanguageProvider, useI18n } from './src/i18n/LanguageContext';
+import { DEFAULT_LANGUAGE } from './src/i18n';
 
 export default function App() {
+  const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
+
+  const changeLanguage = useCallback(async (lang) => {
+    setLanguage(lang);
+    try {
+      await authStorage.saveLanguage(lang);
+    } catch {}
+  }, []);
+
+  return (
+    <LanguageProvider language={language} onChangeLanguage={changeLanguage}>
+      <AppShell onSetLanguage={setLanguage} />
+    </LanguageProvider>
+  );
+}
+
+// Boot states: 'booting' (restoring session) → 'language' (first run, pick a
+// language) → 'auth' (login/OTP) → 'app' (main tabs). Identity ALWAYS comes
+// from the server (JWT) — never constructed or hardcoded on the device.
+function AppShell() {
   const location = useUserLocation();
-  const [isOnboarded, setIsOnboarded] = useState(false);
-  const [userRole, setUserRole] = useState('civilian');
+  const { setLanguage } = useI18n();
+  const [phase, setPhase] = useState('booting');
+  const [user, setUser] = useState(null);
   const [pincode, setPincode] = useState('');
   const [activeTab, setActiveTab] = useState('feed');
-  const [issues, setIssues] = useState(MOCK_ISSUES);
+  const [issues, setIssues] = useState([]);
   const [selectedIssue, setSelectedIssue] = useState(null);
-  const [user, setUser] = useState(MOCK_USER);
+  const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [issueFilters, setIssueFilters] = useState(DEFAULT_ISSUE_FILTERS);
+  const [feedStatus, setFeedStatus] = useState('loading');
+  const [refreshing, setRefreshing] = useState(false);
 
-  // Single source of truth for filtering: ONE filtered dataset drives BOTH the
-  // feed issue list and the map markers. Screens never re-filter independently.
-  const filteredIssues = useMemo(() => filterIssues(issues, issueFilters), [issues, issueFilters]);
+  // Session identity — the real user id from verify-otp. Every upvote/comment/
+  // flag/report is attributed to this server-side.
+  const userId = user?.id || null;
 
-  // Location is the source of truth for the pincode: once reverse geocoding
-  // yields a valid pincode, propagate it through the existing app-wide state so
-  // every consumer (Header, feed, report, profile) updates automatically.
+  const matchesIssueId = (issue, id) =>
+    Boolean(issue && id && (issue._id === id || issue.id === id || issue.ticketId === id));
+
+  // --- Boot: restore language + token, validate the session, pick a phase ---
   useEffect(() => {
-    if (location.pincode && location.pincode !== pincode) {
+    let cancelled = false;
+    (async () => {
+      let savedLanguage = null;
+      try {
+        savedLanguage = await authStorage.loadLanguage();
+      } catch {}
+      if (cancelled) return;
+      if (savedLanguage) setLanguage(savedLanguage);
+
+      const token = await authStorage.loadToken();
+      if (token) {
+        setAuthToken(token);
+        try {
+          const profile = await api.getProfile();
+          if (cancelled) return;
+          setUser(profile);
+          setPincode(profile.pincode || '');
+          setPhase('app');
+          return;
+        } catch (err) {
+          setAuthToken(null);
+          await authStorage.clearToken();
+        }
+      }
+      if (!cancelled) setPhase(savedLanguage ? 'auth' : 'language');
+    })();
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  // One 401 hook for the whole session: expired/revoked token → clean reset.
+  useEffect(() => {
+    setOnUnauthorized(() => {
+      setAuthToken(null);
+      setUser(null);
+      setSelectedIssue(null);
+      setNotificationsOpen(false);
+      setIssues([]);
+      setActiveTab('feed');
+      setIssueFilters(DEFAULT_ISSUE_FILTERS);
+      setFeedStatus('loading');
+      setPincode('');
+      setPhase('auth');
+      authStorage.clearToken().catch(() => {});
+      authStorage.clearProfile().catch(() => {});
+    });
+  }, []);
+
+  // Full state reset used by BOTH logout and the 401 hook — the app must never
+  // render another user's data or stay on a protected screen after a session
+  // ends. Phase switches FIRST so navigation can never be blocked by storage.
+  const resetSession = useCallback(async () => {
+    setAuthToken(null);
+    setUser(null);
+    setPincode('');
+    setIssues([]);
+    setSelectedIssue(null);
+    setNotificationsOpen(false);
+    setActiveTab('feed');
+    setIssueFilters(DEFAULT_ISSUE_FILTERS);
+    setFeedStatus('loading');
+    setPhase('auth');
+    await Promise.all([
+      authStorage.clearToken().catch(() => {}),
+      authStorage.clearProfile().catch(() => {}),
+    ]);
+  }, []);
+
+  const handleAuthSuccess = useCallback(async (token, profile) => {
+    setAuthToken(token);
+    setUser(profile);
+    setPincode(profile.pincode || '');
+    setIssues([]);
+    setFeedStatus('loading');
+    setActiveTab('feed');
+    setSelectedIssue(null);
+    setNotificationsOpen(false);
+    setPhase('app');
+    await Promise.all([
+      authStorage.saveToken(token).catch(() => {}),
+      authStorage.saveProfile(profile).catch(() => {}),
+    ]);
+  }, []);
+
+  const handleLogout = useCallback(() => {
+    resetSession();
+  }, [resetSession]);
+
+  const refreshProfile = useCallback(async () => {
+    try {
+      const profile = await api.getProfile();
+      if (profile && profile.id) {
+        setUser(profile);
+        if (profile.pincode) setPincode(profile.pincode);
+        await authStorage.saveProfile(profile).catch(() => {});
+      }
+    } catch {}
+  }, []);
+
+  const handleUpdateProfile = useCallback(
+    async (patch) => {
+      const updated = await api.updateProfile(patch);
+      if (updated) {
+        setUser(updated);
+        if (updated.pincode) setPincode(updated.pincode);
+        await authStorage.saveProfile(updated).catch(() => {});
+      }
+      return updated;
+    },
+    []
+  );
+
+  // Location is the source of truth for the pincode (only when the user hasn't
+  // set one explicitly via profile/report).
+  useEffect(() => {
+    if (location.pincode && location.pincode !== pincode && user && !user.pincode) {
       setPincode(location.pincode);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [location.pincode]);
+  }, [location.pincode, user]);
 
-  // Load issues from backend API on mount or pincode change
+  // Single source of truth for filtering: ONE filtered dataset drives BOTH the
+  // feed list and the map markers.
+  const filteredIssues = useMemo(() => filterIssues(issues, issueFilters), [issues, issueFilters]);
+
+  const orderedFeedIssues = useMemo(
+    () => orderFeedIssues(filteredIssues, location.coordinates),
+    [filteredIssues, location.coordinates]
+  );
+
+  // My Issues = issues reported by THIS citizen (server-authoritative userId).
+  const myIssues = useMemo(
+    () => issues.filter((i) => userId && i.reportedBy?.userId === userId),
+    [issues, userId]
+  );
+  const orderedMyIssues = useMemo(
+    () => orderFeedIssues(myIssues, location.coordinates),
+    [myIssues, location.coordinates]
+  );
+
+  const detailIssue = useMemo(() => {
+    if (!selectedIssue) return null;
+    const selectedId = getIssueId(selectedIssue);
+    return issues.find((iss) => matchesIssueId(iss, selectedId)) || selectedIssue;
+  }, [selectedIssue, issues]);
+
+  // Load issues from the backend on mount/identity change
   useEffect(() => {
+    if (phase !== 'app') return;
+    let cancelled = false;
     async function loadBackendIssues() {
-      const fetchedIssues = await api.getIssues(pincode);
-      if (fetchedIssues && Array.isArray(fetchedIssues) && fetchedIssues.length > 0) {
-        setIssues(fetchedIssues);
+      setFeedStatus('loading');
+      try {
+        const fetchedIssues = await api.getIssues(pincode);
+        if (cancelled) return;
+        if (Array.isArray(fetchedIssues)) {
+          setIssues(fetchedIssues);
+        }
+        setFeedStatus('loaded');
+      } catch (err) {
+        if (cancelled) return;
+        setFeedStatus('error');
       }
     }
     loadBackendIssues();
-  }, [pincode]);
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, pincode, userId]);
 
   // Poll backend periodically so statuses/upvotes from other users stay live
   useEffect(() => {
+    if (phase !== 'app') return;
     const interval = setInterval(async () => {
-      const fetchedIssues = await api.getIssues(pincode);
-      if (fetchedIssues && Array.isArray(fetchedIssues) && fetchedIssues.length > 0) {
-        setIssues(fetchedIssues);
-      }
+      try {
+        const fetchedIssues = await api.getIssues(pincode);
+        if (Array.isArray(fetchedIssues)) {
+          setIssues(fetchedIssues);
+        }
+      } catch (err) {}
     }, 15000);
     return () => clearInterval(interval);
-  }, [pincode]);
+  }, [phase, pincode, userId]);
 
-  // Re-sync issues with the DB after any mutation (never wipe the list on an empty result)
   const refreshIssues = async () => {
     const fetchedIssues = await api.getIssues(pincode);
-    if (fetchedIssues && Array.isArray(fetchedIssues) && fetchedIssues.length > 0) {
+    if (Array.isArray(fetchedIssues)) {
       setIssues(fetchedIssues);
+    }
+    setFeedStatus('loaded');
+  };
+
+  const safeRefreshIssues = async () => {
+    try {
+      await refreshIssues();
+    } catch (err) {
+      setFeedStatus('error');
     }
   };
 
-  // Upvote issue handler (optimistic update + API call + resync)
-  const handleUpvoteIssue = async (issueId) => {
+  const handleRefresh = async () => {
+    setRefreshing(true);
+    try {
+      await refreshIssues();
+    } catch (err) {
+      setFeedStatus('error');
+    } finally {
+      setRefreshing(false);
+    }
+  };
+
+  // Upvote/toggle (identity from JWT; backend toggles per user). opts.asDuplicate
+  // comes from the duplicate-check flow — the backend also bumps duplicateReports.
+  const handleUpvoteIssue = async (issueId, opts = {}) => {
     if (!issueId || issueId === 'undefined') return;
+    const current = issues.find((iss) => matchesIssueId(iss, issueId));
+    const wasUpvoted = !!current?.hasUpvoted;
+    const nowUpvoted = !wasUpvoted;
+
     setIssues((prevIssues) =>
       prevIssues.map((iss) =>
-        iss.id === issueId || iss.ticketId === issueId || iss._id === issueId
-          ? { ...iss, upvotes: (iss.upvotes || 1) + 1 }
+        matchesIssueId(iss, issueId)
+          ? {
+              ...iss,
+              hasUpvoted: nowUpvoted,
+              upvotes: Math.max(0, (iss.upvotes || 0) + (nowUpvoted ? 1 : -1)),
+            }
           : iss
       )
     );
-    setUser((prev) => ({ ...prev, points: prev.points + 5 }));
+    if (nowUpvoted) {
+      setUser((prev) => (prev ? { ...prev, points: (prev.points || 0) + 5 } : prev));
+    }
     try {
-      await api.upvoteIssue(issueId);
-      await refreshIssues();
+      await api.upvoteIssue(issueId, opts);
+      await safeRefreshIssues();
+      refreshProfile();
     } catch (err) {
       alert('Upvote failed — check that the backend is running.');
+      await safeRefreshIssues();
     }
   };
 
-  // Submit new report handler (API call + resync)
+  const handleAddComment = async (issueId, { text }) => {
+    const res = await api.addComment(issueId, { text });
+    setIssues((prevIssues) =>
+      prevIssues.map((iss) =>
+        matchesIssueId(iss, issueId)
+          ? { ...iss, commentCount: (iss.commentCount || 0) + 1 }
+          : iss
+      )
+    );
+    try {
+      await safeRefreshIssues();
+    } catch (e) {}
+    return res;
+  };
+
+  const handleFlagIssue = async (issueId, reason, note) => {
+    const res = await api.flagIssue(issueId, { reason, note });
+    if (res && res.error) {
+      alert(res.error.message || 'Flag failed.');
+      throw new Error(res.error.message || 'Flag failed');
+    }
+    return res;
+  };
+
   const handleSubmitReport = async (newIssue) => {
     try {
       const savedIssue = await api.createIssue(newIssue);
       setIssues((prev) => [savedIssue || newIssue, ...prev]);
-      setUser((prev) => ({
-        ...prev,
-        points: prev.points + 25,
-        verifiedReports: prev.verifiedReports + 1,
-      }));
       setSelectedIssue(savedIssue || newIssue);
       setActiveTab('my_issues');
-      await refreshIssues();
+      refreshProfile();
+      await safeRefreshIssues();
     } catch (err) {
       alert('Report failed to save — check that the backend is running.');
+      throw err;
     }
   };
 
-  // Onboarding completion (phone + pincode validated on OnboardingScreen)
-  const handleOnboardingComplete = async (phone, pin) => {
-    setPincode(pin);
+  const handleUpdateStatus = async (issueId, status, note) => {
+    if (!issueId || issueId === 'undefined') return;
+    setIssues((prevIssues) =>
+      prevIssues.map((iss) =>
+        matchesIssueId(iss, issueId)
+          ? { ...iss, status, slaHoursRemaining: status === 'Reported' ? iss.slaHoursTotal : iss.slaHoursRemaining }
+          : iss
+      )
+    );
     try {
-      const authRes = await api.verifyOtp(phone, 'Ananya Roy', pin);
-      if (authRes.user) {
-        setUser({ ...authRes.user, contact: authRes.user.contact || `+91 ${phone}` });
-      } else {
-        setUser((prev) => ({ ...prev, contact: `+91 ${phone}`, pincode: pin }));
-      }
+      await api.updateIssueStatus(issueId, status, note);
+      await safeRefreshIssues();
+      refreshProfile();
     } catch (err) {
-      // Backend offline — proceed with a local profile
-      setUser((prev) => ({ ...prev, contact: `+91 ${phone}`, pincode: pin }));
+      alert('Status update failed — check that the backend is running.');
     }
-    setIsOnboarded(true);
   };
 
-  if (!isOnboarded) {
+  const handleOpenNotificationIssue = (ticketId) => {
+    const target = issues.find((iss) => matchesIssueId(iss, ticketId));
+    if (target) setSelectedIssue(target);
+    setNotificationsOpen(false);
+  };
+
+  // --- Phase rendering ---
+  if (phase === 'booting') {
+    return (
+      <View style={styles.centered}>
+        <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
+        <ActivityIndicator size="large" color={COLORS.primary} />
+        <Text style={styles.bootText}>ForCivic</Text>
+      </View>
+    );
+  }
+
+  if (phase === 'language') {
+    return (
+      <View style={styles.safeArea}>
+        <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
+        <LanguageSelectionScreen
+          onSelect={(lang) => {
+            setLanguage(lang);
+            setPhase('auth');
+          }}
+          titleKey="auth.selectLanguage"
+        />
+      </View>
+    );
+  }
+
+  if (phase === 'auth') {
     return (
       <View style={styles.safeArea}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
         <OnboardingScreen
-          onComplete={handleOnboardingComplete}
+          onAuthSuccess={handleAuthSuccess}
           detectedPincode={location.pincode}
           locationStatus={location.status}
           locationError={location.error}
@@ -143,82 +416,113 @@ export default function App() {
     <View style={styles.safeArea}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
 
-      {/* Global ForCivic Header */}
       <Header
         pincode={pincode}
-        role={userRole}
-        onRoleToggle={() => setUserRole(userRole === 'civilian' ? 'district_admin' : 'civilian')}
+        userName={user?.name}
+        onOpenNotifications={() => setNotificationsOpen(true)}
       />
 
-      {/* Dynamic Screen View */}
       <View style={styles.bodyContainer}>
-        {selectedIssue ? (
-          <IssueDetailScreen
-            issue={selectedIssue}
-            onBack={() => setSelectedIssue(null)}
-            onUpvote={handleUpvoteIssue}
+        {activeTab === 'feed' && (
+          <HomeScreen
+            issues={orderedFeedIssues}
+            totalIssues={issues.length}
+            pincode={pincode}
+            userName={user?.name}
+            userPoint={location.coordinates}
+            feedStatus={feedStatus}
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            filters={issueFilters}
+            onClearFilters={() => setIssueFilters(DEFAULT_ISSUE_FILTERS)}
+            onShowMap={() => setActiveTab('map')}
+            onSelectIssue={setSelectedIssue}
+            onUpvoteIssue={handleUpvoteIssue}
+            onFlagIssue={handleFlagIssue}
+            onReport={() => setActiveTab('report')}
           />
-        ) : (
-          <>
-            {activeTab === 'feed' && (
-              <HomeScreen
-                issues={filteredIssues}
-                pincode={pincode}
-                onPincodeChange={setPincode}
-                onSelectIssue={setSelectedIssue}
-                onUpvoteIssue={handleUpvoteIssue}
-                onReport={() => setActiveTab('report')}
-              />
-            )}
+        )}
 
-            {activeTab === 'map' && (
-              <MapScreen
-                issues={filteredIssues}
-                totalIssues={issues.length}
-                filters={issueFilters}
-                onFiltersChange={setIssueFilters}
-                onSelectIssue={setSelectedIssue}
-                userLocation={location}
-              />
-            )}
+        {activeTab === 'map' && (
+          <MapScreen
+            issues={filteredIssues}
+            totalIssues={issues.length}
+            filters={issueFilters}
+            onFiltersChange={setIssueFilters}
+            onSelectIssue={setSelectedIssue}
+            userLocation={location}
+          />
+        )}
 
-            {activeTab === 'report' && (
-              <ReportIssueScreen
-                existingIssues={issues}
-                userName={user.name}
-                defaultPincode={pincode}
-                coordinates={location.coordinates}
-                locationStatus={location.status}
-                locationError={location.error}
-                onDetectLocation={location.refreshLocation}
-                onSubmitReport={handleSubmitReport}
-                onCancel={() => setActiveTab('feed')}
-              />
-            )}
+        {activeTab === 'report' && (
+          <ReportIssueScreen
+            existingIssues={issues}
+            userName={user?.name}
+            defaultPincode={pincode}
+            coordinates={location.coordinates}
+            locationStatus={location.status}
+            locationError={location.error}
+            onDetectLocation={location.refreshLocation}
+            onSubmitReport={handleSubmitReport}
+            onUpvoteIssue={handleUpvoteIssue}
+            onCancel={() => setActiveTab('feed')}
+          />
+        )}
 
-            {activeTab === 'my_issues' && (
-              <HomeScreen
-                issues={issues.filter((i) => (i.reportedBy?.pincode || i.pincode) === pincode)}
-                pincode={pincode}
-                onPincodeChange={setPincode}
-                onSelectIssue={setSelectedIssue}
-                onUpvoteIssue={handleUpvoteIssue}
-                onReport={() => setActiveTab('report')}
-              />
-            )}
+        {activeTab === 'my_issues' && (
+          <HomeScreen
+            issues={orderedMyIssues}
+            totalIssues={myIssues.length}
+            pincode={pincode}
+            userName={user?.name}
+            userPoint={location.coordinates}
+            feedStatus={feedStatus}
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            filters={DEFAULT_ISSUE_FILTERS}
+            onSelectIssue={setSelectedIssue}
+            onUpvoteIssue={handleUpvoteIssue}
+            onFlagIssue={handleFlagIssue}
+            onReport={() => setActiveTab('report')}
+          />
+        )}
 
-            {activeTab === 'profile' && (
-              <ProfileScreen
-                user={{ ...user, role: userRole, pincode: pincode }}
-                userIssues={issues}
-              />
-            )}
-          </>
+        {activeTab === 'profile' && (
+          <ProfileScreen
+            user={user}
+            userIssues={myIssues}
+            onUpdateProfile={handleUpdateProfile}
+            onChangeLanguage={setLanguage}
+            onLogout={handleLogout}
+          />
+        )}
+
+        {detailIssue && (
+          <View style={styles.detailOverlay}>
+            <IssueDetailScreen
+              issue={detailIssue}
+              userName={user?.name}
+              userId={userId}
+              onBack={() => setSelectedIssue(null)}
+              onUpvote={handleUpvoteIssue}
+              onUpdateStatus={handleUpdateStatus}
+              onAddComment={handleAddComment}
+              onFlagIssue={handleFlagIssue}
+            />
+          </View>
+        )}
+
+        {notificationsOpen && (
+          <View style={styles.detailOverlay}>
+            <NotificationsScreen
+              onClose={() => setNotificationsOpen(false)}
+              onOpenIssue={handleOpenNotificationIssue}
+            />
+          </View>
         )}
       </View>
 
-      {/* Global Bottom Navigation */}
-      {!selectedIssue && (
+      {!selectedIssue && !notificationsOpen && (
         <BottomNav activeTab={activeTab} onTabSelect={setActiveTab} />
       )}
     </View>
@@ -226,12 +530,9 @@ export default function App() {
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: COLORS.primary,
-  },
-  bodyContainer: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
+  safeArea: { flex: 1, backgroundColor: COLORS.primary },
+  bodyContainer: { flex: 1, backgroundColor: COLORS.bg },
+  detailOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 10, backgroundColor: COLORS.bg },
+  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bg, gap: 12 },
+  bootText: { ...FONTS.headlineMd, color: COLORS.primary },
 });

@@ -1,12 +1,39 @@
 // ForLok Shared Constants - Canonical Source of Truth
+// CommonJS export so the Node backend can require() this directly.
+// The Expo app keeps a Metro-local ESM copy at mobile-app/src/shared/constants.js
+// (Metro cannot cross the repo package boundary) — keep the two in sync
+// (AGENTS.md §4). The mobile copy enriches FLAG_REASONS with UI labels/icons;
+// the canonical key list lives here.
 
-export const ROLES = {
+const ROLES = {
   CIVILIAN: 'civilian',
   DISTRICT_ADMIN: 'district_admin',
   CITY_ADMIN: 'city_admin',
 };
 
-export const STATUS_LIFECYCLE = [
+// Canonical admin areas / citizen location choices. The platform targets the
+// Government of Jharkhand, so the district list covers Jharkhand; state covers
+// all of India (a citizen can register from anywhere, the leaderboard groups
+// by the district the USER chooses at signup — never derived from pincode).
+const INDIAN_STATES = [
+  'Andhra Pradesh', 'Arunachal Pradesh', 'Assam', 'Bihar', 'Chhattisgarh',
+  'Goa', 'Gujarat', 'Haryana', 'Himachal Pradesh', 'Jharkhand', 'Karnataka',
+  'Kerala', 'Madhya Pradesh', 'Maharashtra', 'Manipur', 'Meghalaya',
+  'Mizoram', 'Nagaland', 'Odisha', 'Punjab', 'Rajasthan', 'Sikkim',
+  'Tamil Nadu', 'Telangana', 'Tripura', 'Uttar Pradesh', 'Uttarakhand',
+  'West Bengal', 'Andaman & Nicobar Islands', 'Chandigarh',
+  'Dadra & Nagar Haveli and Daman & Diu', 'Delhi', 'Jammu & Kashmir',
+  'Ladakh', 'Lakshadweep', 'Puducherry',
+];
+
+const JHARKHAND_DISTRICTS = [
+  'Bokaro', 'Chatra', 'Deoghar', 'Dhanbad', 'Dumka', 'East Singhbhum',
+  'Garhwa', 'Giridih', 'Godda', 'Gumla', 'Hazaribagh', 'Jamtara', 'Khunti',
+  'Koderma', 'Latehar', 'Lohardaga', 'Pakur', 'Palamu', 'Ramgarh',
+  'Ranchi', 'Sahibganj', 'Seraikela-Kharsawan', 'Simdega', 'West Singhbhum',
+];
+
+const STATUS_LIFECYCLE = [
   'Reported',
   'Acknowledged',
   'Assigned',
@@ -15,7 +42,24 @@ export const STATUS_LIFECYCLE = [
   'Verified/Closed',
 ];
 
-export const STATUS_COLORS = {
+// Canonical moderation flag keys (backend enum + mobile labels derive from these)
+const FLAG_REASONS = ['spam_duplicate', 'offensive', 'wrong_location', 'fake_report', 'other'];
+
+// Server-enforced media upload limits (backend validates; app displays hints)
+const MEDIA_LIMITS = {
+  MAX_IMAGE_MB: 5,
+  MAX_VIDEO_MB: 50,
+  MAX_FILES: 6,
+};
+
+// Server-awarded citizen points (authoritative — see backend-api/controllers/issueController.js)
+const POINTS = {
+  REPORT: 25,
+  UPVOTE: 5,
+  VERIFY: 10,
+};
+
+const STATUS_COLORS = {
   Reported: { bg: '#FEF3C7', text: '#92400E', badge: 'Warning' },
   Acknowledged: { bg: '#E0F2FE', text: '#075985', badge: 'Info' },
   Assigned: { bg: '#E0E7FF', text: '#3730A3', badge: 'Info' },
@@ -24,7 +68,7 @@ export const STATUS_COLORS = {
   'Verified/Closed': { bg: '#8BFE32', text: '#012D1D', badge: 'Verified' },
 };
 
-export const CATEGORIES = [
+const CATEGORIES = [
   {
     id: 'roads_infra',
     name: 'Roads & Infrastructure',
@@ -158,7 +202,7 @@ export const CATEGORIES = [
 ];
 
 // Priority score calculation formula per Section 8 of AGENTS.md
-export function calculatePriorityScore({
+function calculatePriorityScore({
   categorySeverity = 3.0,
   upvotes = 1,
   duplicateReports = 1,
@@ -169,7 +213,7 @@ export function calculatePriorityScore({
   if (isSafetyHazard) return 5.0; // Safety flag forces Critical (5.0)
 
   let score = categorySeverity;
-  
+
   // Upvotes & Duplicate weight
   const communityWeight = Math.min((upvotes + duplicateReports * 2) * 0.2, 1.5);
   score += communityWeight;
@@ -182,3 +226,16 @@ export function calculatePriorityScore({
 
   return Math.min(Math.round(score * 10) / 10, 5.0);
 }
+
+module.exports = {
+  ROLES,
+  STATUS_LIFECYCLE,
+  STATUS_COLORS,
+  CATEGORIES,
+  FLAG_REASONS,
+  MEDIA_LIMITS,
+  POINTS,
+  INDIAN_STATES,
+  JHARKHAND_DISTRICTS,
+  calculatePriorityScore,
+};

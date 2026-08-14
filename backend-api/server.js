@@ -5,7 +5,6 @@ const cors = require('cors');
 const dotenv = require('dotenv');
 const { Server } = require('socket.io');
 const connectDB = require('./config/db');
-const seedData = require('./seed/seedData');
 const { errorHandler } = require('./middleware/errorMiddleware');
 
 // Load env vars from backend-api/.env first, then atlas-credentials.env as fallback
@@ -28,11 +27,16 @@ app.set('socketio', io);
 app.use(cors());
 app.use(express.json());
 
+// Locally-stored media (used when CLOUDINARY_URL is not configured)
+app.use('/uploads', express.static(path.join(__dirname, 'uploads')));
+
 // Routes
 app.use('/api/v1/auth', require('./routes/authRoutes'));
 app.use('/api/v1/issues', require('./routes/issueRoutes'));
 app.use('/api/v1/users', require('./routes/userRoutes'));
 app.use('/api/v1/location', require('./routes/locationRoutes'));
+app.use('/api/v1/notifications', require('./routes/notificationRoutes'));
+app.use('/api/v1/media', require('./routes/mediaRoutes'));
 
 // Health check endpoint
 app.get('/health', (req, res) => {
@@ -45,6 +49,19 @@ app.use(errorHandler);
 // Socket.io connection handling
 io.on('connection', (socket) => {
   console.log(`[Socket.io] Client connected: ${socket.id}`);
+  // Clients join a per-user room so notifications can be delivered to exactly
+  // the right citizen (room name: user:<userId>). The app emits its JWT here.
+  socket.on('authenticate', (token) => {
+    try {
+      const jwt = require('jsonwebtoken');
+      const { JWT_SECRET } = require('./middleware/authMiddleware');
+      const decoded = jwt.verify(String(token || ''), JWT_SECRET);
+      socket.join(`user:${String(decoded.id)}`);
+      console.log(`[Socket.io] ${socket.id} joined room user:${decoded.id}`);
+    } catch (err) {
+      // ignore invalid tokens — the client just won't get push-style events
+    }
+  });
   socket.on('disconnect', () => {
     console.log(`[Socket.io] Client disconnected: ${socket.id}`);
   });
@@ -52,10 +69,10 @@ io.on('connection', (socket) => {
 
 const PORT = process.env.PORT || 5000;
 
-// Start server & connect DB
+// Start server & connect DB. NOTE: no seeding here — the app uses real MongoDB
+// data only. `npm run seed` is the explicit, manual opt-in for demo data.
 const startServer = async () => {
   await connectDB();
-  await seedData();
 
   server.listen(PORT, () => {
     console.log(`=======================================================`);

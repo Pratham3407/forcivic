@@ -3,16 +3,18 @@ import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { COLORS, FONTS, SHADOWS, RADIUS } from '../theme/colors';
 import Icon from './Icon';
 import { LinearGradient } from 'expo-linear-gradient';
+import { useI18n } from '../i18n/LanguageContext';
 
 const TABS = [
-  { key: 'feed', label: 'Home', icon: 'home' },
-  { key: 'map', label: 'Map', icon: 'map' },
-  { key: 'report', label: 'Report', icon: 'add_circle', isFab: true },
-  { key: 'my_issues', label: 'Issues', icon: 'assignment' },
-  { key: 'profile', label: 'Profile', icon: 'person' },
+  { key: 'feed', labelKey: 'tabs.home', icon: 'home' },
+  { key: 'map', labelKey: 'tabs.map', icon: 'map' },
+  { key: 'report', labelKey: 'tabs.report', icon: 'add_circle', isFab: true },
+  { key: 'my_issues', labelKey: 'tabs.issues', icon: 'assignment' },
+  { key: 'profile', labelKey: 'tabs.profile', icon: 'person' },
 ];
 
 export default function BottomNav({ activeTab, onTabSelect }) {
+  const { t } = useI18n();
   return (
     <View style={[styles.container, SHADOWS.nav]}>
       {TABS.map((tab) => {
@@ -35,7 +37,7 @@ export default function BottomNav({ activeTab, onTabSelect }) {
                 <Icon name={tab.icon} size={28} color={COLORS.onPrimary} />
               </LinearGradient>
               <Text style={[styles.fabLabel, isActive && styles.activeLabel]}>
-                {tab.label}
+                {t(tab.labelKey)}
               </Text>
             </TouchableOpacity>
           );
@@ -54,7 +56,7 @@ export default function BottomNav({ activeTab, onTabSelect }) {
               color={isActive ? COLORS.primary : COLORS.onSurfaceVariant}
             />
             <Text style={[styles.label, isActive && styles.activeLabel]}>
-              {tab.label}
+              {t(tab.labelKey)}
             </Text>
           </TouchableOpacity>
         );

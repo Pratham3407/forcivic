@@ -1,15 +1,25 @@
 const express = require('express');
 const router = express.Router();
+const { protect, optionalProtect, authorize } = require('../middleware/authMiddleware');
 const { getIssues, getIssueById, createIssue, upvoteIssue, updateIssueStatus } = require('../controllers/issueController');
+const { getComments, addComment } = require('../controllers/commentController');
+const { flagIssue } = require('../controllers/flagController');
 
+// Public reads (feed/map/thread) — optional auth only, so hasUpvoted can be
+// derived from the JWT when present. Mutations all require a civilian JWT.
 router.route('/')
-  .get(getIssues)
-  .post(createIssue);
+  .get(optionalProtect, getIssues)
+  .post(protect, authorize('civilian'), createIssue);
 
 router.route('/:id')
-  .get(getIssueById);
+  .get(optionalProtect, getIssueById);
 
-router.post('/:id/upvote', upvoteIssue);
-router.patch('/:id/status', updateIssueStatus);
+router.post('/:id/upvote', protect, authorize('civilian'), upvoteIssue);
+router.patch('/:id/status', protect, authorize('civilian', 'district_admin', 'city_admin'), updateIssueStatus);
+
+// Social: comments + moderation flag on an issue thread
+router.get('/:id/comments', getComments);
+router.post('/:id/comments', protect, authorize('civilian'), addComment);
+router.post('/:id/flag', protect, authorize('civilian'), flagIssue);
 
 module.exports = router;

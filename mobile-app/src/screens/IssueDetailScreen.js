@@ -1,16 +1,111 @@
-import React, { useState } from 'react';
-import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet } from 'react-native';
+import React, { useEffect, useState } from 'react';
+import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet, TextInput, ActivityIndicator } from 'react-native';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import StatusBadge from '../components/StatusBadge';
+import CommentItem from '../components/CommentItem';
+import FlagModal from '../components/FlagModal';
 import { STATUS_LIFECYCLE } from '../shared/constants';
+import { api } from '../services/api';
+import { useI18n } from '../i18n/LanguageContext';
 
-export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
-  const [verified, setVerified] = useState(false);
+const MAX_COMMENT_LENGTH = 500;
+
+const STATUS_KEY = {
+  Reported: 'detail.statusReported',
+  Acknowledged: 'detail.statusAcknowledged',
+  Assigned: 'detail.statusAssigned',
+  'In Progress': 'detail.statusInProgress',
+  Resolved: 'detail.statusResolved',
+  'Verified/Closed': 'detail.statusVerified',
+};
+
+export default function IssueDetailScreen({
+  issue,
+  userName = 'Citizen',
+  userId,
+  onBack,
+  onUpvote,
+  onUpdateStatus,
+  onAddComment,
+  onFlagIssue,
+}) {
+  const { t } = useI18n();
+  const [busy, setBusy] = useState(false);
+  const [comments, setComments] = useState([]);
+  const [commentsLoading, setCommentsLoading] = useState(true);
+  const [commentText, setCommentText] = useState('');
+  const [sendingComment, setSendingComment] = useState(false);
+  const [flagVisible, setFlagVisible] = useState(false);
+  const [flagSubmitting, setFlagSubmitting] = useState(false);
+
+  const targetId = issue?.ticketId || issue?._id || issue?.id || '';
+
+  // Load comments whenever the detail opens on a different issue.
+  useEffect(() => {
+    let cancelled = false;
+    setCommentsLoading(true);
+    api
+      .getComments(targetId)
+      .then((list) => {
+        if (cancelled) return;
+        setComments(Array.isArray(list) ? list : []);
+        setCommentsLoading(false);
+      })
+      .catch(() => {
+        if (!cancelled) setCommentsLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [targetId]);
 
   if (!issue) return null;
 
   const currentIdx = STATUS_LIFECYCLE.indexOf(issue.status);
+  const canVerify = issue.status === 'Resolved';
+  const upvoted = !!issue.hasUpvoted;
+
+  const handleVerify = () => {
+    if (!targetId || busy) return;
+    setBusy(true);
+    onUpdateStatus(targetId, 'Verified/Closed', 'Issue verified as resolved by the reporting citizen.');
+    setBusy(false);
+  };
+
+  const handleReopen = () => {
+    if (!targetId || busy) return;
+    setBusy(true);
+    onUpdateStatus(targetId, 'Reported', 'Citizen reports the issue was not fully resolved and reopened it.');
+    setBusy(false);
+  };
+
+  const handleSend = async () => {
+    const text = commentText.trim();
+    if (!text || sendingComment) return;
+    setSendingComment(true);
+    try {
+      const saved = await onAddComment(targetId, { text });
+      setComments((prev) => [saved, ...prev]);
+      setCommentText('');
+    } catch (err) {
+      alert('Comment failed to post — check that the backend is running.');
+    } finally {
+      setSendingComment(false);
+    }
+  };
+
+  const handleFlagSubmit = async (reason, note) => {
+    setFlagSubmitting(true);
+    try {
+      await onFlagIssue(targetId, reason, note);
+    } catch (err) {
+      // Alert already surfaced by the handler; just close.
+    } finally {
+      setFlagVisible(false);
+      setFlagSubmitting(false);
+    }
+  };
 
   return (
     <View style={styles.root}>
@@ -20,14 +115,11 @@ export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
           <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
             <Icon name="arrow_back" size={22} color={COLORS.onSurfaceVariant} />
           </TouchableOpacity>
-          <Text style={styles.topBarTitle}>Issues</Text>
+          <Text style={styles.topBarTitle}>{t('tabs.issues')}</Text>
         </View>
         <View style={styles.topBarRight}>
-          <TouchableOpacity style={styles.iconBtn}>
-            <Icon name="share" size={20} color={COLORS.onSurfaceVariant} />
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.iconBtn}>
-            <Icon name="notifications" size={20} color={COLORS.onSurfaceVariant} />
+          <TouchableOpacity style={styles.iconBtn} onPress={() => setFlagVisible(true)} activeOpacity={0.7}>
+            <Icon name="flag" size={20} color={COLORS.onSurfaceVariant} />
           </TouchableOpacity>
         </View>
       </View>
@@ -45,42 +137,60 @@ export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
           </View>
         </View>
 
+        {/* Engagement row */}
+        <View style={styles.engageRow}>
+          <TouchableOpacity
+            style={[styles.engageBtn, upvoted && { backgroundColor: COLORS.primaryFixed }]}
+            onPress={() => onUpvote && onUpvote(targetId)}
+            activeOpacity={0.75}
+          >
+            <Icon name="thumb_up" size={18} color={upvoted ? COLORS.primary : COLORS.onSurfaceVariant} />
+            <Text style={[styles.engageText, upvoted && { color: COLORS.primary, fontWeight: '700' }]}>
+              {issue.upvotes || 0} {upvoted ? t('feed.upvoted') : t('feed.upvote')}
+            </Text>
+          </TouchableOpacity>
+          <View style={styles.engageBtn}>
+            <Icon name="chat_bubble" size={17} color={COLORS.onSurfaceVariant} />
+            <Text style={styles.engageText}>
+              {comments.length} {t('feed.comments')}
+            </Text>
+          </View>
+        </View>
+
         {/* Assignment Info */}
         <View style={styles.assignGrid}>
           <View style={styles.assignItem}>
-            <Text style={styles.assignLabel}>ASSIGNED TO</Text>
+            <Text style={styles.assignLabel}>{t('detail.assignedTo').toUpperCase()}</Text>
             <View style={styles.assignValue}>
               <Icon name="domain" size={16} color={COLORS.primary} />
               <Text style={styles.assignText}>{issue.department}</Text>
             </View>
           </View>
           <View style={styles.assignItem}>
-            <Text style={styles.assignLabel}>EST. RESOLUTION</Text>
+            <Text style={styles.assignLabel}>{t('detail.estResolution').toUpperCase()}</Text>
             <View style={styles.assignValue}>
               <Icon name="calendar_today" size={16} color={COLORS.primary} />
-              <Text style={styles.assignText}>{issue.slaHoursRemaining}h remaining</Text>
+              <Text style={styles.assignText}>{t('detail.hoursRemaining', { n: issue.slaHoursRemaining })}</Text>
             </View>
           </View>
         </View>
 
         {/* Status Timeline */}
         <View style={[styles.timelineCard, SHADOWS.card]}>
-          <Text style={styles.timelineTitle}>Live Progress</Text>
+          <Text style={styles.timelineTitle}>{t('detail.liveProgress')}</Text>
           <View style={styles.timeline}>
             {[...STATUS_LIFECYCLE].reverse().map((status, idx) => {
               const reverseIdx = STATUS_LIFECYCLE.length - 1 - idx;
               const isDone = reverseIdx < currentIdx;
               const isCurrent = reverseIdx === currentIdx;
               const isFuture = reverseIdx > currentIdx;
-              const timelineEntry = issue.timeline?.find((t) => t.status === status);
+              const timelineEntry = issue.timeline?.find((entry) => entry.status === status);
 
               return (
                 <View key={status} style={[styles.timelineItem, isFuture && { opacity: 0.4 }]}>
-                  {/* Connecting line */}
                   {idx < STATUS_LIFECYCLE.length - 1 && (
                     <View style={[styles.timelineLine, isDone && { backgroundColor: COLORS.secondary }, isCurrent && { backgroundColor: COLORS.surfaceVariant }]} />
                   )}
-                  {/* Dot */}
                   <View style={[
                     styles.timelineDot,
                     isDone && { backgroundColor: COLORS.secondary },
@@ -90,10 +200,9 @@ export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
                     {isDone && <Icon name="check" size={12} color={COLORS.onSecondary} />}
                     {isCurrent && <Icon name="sync" size={12} color={COLORS.onPrimary} />}
                   </View>
-                  {/* Text */}
                   <View style={styles.timelineText}>
                     <Text style={[styles.timelineStatus, isCurrent && { color: COLORS.primary, fontWeight: '700' }]}>
-                      {status}
+                      {t(STATUS_KEY[status] || 'detail.statusReported')}
                     </Text>
                     {timelineEntry && (
                       <>
@@ -102,7 +211,7 @@ export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
                       </>
                     )}
                     {isFuture && !timelineEntry && (
-                      <Text style={styles.timelineNote}>Pending</Text>
+                      <Text style={styles.timelineNote}>{t('detail.pending')}</Text>
                     )}
                   </View>
                 </View>
@@ -115,8 +224,8 @@ export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
         {issue.photoUrl && (
           <View style={styles.fieldSection}>
             <View style={styles.fieldHeader}>
-              <Text style={styles.fieldTitle}>Field Updates</Text>
-              <Text style={styles.fieldCount}>1 Photo</Text>
+              <Text style={styles.fieldTitle}>{t('detail.fieldUpdates')}</Text>
+              <Text style={styles.fieldCount}>{t('detail.photoCount', { n: issue.photoUrl && issue.resolutionPhotoUrl ? 2 : 1 })}</Text>
             </View>
             <ScrollView horizontal showsHorizontalScrollIndicator={false}>
               <View style={[styles.fieldPhoto, SHADOWS.card]}>
@@ -134,7 +243,7 @@ export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
         {/* Officer Feedback */}
         {issue.assignedWorker && (
           <View style={styles.officerSection}>
-            <Text style={styles.officerTitle}>Officer Feedback</Text>
+            <Text style={styles.officerTitle}>{t('detail.officerFeedback')}</Text>
             <View style={styles.officerMsg}>
               <View style={styles.officerAvatar}>
                 <Icon name="person" size={18} color={COLORS.primary} />
@@ -144,40 +253,105 @@ export default function IssueDetailScreen({ issue, onBack, onUpvote }) {
                   <Text style={styles.officerName}>{issue.assignedWorker.name}</Text>
                 </View>
                 <Text style={styles.officerText}>
-                  Work crew has been deployed. Updates will follow as progress is made on this issue.
+                  {t('detail.officerDeployed')}
                 </Text>
               </View>
             </View>
           </View>
         )}
 
+        {/* Comments */}
+        <View style={styles.commentsSection}>
+          <View style={styles.commentsHeader}>
+            <Text style={styles.commentsTitle}>{t('detail.commentsTitle')}</Text>
+            <Text style={styles.commentsCount}>{comments.length}</Text>
+          </View>
+
+          {commentsLoading ? (
+            <View style={styles.commentsLoading}>
+              <ActivityIndicator color={COLORS.primary} size="small" />
+            </View>
+          ) : comments.length === 0 ? (
+            <Text style={styles.commentsEmpty}>
+              {t('detail.noComments')}
+            </Text>
+          ) : (
+            comments.map((comment) => <CommentItem key={comment._id || comment.id} comment={comment} />)
+          )}
+
+          {/* Composer */}
+          <View style={styles.composer}>
+            <TextInput
+              style={styles.composerInput}
+              placeholder={t('detail.commentPlaceholder')}
+              placeholderTextColor={COLORS.outline}
+              value={commentText}
+              onChangeText={setCommentText}
+              multiline
+              maxLength={MAX_COMMENT_LENGTH}
+            />
+            <TouchableOpacity
+              style={[styles.sendBtn, (!commentText.trim() || sendingComment) && { opacity: 0.5 }]}
+              onPress={handleSend}
+              disabled={!commentText.trim() || sendingComment}
+              activeOpacity={0.85}
+            >
+              <Icon name="send" size={18} color={COLORS.onPrimary} />
+            </TouchableOpacity>
+          </View>
+          <Text style={styles.composerHint}>
+            {t('detail.commentCharLimit', { n: commentText.length })}
+          </Text>
+        </View>
+
         <View style={{ height: 100 }} />
       </ScrollView>
 
-      {/* Bottom Action */}
-      <View style={styles.bottomAction}>
-        <TouchableOpacity
-          style={[styles.verifyBtn, verified && { backgroundColor: COLORS.secondary }]}
-          onPress={() => {
-            if (!verified) {
-              const targetId = issue.ticketId || issue._id || issue.id;
-              if (targetId) {
-                onUpvote(targetId);
-                setVerified(true);
-              }
-            }
-          }}
-          activeOpacity={0.85}
-        >
-          <Icon name={verified ? 'check_circle' : 'verified'} size={20} color={COLORS.onPrimary} />
-          <Text style={styles.verifyBtnText}>
-            {verified ? 'Resolution Verified' : 'Verify Resolution'}
+      {/* Bottom Action (verify / reopen) */}
+      {canVerify && (
+        <View style={styles.bottomAction}>
+          <TouchableOpacity
+            style={[styles.verifyBtn, busy && { opacity: 0.6 }]}
+            onPress={handleVerify}
+            disabled={busy}
+            activeOpacity={0.85}
+          >
+            <Icon name="verified" size={20} color={COLORS.onPrimary} />
+            <Text style={styles.verifyBtnText}>{t('detail.verifyResolution')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.reopenBtn}
+            onPress={handleReopen}
+            disabled={busy}
+            activeOpacity={0.85}
+          >
+            <Icon name="replay" size={20} color={COLORS.onSurfaceVariant} />
+            <Text style={styles.reopenBtnText}>{t('detail.notResolvedReopen')}</Text>
+          </TouchableOpacity>
+          <Text style={styles.verifyHint}>
+            {t('detail.verifyHint')}
           </Text>
-        </TouchableOpacity>
-        <Text style={styles.verifyHint}>
-          Click only if the issue is fully resolved to your satisfaction.
-        </Text>
-      </View>
+        </View>
+      )}
+      {issue.status === 'Verified/Closed' && (
+        <View style={styles.bottomAction}>
+          <View style={[styles.verifyBtn, { backgroundColor: COLORS.secondary }]}>
+            <Icon name="check_circle" size={20} color={COLORS.onPrimary} />
+            <Text style={styles.verifyBtnText}>{t('detail.resolutionVerified')}</Text>
+          </View>
+          <Text style={styles.verifyHint}>
+            {t('detail.verifiedHint')}
+          </Text>
+        </View>
+      )}
+
+      <FlagModal
+        visible={flagVisible}
+        issueTitle={issue.title}
+        onClose={() => setFlagVisible(false)}
+        onSubmit={handleFlagSubmit}
+        submitting={flagSubmitting}
+      />
     </View>
   );
 }
@@ -196,14 +370,19 @@ const styles = StyleSheet.create({
   content: { padding: 16 },
 
   // Header
-  headerSection: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 24 },
+  headerSection: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 },
   headerLeft: { flex: 1, gap: 8 },
   issueTitle: { ...FONTS.headlineMdMobile, color: COLORS.onSurface, marginTop: 4 },
   issueId: { ...FONTS.labelMd, color: COLORS.outline, letterSpacing: 1 },
   categoryIcon: { width: 48, height: 48, borderRadius: RADIUS.xl, backgroundColor: COLORS.primaryContainer, alignItems: 'center', justifyContent: 'center' },
 
+  // Engagement row
+  engageRow: { flexDirection: 'row', gap: 8, marginBottom: 20 },
+  engageBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.lg, paddingHorizontal: 12, paddingVertical: 8, backgroundColor: COLORS.surfaceContainerLowest },
+  engageText: { ...FONTS.labelMd, color: COLORS.onSurfaceVariant },
+
   // Assignment Grid
-  assignGrid: { flexDirection: 'row', gap: 16, paddingTop: 24, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant, marginBottom: 24 },
+  assignGrid: { flexDirection: 'row', gap: 16, paddingTop: 20, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant, marginBottom: 24 },
   assignItem: { flex: 1, gap: 4 },
   assignLabel: { ...FONTS.labelSm, color: COLORS.outline, textTransform: 'uppercase', letterSpacing: 2 },
   assignValue: { flexDirection: 'row', alignItems: 'center', gap: 6 },
@@ -239,9 +418,36 @@ const styles = StyleSheet.create({
   officerName: { ...FONTS.labelMd, color: COLORS.onSurface, fontWeight: '700' },
   officerText: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
 
+  // Comments
+  commentsSection: { marginBottom: 24 },
+  commentsHeader: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 16 },
+  commentsTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
+  commentsCount: { ...FONTS.labelMd, color: COLORS.primary, fontWeight: '700', backgroundColor: COLORS.primaryFixed, borderRadius: RADIUS.full, paddingHorizontal: 8, paddingVertical: 2 },
+  commentsLoading: { paddingVertical: 16, alignItems: 'center' },
+  commentsEmpty: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginBottom: 12 },
+  composer: { flexDirection: 'row', alignItems: 'flex-end', gap: 8, marginTop: 8 },
+  composerInput: {
+    flex: 1,
+    ...FONTS.bodyMd,
+    color: COLORS.onSurface,
+    backgroundColor: COLORS.surfaceContainerLow,
+    borderWidth: 1,
+    borderColor: COLORS.outlineVariant,
+    borderRadius: RADIUS.lg,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    minHeight: 42,
+    maxHeight: 100,
+    textAlignVertical: 'top',
+  },
+  sendBtn: { width: 42, height: 42, borderRadius: 21, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
+  composerHint: { ...FONTS.labelSm, color: COLORS.outline, marginTop: 4, textAlign: 'right' },
+
   // Bottom Action
   bottomAction: { position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: COLORS.surfaceContainerLowest, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant, padding: 16 },
   verifyBtn: { height: 48, backgroundColor: COLORS.primary, borderRadius: RADIUS.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
   verifyBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary },
+  reopenBtn: { height: 48, marginTop: 10, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.surfaceContainerLowest },
+  reopenBtnText: { ...FONTS.labelLg, color: COLORS.onSurfaceVariant, fontWeight: '700' },
   verifyHint: { ...FONTS.labelSm, color: COLORS.outline, textAlign: 'center', marginTop: 8 },
 });

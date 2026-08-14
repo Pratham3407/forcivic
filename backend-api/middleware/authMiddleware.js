@@ -26,6 +26,21 @@ const protect = (req, res, next) => {
   }
 };
 
+// Attach req.user when a valid Bearer token is present, but never reject.
+// Used on public read endpoints (e.g. GET /issues) so hasUpvoted can be derived
+// from the authenticated identity when available without forcing login.
+const optionalProtect = (req, res, next) => {
+  if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
+    try {
+      const decoded = jwt.verify(req.headers.authorization.split(' ')[1], JWT_SECRET);
+      req.user = decoded;
+    } catch (error) {
+      // ignore invalid/expired token on optional routes
+    }
+  }
+  next();
+};
+
 const authorize = (...roles) => {
   return (req, res, next) => {
     if (!req.user || !roles.includes(req.user.role)) {
@@ -36,4 +51,4 @@ const authorize = (...roles) => {
   };
 };
 
-module.exports = { protect, authorize, JWT_SECRET };
+module.exports = { protect, optionalProtect, authorize, JWT_SECRET };

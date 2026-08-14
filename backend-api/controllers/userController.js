@@ -1,16 +1,88 @@
 const User = require('../models/User');
+const { sanitizeUser } = require('./authController');
+const { isValidPincode, fail } = require('../utils/validation');
+const { INDIAN_STATES, JHARKHAND_DISTRICTS } = require('../../shared/constants');
 
-// @desc    Get current user profile
+// Fields a citizen may edit themselves. Protected fields (id, contact, role,
+// points, verifiedReports) are enforced here on the server, not just hidden in
+// the UI.
+const EDITABLE_FIELDS = ['name', 'pincode', 'avatarUrl', 'district', 'state'];
+
+// @desc    Get current user profile (from the authenticated JWT only)
 // @route   GET /api/v1/users/me
-// @access  Protected
+// @access  Protected (civilian)
 const getMe = async (req, res, next) => {
   try {
     const user = await User.findById(req.user.id);
     if (!user) {
-      res.status(404);
-      throw new Error('User profile not found');
+      return fail(res, 404, 'NOT_FOUND', 'User profile not found');
     }
-    res.json(user);
+    res.json(sanitizeUser(user));
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Update permitted profile fields for the current user
+// @route   PATCH /api/v1/users/me
+// @access  Protected (civilian)
+const updateMe = async (req, res, next) => {
+  try {
+    const user = await User.findById(req.user.id);
+    if (!user) {
+      return fail(res, 404, 'NOT_FOUND', 'User profile not found');
+    }
+
+    // Reject any attempt to change identity/role/earned fields, even if a
+    // malicious client includes them in the body.
+    const bodyKeys = Object.keys(req.body || {});
+    const protectedAttempts = bodyKeys.filter((k) => !EDITABLE_FIELDS.includes(k));
+    if (protectedAttempts.length > 0) {
+      return fail(
+        res,
+        403,
+        'FORBIDDEN_FIELD',
+        `Cannot edit protected field(s): ${protectedAttempts.join(', ')}`
+      );
+    }
+
+    const { name, pincode, avatarUrl, district, state } = req.body || {};
+    if (name !== undefined) {
+      const cleanName = String(name).trim();
+      if (!cleanName || cleanName.length > 80) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'Name must be 1-80 characters');
+      }
+      user.name = cleanName;
+    }
+    if (pincode !== undefined) {
+      if (!isValidPincode(pincode)) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'Enter a valid 6-digit pincode');
+      }
+      user.pincode = String(pincode);
+      // NOTE: pincode never re-derives district — the citizen chooses their
+      // district explicitly (signup + here). No automatic assumptions.
+    }
+    if (district !== undefined) {
+      if (!JHARKHAND_DISTRICTS.includes(district)) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'Unknown district. Choose from the list of Jharkhand districts');
+      }
+      user.district = district;
+    }
+    if (state !== undefined) {
+      if (!INDIAN_STATES.includes(state)) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'Unknown state. Choose from the list of Indian states/UTs');
+      }
+      user.state = state;
+    }
+    if (avatarUrl !== undefined) {
+      if (typeof avatarUrl !== 'string' || avatarUrl.length > 500) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'avatarUrl must be a string (max 500 chars)');
+      }
+      user.avatarUrl = avatarUrl.trim();
+    }
+
+    await user.save();
+    res.json(sanitizeUser(user));
   } catch (error) {
     next(error);
   }
@@ -23,8 +95,9 @@ const getLeaderboard = async (req, res, next) => {
   try {
     const { district = 'Ranchi' } = req.query;
     const users = await User.find({ district }).sort({ points: -1 }).limit(10);
-    
+
     const leaderboard = users.map((u, idx) => ({
+      id: String(u._id),
       rank: idx + 1,
       name: u.name,
       points: u.points,
@@ -38,4 +111,4 @@ const getLeaderboard = async (req, res, next) => {
   }
 };
 
-module.exports = { getMe, getLeaderboard };
+module.exports = { getMe, updateMe, getLeaderboard };

@@ -1,8 +1,9 @@
 import { Platform } from 'react-native';
-import { MOCK_ISSUES, MOCK_USER, MOCK_LEADERBOARD } from '../data/mockIssues';
 
-// API base URL: Use your computer's local IP address when testing on a physical device with Expo Go
-const LOCAL_IP = '10.55.168.59'; // From your Metro bundler logs
+// API base URL: Use your computer's local IP address when testing on a physical
+// device with Expo Go. There is NO mock fallback anymore — the backend is the
+// single source of truth; failures surface as an error state in the UI.
+const LOCAL_IP = '192.168.29.127'; // From your Metro bundler logs
 const API_BASE_URL = Platform.select({
   web: 'http://localhost:5000/api/v1',
   android: `http://${LOCAL_IP}:5000/api/v1`,
@@ -10,109 +11,136 @@ const API_BASE_URL = Platform.select({
 });
 
 let authToken = null;
+let onUnauthorized = null;
 
 export const setAuthToken = (token) => {
-  authToken = token;
+  authToken = token || null;
 };
 
-// Generic fetch wrapper with fallback to mock data
-async function fetchWithFallback(endpoint, options = {}, fallbackData) {
+// Registered by App.js so any 401 can force a clean session reset + login
+// (token expired/revoked). Called at most once per auth-token life.
+export const setOnUnauthorized = (fn) => {
+  onUnauthorized = fn;
+};
+
+export const getAuthToken = () => authToken;
+
+async function request(endpoint, { method = 'GET', body, form } = {}) {
+  const headers = {};
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
+
+  const res = await fetch(`${API_BASE_URL}${endpoint}`, {
+    method,
+    headers,
+    body: form || (body !== undefined ? JSON.stringify(body) : undefined),
+  });
+
+  let json = null;
   try {
-    const headers = {
-      'Content-Type': 'application/json',
-      ...(authToken ? { Authorization: `Bearer ${authToken}` } : {}),
-      ...options.headers,
-    };
-
-    const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-      ...options,
-      headers,
-    });
-
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-
-    return await res.json();
-  } catch (err) {
-    console.warn(`[API Client] Endpoint ${endpoint} failed (${err.message}).`);
-    // Mutations must never silently fake a save — surface the error.
-    if (options.method && options.method !== 'GET') {
-      throw err;
-    }
-    return fallbackData;
+    json = await res.json();
+  } catch {
+    // non-JSON error body — json stays null
   }
+
+  if (res.status === 401 && authToken) {
+    const notify = onUnauthorized;
+    onUnauthorized = null;
+    if (notify) notify();
+  }
+
+  if (!res.ok) {
+    const err = new Error(json?.error?.message || `HTTP ${res.status}`);
+    err.status = res.status;
+    err.code = json?.error?.code || 'HTTP_ERROR';
+    if (json?.error?.retryAfter) err.retryAfter = json.error.retryAfter;
+    throw err;
+  }
+
+  return json;
 }
 
 export const api = {
-  // Fetch issues (with optional pincode filter)
+  // ---- Issues (GETs are public; hasUpvoted is derived server-side from JWT) ----
   getIssues: async (pincode) => {
-    const query = pincode ? `?pincode=${pincode}` : '';
-    return fetchWithFallback(`/issues${query}`, {}, MOCK_ISSUES);
+    const params = new URLSearchParams();
+    if (pincode) params.set('pincode', pincode);
+    const qs = params.toString();
+    return request(`/issues${qs ? `?${qs}` : ''}`);
   },
 
-  // Report new issue
-  createIssue: async (issueData) => {
-    return fetchWithFallback(
-      '/issues',
-      {
-        method: 'POST',
-        body: JSON.stringify(issueData),
-      },
-      issueData
-    );
+  getIssue: async (id) => request(`/issues/${encodeURIComponent(id)}`),
+
+  createIssue: async (issueData) => request('/issues', { method: 'POST', body: issueData }),
+
+  upvoteIssue: async (issueId, { asDuplicate = false } = {}) => {
+    if (!issueId || issueId === 'undefined') throw new Error('Invalid issue id');
+    return request(`/issues/${encodeURIComponent(issueId)}/upvote`, {
+      method: 'POST',
+      body: { asDuplicate },
+    });
   },
 
-  // Upvote issue
-  upvoteIssue: async (issueId) => {
-    if (!issueId || issueId === 'undefined') {
-      console.warn('[API Client] upvoteIssue called without a valid issueId');
-      return { success: false };
+  updateIssueStatus: async (issueId, status, note) => {
+    if (!issueId || issueId === 'undefined') throw new Error('Invalid issue id');
+    return request(`/issues/${encodeURIComponent(issueId)}/status`, {
+      method: 'PATCH',
+      body: { status, note },
+    });
+  },
+
+  // ---- Social (identity always from the JWT — never client-supplied) ----
+  getComments: async (issueId) => {
+    if (!issueId || issueId === 'undefined') return [];
+    return request(`/issues/${encodeURIComponent(issueId)}/comments`);
+  },
+
+  addComment: async (issueId, { text }) => {
+    if (!issueId || issueId === 'undefined') throw new Error('Invalid issue id');
+    return request(`/issues/${encodeURIComponent(issueId)}/comments`, {
+      method: 'POST',
+      body: { text },
+    });
+  },
+
+  flagIssue: async (issueId, { reason, note = '' }) => {
+    if (!issueId || issueId === 'undefined') throw new Error('Invalid issue id');
+    return request(`/issues/${encodeURIComponent(issueId)}/flag`, {
+      method: 'POST',
+      body: { reason, note },
+    });
+  },
+
+  // ---- Auth (real phone-OTP flow) ----
+  requestOtp: async (contact) => request('/auth/request-otp', { method: 'POST', body: { contact } }),
+
+  verifyOtp: async (contact, otp, { name, pincode, district, state } = {}) =>
+    request('/auth/verify-otp', { method: 'POST', body: { contact, otp, name, pincode, district, state } }),
+
+  // ---- Profile ----
+  getProfile: async () => request('/users/me'),
+  updateProfile: async (patch) => request('/users/me', { method: 'PATCH', body: patch }),
+  getLeaderboard: async (district = 'Ranchi') =>
+    request(`/users/leaderboard?district=${encodeURIComponent(district)}`),
+
+  // ---- Notifications ----
+  getNotifications: async ({ unreadOnly = false } = {}) =>
+    request(`/notifications${unreadOnly ? '?unreadOnly=true' : ''}`),
+  markNotificationRead: async (id) => request(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
+  markAllNotificationsRead: async () => request('/notifications/read-all', { method: 'PATCH' }),
+
+  // ---- Media (multipart evidence upload) ----
+  // files: array of { uri, name, type } — RN FormData file objects
+  uploadMedia: async (files) => {
+    if (!files || files.length === 0) throw new Error('No files to upload');
+    const form = new FormData();
+    for (const f of files) {
+      form.append('files', { uri: f.uri, name: f.name || 'evidence.jpg', type: f.type || 'image/jpeg' });
     }
-    return fetchWithFallback(
-      `/issues/${issueId}/upvote`,
-      { method: 'POST' },
-      { success: true }
-    );
+    return request('/media', { method: 'POST', form });
   },
 
-  // Authenticate OTP
-  verifyOtp: async (contact, name, pincode) => {
-    const res = await fetchWithFallback(
-      '/auth/verify-otp',
-      {
-        method: 'POST',
-        body: JSON.stringify({ contact, name, pincode }),
-      },
-      { token: 'dummy_jwt_token', user: MOCK_USER }
-    );
-    if (res.token) {
-      setAuthToken(res.token);
-    }
-    return res;
-  },
-
-  // Get user profile
-  getProfile: async () => {
-    return fetchWithFallback('/users/me', {}, MOCK_USER);
-  },
-
-  // Get district leaderboard (ranked by points)
-  getLeaderboard: async (district = 'Ranchi') => {
-    return fetchWithFallback(
-      `/users/leaderboard?district=${encodeURIComponent(district)}`,
-      {},
-      MOCK_LEADERBOARD
-    );
-  },
-
-  // Reverse geocode coordinates to a pincode (proxied through backend so no
-  // geocoding key ever ships inside the app bundle)
-  reverseGeocode: async (latitude, longitude) => {
-    return fetchWithFallback(
-      `/location/reverse?lat=${encodeURIComponent(latitude)}&lng=${encodeURIComponent(longitude)}`,
-      {},
-      null
-    );
-  },
+  // ---- Location (proxied so no geocoding key ships in the app) ----
+  reverseGeocode: async (latitude, longitude) =>
+    request(`/location/reverse?lat=${encodeURIComponent(latitude)}&lng=${encodeURIComponent(longitude)}`),
 };
