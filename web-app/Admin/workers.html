@@ -1,0 +1,604 @@
+<!DOCTYPE html>
+
+<html class="light" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>Worker Management Hub | ForCivic</title>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Public+Sans:wght@600;700&family=JetBrains+Mono:wght@500&family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@100..900&family=JetBrains+Mono:wght@100..900&family=Public+Sans:wght@100..900&display=swap" rel="stylesheet"/>
+<script id="tailwind-config">
+      tailwind.config = {
+        darkMode: "class",
+        theme: {
+          extend: {
+            "colors": {
+                    "on-secondary": "#ffffff",
+                    "on-error": "#ffffff",
+                    "primary-fixed": "#dae2ff",
+                    "surface-container": "#e7eeff",
+                    "secondary-fixed-dim": "#72db9f",
+                    "surface-dim": "#cadbfc",
+                    "surface-container-high": "#dfe8ff",
+                    "tertiary-container": "#5b49b5",
+                    "primary-container": "#0052cc",
+                    "secondary": "#006d41",
+                    "surface-tint": "#0c56d0",
+                    "surface-container-lowest": "#ffffff",
+                    "on-secondary-fixed-variant": "#005230",
+                    "surface-container-highest": "#d6e3ff",
+                    "outline": "#737685",
+                    "on-tertiary-container": "#d5ccff",
+                    "on-primary": "#ffffff",
+                    "tertiary-fixed": "#e5deff",
+                    "on-primary-fixed-variant": "#0040a2",
+                    "inverse-primary": "#b2c5ff",
+                    "error": "#ba1a1a",
+                    "surface-variant": "#d6e3ff",
+                    "primary-fixed-dim": "#b2c5ff",
+                    "on-surface-variant": "#434654",
+                    "on-tertiary": "#ffffff",
+                    "on-primary-container": "#c4d2ff",
+                    "on-primary-fixed": "#001848",
+                    "surface": "#f9f9ff",
+                    "on-background": "#091c35",
+                    "on-error-container": "#93000a",
+                    "background": "#f9f9ff",
+                    "on-surface": "#091c35",
+                    "inverse-surface": "#20314b",
+                    "primary": "#003d9b",
+                    "error-container": "#ffdad6",
+                    "inverse-on-surface": "#ecf0ff",
+                    "on-tertiary-fixed-variant": "#4633a0",
+                    "surface-container-low": "#f0f3ff",
+                    "tertiary": "#432f9c",
+                    "surface-bright": "#f9f9ff",
+                    "secondary-container": "#8ef8b9",
+                    "on-secondary-fixed": "#002110",
+                    "on-tertiary-fixed": "#1a0063",
+                    "outline-variant": "#c3c6d6",
+                    "tertiary-fixed-dim": "#c9bfff",
+                    "on-secondary-container": "#007346",
+                    "secondary-fixed": "#8ef8b9"
+            },
+            "borderRadius": {
+                    "DEFAULT": "0.125rem",
+                    "lg": "0.25rem",
+                    "xl": "0.5rem",
+                    "full": "0.75rem"
+            },
+            "spacing": {
+                    "max_width": "1920px",
+                    "xs": "4px",
+                    "base": "4px",
+                    "md": "16px",
+                    "xl": "48px",
+                    "lg": "24px",
+                    "margin": "24px",
+                    "sm": "8px",
+                    "gutter": "16px"
+            },
+            "fontFamily": {
+                    "label-sm": ["JetBrains Mono"],
+                    "headline-md": ["Public Sans"],
+                    "body-sm": ["Inter"],
+                    "body-md": ["Inter"],
+                    "display": ["Public Sans"],
+                    "body-lg": ["Inter"],
+                    "label-md": ["JetBrains Mono"],
+                    "headline-lg": ["Public Sans"]
+            },
+            "fontSize": {
+                    "label-sm": ["10px", {"lineHeight": "14px", "letterSpacing": "0.05em", "fontWeight": "500"}],
+                    "headline-md": ["20px", {"lineHeight": "28px", "fontWeight": "600"}],
+                    "body-sm": ["12px", {"lineHeight": "16px", "fontWeight": "400"}],
+                    "body-md": ["14px", {"lineHeight": "20px", "fontWeight": "400"}],
+                    "display": ["36px", {"lineHeight": "44px", "letterSpacing": "-0.02em", "fontWeight": "700"}],
+                    "body-lg": ["16px", {"lineHeight": "24px", "fontWeight": "400"}],
+                    "label-md": ["12px", {"lineHeight": "16px", "letterSpacing": "0.05em", "fontWeight": "500"}],
+                    "headline-lg": ["28px", {"lineHeight": "36px", "fontWeight": "600"}]
+            }
+          },
+        },
+      }
+    </script>
+<style>
+        .material-symbols-outlined {
+            font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
+        }
+        .worker-card {
+            transition: transform 0.1s ease, box-shadow 0.1s ease;
+        }
+        .worker-card:hover {
+            box-shadow: 0px 4px 12px rgba(9, 30, 66, 0.1);
+        }
+        ::-webkit-scrollbar {
+            width: 8px;
+            height: 8px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #F4F5F7;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #C3C6D6;
+            border-radius: 4px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #737685;
+        }
+    </style>
+</head>
+<body class="bg-background text-on-background font-body-md overflow-hidden">
+<!-- TopNavBar -->
+<nav class="fixed top-0 left-0 w-full h-16 z-50 flex items-center justify-between px-lg bg-surface border-b border-outline-variant">
+<div class="flex items-center gap-md">
+<img alt="ForCivic Logo" class="h-8 w-auto" src="https://lh3.googleusercontent.com/aida-public/AB6AXuCCQTxCWrgM3ZDZw-chfYLnpg7R5s6BqYUjPFfsbPOTo4U65n4CA_uBgrvkGnCzrlvvwX_crJLWJ2VGYsKJ-FQcoE7fNFIc4VQamEf9XpcJ_JuYrmx183KjFubMfGJ1OFHoAAG98CZ_9LjPDcX4NGN9vp8ruxUuF4ylVZBoFQJPH-bA04Bz4lptnRrL-lVksXvXUKLd15B_cFRX3yXlFxRszyw3DqmZIqKIYNMSHll8z9tEX53QH8X4NA"/>
+<span class="text-headline-lg font-headline-lg font-bold text-primary">ForCivic</span>
+<div class="hidden md:flex ml-xl gap-lg">
+<a class="font-body-md text-on-surface-variant hover:bg-surface-container-high transition-colors px-md py-xs rounded-lg" href="#">Dashboard</a>
+<a class="font-body-md text-on-surface-variant hover:bg-surface-container-high transition-colors px-md py-xs rounded-lg" href="#">Emergency Alerts</a>
+</div>
+</div>
+<div class="flex items-center gap-md">
+<div class="relative hidden lg:block">
+<span class="material-symbols-outlined absolute left-sm top-1/2 -translate-y-1/2 text-outline">search</span>
+<input class="pl-xl pr-md py-xs bg-surface-container-low border border-outline-variant rounded-lg text-body-sm w-64 focus:outline-primary focus:ring-0" placeholder="Search resources..." type="text"/>
+</div>
+<div class="flex items-center gap-sm">
+<button class="material-symbols-outlined p-xs text-primary hover:bg-surface-container-high rounded-full transition-colors">language</button>
+<button class="material-symbols-outlined p-xs text-primary hover:bg-surface-container-high rounded-full transition-colors relative">
+                    notifications
+                    <span class="absolute top-0 right-0 w-2 h-2 bg-error rounded-full"></span>
+</button>
+<button class="material-symbols-outlined p-xs text-primary hover:bg-surface-container-high rounded-full transition-colors">settings</button>
+</div>
+<div class="w-8 h-8 rounded-full bg-primary-fixed flex items-center justify-center overflow-hidden border border-outline-variant">
+<img class="w-full h-full object-cover" data-alt="Close-up professional portrait of a municipal administrator in a formal business suit, soft studio lighting, corporate photography style, background with soft blue hues of an office environment." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDGNP0CuYj4MMCBAV2DaaJNt8fSdl7rcawn_N3a_RJXSgydLcP3UDNFVlLHvPihLA4XNiCM_SYL2lb5lQ64XNtTHvmBeZ6uhDeZ3CWk23NDkni6WKQWZSBciOcNufq8Das1slYRTPs58T_DwJZX7uZpNVCpPGP4s19zq5J6mbhhNXkCa_qf5jKE9fZXfdlUWrsovcV0GFjsPK33PEp9TNUsF5fWMk11FypfPyKeMjE9Qy1c291dy0U3uw"/>
+</div>
+</div>
+</nav>
+<!-- SideNavBar -->
+<aside class="fixed left-0 top-16 bottom-0 w-[240px] flex flex-col py-md bg-surface-container-low border-r border-outline-variant z-40">
+<div class="px-md mb-md">
+<div class="flex items-center gap-sm p-sm bg-surface-container-highest rounded-lg">
+<div class="w-10 h-10 flex items-center justify-center bg-primary text-on-primary rounded text-xl">
+<span class="material-symbols-outlined">account_balance</span>
+</div>
+<div>
+<p class="font-label-md text-label-md font-bold text-on-surface">Admin Portal</p>
+<p class="text-[10px] text-on-surface-variant uppercase tracking-wider">City Management</p>
+</div>
+</div>
+</div>
+<nav class="flex-1 space-y-1 overflow-y-auto px-xs">
+<a class="flex items-center gap-md px-md py-sm text-on-surface-variant hover:bg-surface-container-highest transition-all rounded-lg" href="#">
+<span class="material-symbols-outlined">dashboard</span>
+<span class="font-label-md text-label-md">Dashboard</span>
+</a>
+<a class="flex items-center gap-md px-md py-sm text-on-surface-variant hover:bg-surface-container-highest transition-all rounded-lg" href="#">
+<span class="material-symbols-outlined">report_problem</span>
+<span class="font-label-md text-label-md">Issues</span>
+</a>
+<a class="flex items-center gap-md px-md py-sm text-on-surface-variant hover:bg-surface-container-highest transition-all rounded-lg" href="#">
+<span class="material-symbols-outlined">map</span>
+<span class="font-label-md text-label-md">Map</span>
+</a>
+<a class="flex items-center gap-md px-md py-sm text-on-surface-variant hover:bg-surface-container-highest transition-all rounded-lg" href="#">
+<span class="material-symbols-outlined">corporate_fare</span>
+<span class="font-label-md text-label-md">Departments</span>
+</a>
+<!-- Active Tab -->
+<a class="flex items-center gap-md px-md py-sm bg-primary-container text-on-primary-container font-bold rounded-lg mx-2" href="#">
+<span class="material-symbols-outlined">engineering</span>
+<span class="font-label-md text-label-md">Workers</span>
+</a>
+<a class="flex items-center gap-md px-md py-sm text-on-surface-variant hover:bg-surface-container-highest transition-all rounded-lg" href="#">
+<span class="material-symbols-outlined">analytics</span>
+<span class="font-label-md text-label-md">Analytics</span>
+</a>
+</nav>
+<div class="mt-auto px-xs space-y-1">
+<button class="w-full flex items-center justify-center gap-sm bg-primary text-on-primary py-sm rounded-lg mb-md hover:bg-opacity-90 transition-all font-bold">
+<span class="material-symbols-outlined text-sm">add</span>
+                New Request
+            </button>
+<a class="flex items-center gap-md px-md py-sm text-on-surface-variant hover:bg-surface-container-highest transition-all rounded-lg" href="#">
+<span class="material-symbols-outlined">help</span>
+<span class="font-label-md text-label-md">Help Center</span>
+</a>
+<a class="flex items-center gap-md px-md py-sm text-on-surface-variant hover:bg-surface-container-highest transition-all rounded-lg" href="#">
+<span class="material-symbols-outlined text-error">logout</span>
+<span class="font-label-md text-label-md">Log Out</span>
+</a>
+</div>
+</aside>
+<!-- Main Content Canvas -->
+<main class="ml-[240px] mt-16 mr-[320px] p-lg h-[calc(100vh-64px)] overflow-y-auto">
+<header class="mb-lg flex justify-between items-end">
+<div>
+<h1 class="font-headline-lg text-headline-lg text-on-background">Worker Management Hub</h1>
+<p class="text-body-md text-on-surface-variant">Real-time status and allocation for municipal personnel.</p>
+</div>
+<div class="flex gap-sm">
+<select class="bg-surface-container-lowest border-outline-variant rounded py-xs px-sm text-body-sm focus:ring-primary focus:border-primary">
+<option>All Departments</option>
+<option>Public Works</option>
+<option>Sanitation</option>
+<option>Utilities</option>
+</select>
+<button class="bg-primary-container text-on-primary-container px-md py-xs rounded flex items-center gap-xs text-label-md font-bold">
+<span class="material-symbols-outlined text-md">filter_list</span>
+                    Advanced Filters
+                </button>
+</div>
+</header>
+<!-- Worker Grid -->
+<div class="grid grid-cols-1 xl:grid-cols-2 2xl:grid-cols-4 gap-md pb-xl">
+<!-- Worker Card 1 -->
+<div class="worker-card bg-surface border border-outline-variant rounded p-md flex flex-col gap-sm">
+<div class="flex items-start justify-between">
+<div class="flex gap-md items-center">
+<div class="w-12 h-12 rounded-lg bg-surface-container-high overflow-hidden border border-outline-variant">
+<img class="w-full h-full object-cover" data-alt="A professional headshot of a middle-aged male municipal worker wearing a neon orange safety vest over a polo shirt, neutral grey background, clean corporate photography, sharp focus, friendly expression." src="https://lh3.googleusercontent.com/aida-public/AB6AXuCBNOwRDo_ljuIQaXBg0h2C1BoYgvcNOOlT9mFJPOy7_typf51xruNgjEsyS9o1C4Uw_rf6F453CSBaQzfhAAsdJneMnvVksXzhUgyw6rfNTdNxjYvb347PeAFjKgEkSYHv6PlVWONMify_QYd97kgoypRxWKlWW7_I-5qplDZBf1WeAdMbfiv_3-fZbKJ9OIRHQVcH6WR9ygNGgDQuoAW02pO1V5K9coh5cfGZgdMypCR5Wltimeok5g"/>
+</div>
+<div>
+<h3 class="font-bold text-body-lg text-on-surface">Alex Rivera</h3>
+<p class="text-body-sm text-on-surface-variant">Public Works</p>
+</div>
+</div>
+<div class="flex flex-col items-end">
+<label class="relative inline-flex items-center cursor-pointer">
+<input checked="" class="sr-only peer" type="checkbox" value=""/>
+<div class="w-8 h-4 bg-outline-variant rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-0.5 after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-secondary"></div>
+</label>
+<span class="text-[10px] font-bold text-secondary mt-1">AVAILABLE</span>
+</div>
+</div>
+<div class="space-y-sm mt-xs">
+<div class="flex justify-between items-center text-body-sm">
+<span class="text-on-surface-variant">Workload Capacity</span>
+<span class="font-bold">65%</span>
+</div>
+<div class="w-full bg-surface-container-high rounded-full h-1.5">
+<div class="bg-primary h-1.5 rounded-full" style="width: 65%"></div>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-sm py-xs border-y border-outline-variant mt-xs">
+<div class="text-center">
+<p class="text-[10px] text-on-surface-variant uppercase">Active Issues</p>
+<p class="font-bold text-body-lg">04</p>
+</div>
+<div class="text-center border-l border-outline-variant">
+<p class="text-[10px] text-on-surface-variant uppercase">Rating</p>
+<div class="flex justify-center text-secondary">
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm">star_half</span>
+</div>
+</div>
+</div>
+<button class="w-full text-center py-xs text-primary font-bold text-body-sm hover:bg-surface-container-low rounded transition-colors">View Deployment History</button>
+</div>
+<!-- Worker Card 2 -->
+<div class="worker-card bg-surface border border-outline-variant rounded p-md flex flex-col gap-sm">
+<div class="flex items-start justify-between">
+<div class="flex gap-md items-center">
+<div class="w-12 h-12 rounded-lg bg-surface-container-high overflow-hidden border border-outline-variant">
+<img class="w-full h-full object-cover" data-alt="A professional headshot of a female sanitation inspector wearing a high-visibility yellow vest, dark hair tied back, neutral lighting, corporate profile style, clean professional background." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAzMDVYJP7CTDD8iXiTrTrYfS3qC4csr_w93DT25PILrE9pyBtfkxz2A0Me7UJIi2qo9IdBNJxgX7BKadp9p0sAD8i-Y2KHc3ZG_waysDnO25c82BL-67qp6zH4bfn4MUjRW6rAd5-E7tdEdGs7Tqj-C21dCqBixd2ionilroyVNbny5nD1oZTnamrKM1et5IlMOC1RVn9_yJsOm6EkGYN0r8ogkmTjBhw5Mzis_pKH2c_17DXNC5KV8A"/>
+</div>
+<div>
+<h3 class="font-bold text-body-lg text-on-surface">Sarah Jenkins</h3>
+<p class="text-body-sm text-on-surface-variant">Sanitation</p>
+</div>
+</div>
+<div class="flex flex-col items-end">
+<div class="w-8 h-4 bg-primary rounded-full relative">
+<div class="absolute right-0.5 top-0.5 bg-white w-3 h-3 rounded-full"></div>
+</div>
+<span class="text-[10px] font-bold text-primary mt-1">BUSY</span>
+</div>
+</div>
+<div class="space-y-sm mt-xs">
+<div class="flex justify-between items-center text-body-sm">
+<span class="text-on-surface-variant">Workload Capacity</span>
+<span class="font-bold">92%</span>
+</div>
+<div class="w-full bg-surface-container-high rounded-full h-1.5">
+<div class="bg-error h-1.5 rounded-full" style="width: 92%"></div>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-sm py-xs border-y border-outline-variant mt-xs">
+<div class="text-center">
+<p class="text-[10px] text-on-surface-variant uppercase">Active Issues</p>
+<p class="font-bold text-body-lg">07</p>
+</div>
+<div class="text-center border-l border-outline-variant">
+<p class="text-[10px] text-on-surface-variant uppercase">Rating</p>
+<div class="flex justify-center text-secondary">
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+</div>
+</div>
+</div>
+<button class="w-full text-center py-xs text-primary font-bold text-body-sm hover:bg-surface-container-low rounded transition-colors">Assign New Task</button>
+</div>
+<!-- Worker Card 3 -->
+<div class="worker-card bg-surface border border-outline-variant rounded p-md flex flex-col gap-sm">
+<div class="flex items-start justify-between">
+<div class="flex gap-md items-center">
+<div class="w-12 h-12 rounded-lg bg-surface-container-high overflow-hidden border border-outline-variant">
+<img class="w-full h-full object-cover" data-alt="A professional headshot of a senior male utility worker with a gray beard, wearing a hard hat and blue work shirt, smiling gently, outdoor daylight but soft shadows, municipal engineering style." src="https://lh3.googleusercontent.com/aida-public/AB6AXuB3R-uDWI-2FviO4vLlnkPrLmzujacmI2VV8P4oHco1yom6_yqHRp1g9HENodeYVcFGCs2qQpaYpF4bf4Sl9Af0Uhi3l4Lr6W1Vep16JmtDPYJRJ3ro0-GCy_9LqIalO8fNK-s2B423j75WD15_oLS9UE-B5YrlqP5rIplSsq6Cdr2J1l4RVm0khokI_xqOz8mAF7BWm-aiiCdMIxjUORHP-iV9Sb7ZKajDbKrdONwX5DjzTAk_fPylOA"/>
+</div>
+<div>
+<h3 class="font-bold text-body-lg text-on-surface">James Wilson</h3>
+<p class="text-body-sm text-on-surface-variant">Utilities</p>
+</div>
+</div>
+<div class="flex flex-col items-end">
+<div class="w-8 h-4 bg-outline-variant rounded-full relative">
+<div class="absolute left-0.5 top-0.5 bg-white w-3 h-3 rounded-full"></div>
+</div>
+<span class="text-[10px] font-bold text-outline mt-1">ON LEAVE</span>
+</div>
+</div>
+<div class="space-y-sm mt-xs opacity-50">
+<div class="flex justify-between items-center text-body-sm">
+<span class="text-on-surface-variant">Workload Capacity</span>
+<span class="font-bold">0%</span>
+</div>
+<div class="w-full bg-surface-container-high rounded-full h-1.5">
+<div class="bg-outline h-1.5 rounded-full" style="width: 0%"></div>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-sm py-xs border-y border-outline-variant mt-xs">
+<div class="text-center">
+<p class="text-[10px] text-on-surface-variant uppercase">Active Issues</p>
+<p class="font-bold text-body-lg">00</p>
+</div>
+<div class="text-center border-l border-outline-variant">
+<p class="text-[10px] text-on-surface-variant uppercase">Rating</p>
+<div class="flex justify-center text-secondary">
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm">star</span>
+</div>
+</div>
+</div>
+<p class="w-full text-center py-xs text-on-surface-variant text-[10px] uppercase font-bold">Returns: Oct 24</p>
+</div>
+<!-- Worker Card 4 -->
+<div class="worker-card bg-surface border border-outline-variant rounded p-md flex flex-col gap-sm">
+<div class="flex items-start justify-between">
+<div class="flex gap-md items-center">
+<div class="w-12 h-12 rounded-lg bg-surface-container-high overflow-hidden border border-outline-variant">
+<img class="w-full h-full object-cover" data-alt="A professional headshot of a younger female urban planner or field technician in a branded ForCivic polo shirt, bright workspace setting, soft natural lighting, modern corporate look." src="https://lh3.googleusercontent.com/aida-public/AB6AXuA4BDnX3WhWBcypj2kalkQEc1iL2dV0msaXjQEGUbdfFK0sdFPvlvShzu7KkdEA2OufesBuERO7k5XnWGSneIqs_jldi8gZhfLfjLIvAVm_6i9grHD6k5Uu5P4wpnNPdYwkmGVc_bf-Jmzz5bnpwRQH7gKPMSXC5T4BHyM5cs-Dxom7O0JvGKvtQDXu2i4RYCFVUtyK8g0yOAXyOCZAgU5sLCg7hDv8F9oKxVg8_suWl_gkSkC7jw1C1Q"/>
+</div>
+<div>
+<h3 class="font-bold text-body-lg text-on-surface">Maya Chen</h3>
+<p class="text-body-sm text-on-surface-variant">Public Works</p>
+</div>
+</div>
+<div class="flex flex-col items-end">
+<div class="w-8 h-4 bg-secondary rounded-full relative">
+<div class="absolute right-0.5 top-0.5 bg-white w-3 h-3 rounded-full"></div>
+</div>
+<span class="text-[10px] font-bold text-secondary mt-1">AVAILABLE</span>
+</div>
+</div>
+<div class="space-y-sm mt-xs">
+<div class="flex justify-between items-center text-body-sm">
+<span class="text-on-surface-variant">Workload Capacity</span>
+<span class="font-bold">30%</span>
+</div>
+<div class="w-full bg-surface-container-high rounded-full h-1.5">
+<div class="bg-primary h-1.5 rounded-full" style="width: 30%"></div>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-sm py-xs border-y border-outline-variant mt-xs">
+<div class="text-center">
+<p class="text-[10px] text-on-surface-variant uppercase">Active Issues</p>
+<p class="font-bold text-body-lg">02</p>
+</div>
+<div class="text-center border-l border-outline-variant">
+<p class="text-[10px] text-on-surface-variant uppercase">Rating</p>
+<div class="flex justify-center text-secondary">
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span>
+<span class="material-symbols-outlined text-sm">star_half</span>
+</div>
+</div>
+</div>
+<button class="w-full text-center py-xs text-primary font-bold text-body-sm hover:bg-surface-container-low rounded transition-colors">Reassign Route</button>
+</div>
+<!-- Additional rows would follow same pattern -->
+<div class="worker-card bg-surface border border-outline-variant rounded p-md flex flex-col gap-sm">
+<div class="flex items-start justify-between">
+<div class="flex gap-md items-center">
+<div class="w-12 h-12 rounded-lg bg-surface-container-high overflow-hidden border border-outline-variant">
+<img class="w-full h-full object-cover" data-alt="Professional headshot of a male worker in a blue uniform, friendly, well-lit, studio lighting, corporate government portrait." src="https://lh3.googleusercontent.com/aida-public/AB6AXuALWpvcxRtDL8uX3W7Mpsvr7-MPdcgJwat13jZdb6vmfwbKLO_kbEttZtmPYGdPiRI40mXo-YjjU39qNwbsFY8R3apHHVjQsU6yH_e3vMah6E9Dfb8xj78X2WrfTj8086Y8o_ScoSk1w9OuODTrVprA0j8c27aKwQvkKXqHBRd8zIF4XC6f2ppmjuIEKY1KjCJsv8SJBojacZJKY9uSe_SkJqcgSCU0_431pKN1xeNW7Fq5qCWZS-DjvA"/>
+</div>
+<div>
+<h3 class="font-bold text-body-lg text-on-surface">David Miller</h3>
+<p class="text-body-sm text-on-surface-variant">Public Works</p>
+</div>
+</div>
+<div class="flex flex-col items-end">
+<div class="w-8 h-4 bg-primary rounded-full relative">
+<div class="absolute right-0.5 top-0.5 bg-white w-3 h-3 rounded-full"></div>
+</div>
+<span class="text-[10px] font-bold text-primary mt-1">BUSY</span>
+</div>
+</div>
+<div class="space-y-sm mt-xs">
+<div class="flex justify-between items-center text-body-sm">
+<span class="text-on-surface-variant">Workload Capacity</span>
+<span class="font-bold">78%</span>
+</div>
+<div class="w-full bg-surface-container-high rounded-full h-1.5">
+<div class="bg-primary h-1.5 rounded-full" style="width: 78%"></div>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-sm py-xs border-y border-outline-variant mt-xs">
+<div class="text-center"><p class="text-[10px] text-on-surface-variant uppercase">Active Issues</p><p class="font-bold text-body-lg">05</p></div>
+<div class="text-center border-l border-outline-variant"><p class="text-[10px] text-on-surface-variant uppercase">Rating</p><div class="flex justify-center text-secondary"><span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span><span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span><span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span><span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span><span class="material-symbols-outlined text-sm">star</span></div></div>
+</div>
+<button class="w-full text-center py-xs text-primary font-bold text-body-sm hover:bg-surface-container-low rounded">Details</button>
+</div>
+<!-- Worker Card 6 -->
+<div class="worker-card bg-surface border border-outline-variant rounded p-md flex flex-col gap-sm">
+<div class="flex items-start justify-between">
+<div class="flex gap-md items-center">
+<div class="w-12 h-12 rounded-lg bg-surface-container-high overflow-hidden border border-outline-variant">
+<img class="w-full h-full object-cover" data-alt="A professional headshot of a municipal technician in a reflective safety jacket, smiling confidently, bright outdoor environment, crisp photography." src="https://lh3.googleusercontent.com/aida-public/AB6AXuDxu_BI6-HGyCjg-1ZhB65NE2uV3tJqUcBcc9gT1HkAb0k4yloNzsl8PaDelnwmNe2qp-rQxzaMwFPtqsxNSCD9vvoBiDi64ToP-Y6Vii9kKDHdYrRL9gqw0DPpUi2r0xmnSzVZGClHme__znoz7mUxtJRzn-rPBAe-vCitn44zIMbGz5cekYa909c91PtyHnXNNmvxPvqjAU0axh4kH_Wrha_h1VoWCnPMrRBCWBt0HBGkNZOdyCOE7g"/>
+</div>
+<div>
+<h3 class="font-bold text-body-lg text-on-surface">Elena Rodriguez</h3>
+<p class="text-body-sm text-on-surface-variant">Utilities</p>
+</div>
+</div>
+<div class="flex flex-col items-end">
+<div class="w-8 h-4 bg-secondary rounded-full relative">
+<div class="absolute right-0.5 top-0.5 bg-white w-3 h-3 rounded-full"></div>
+</div>
+<span class="text-[10px] font-bold text-secondary mt-1">AVAILABLE</span>
+</div>
+</div>
+<div class="space-y-sm mt-xs">
+<div class="flex justify-between items-center text-body-sm">
+<span class="text-on-surface-variant">Workload Capacity</span>
+<span class="font-bold">42%</span>
+</div>
+<div class="w-full bg-surface-container-high rounded-full h-1.5">
+<div class="bg-primary h-1.5 rounded-full" style="width: 42%"></div>
+</div>
+</div>
+<div class="grid grid-cols-2 gap-sm py-xs border-y border-outline-variant mt-xs">
+<div class="text-center"><p class="text-[10px] text-on-surface-variant uppercase">Active Issues</p><p class="font-bold text-body-lg">03</p></div>
+<div class="text-center border-l border-outline-variant"><p class="text-[10px] text-on-surface-variant uppercase">Rating</p><div class="flex justify-center text-secondary"><span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span><span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span><span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span><span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span><span class="material-symbols-outlined text-sm" style="font-variation-settings: 'FILL' 1;">star</span></div></div>
+</div>
+<button class="w-full text-center py-xs text-primary font-bold text-body-sm hover:bg-surface-container-low rounded">Details</button>
+</div>
+</div>
+</main>
+<!-- Contextual Sidebar Right -->
+<aside class="fixed right-0 top-16 bottom-0 w-[320px] bg-surface border-l border-outline-variant p-md overflow-y-auto">
+<h2 class="font-headline-md text-headline-md text-on-background mb-md">Insights Panel</h2>
+<div class="space-y-lg">
+<!-- Global Stats -->
+<section>
+<h3 class="font-label-md text-label-md text-on-surface-variant uppercase mb-sm">Fleet Statistics</h3>
+<div class="grid grid-cols-2 gap-sm">
+<div class="p-sm bg-surface-container-low border border-outline-variant rounded">
+<p class="text-[10px] text-on-surface-variant">TOTAL WORKERS</p>
+<p class="text-headline-md font-bold text-primary">142</p>
+</div>
+<div class="p-sm bg-surface-container-low border border-outline-variant rounded">
+<p class="text-[10px] text-on-surface-variant">AVG RATING</p>
+<p class="text-headline-md font-bold text-secondary">4.8</p>
+</div>
+</div>
+</section>
+<!-- Department Capacity -->
+<section>
+<div class="flex justify-between items-center mb-sm">
+<h3 class="font-label-md text-label-md text-on-surface-variant uppercase">Dept. Capacity</h3>
+<span class="material-symbols-outlined text-sm text-outline cursor-pointer">info</span>
+</div>
+<div class="space-y-md">
+<div>
+<div class="flex justify-between text-body-sm mb-xs">
+<span class="text-on-surface">Public Works</span>
+<span class="font-bold">88%</span>
+</div>
+<div class="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
+<div class="bg-primary h-full" style="width: 88%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between text-body-sm mb-xs">
+<span class="text-on-surface">Sanitation</span>
+<span class="font-bold">64%</span>
+</div>
+<div class="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
+<div class="bg-primary h-full" style="width: 64%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between text-body-sm mb-xs">
+<span class="text-on-surface">Utilities</span>
+<span class="font-bold">95%</span>
+</div>
+<div class="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
+<div class="bg-error h-full" style="width: 95%"></div>
+</div>
+</div>
+<div>
+<div class="flex justify-between text-body-sm mb-xs">
+<span class="text-on-surface">Parks & Rec</span>
+<span class="font-bold">32%</span>
+</div>
+<div class="w-full bg-surface-container-high h-2 rounded-full overflow-hidden">
+<div class="bg-secondary h-full" style="width: 32%"></div>
+</div>
+</div>
+</div>
+</section>
+<!-- Status Distribution Chart -->
+<section class="bg-surface-container-lowest p-md rounded border border-outline-variant">
+<h3 class="font-label-md text-label-md text-on-surface-variant uppercase mb-md">Personnel Status</h3>
+<div class="flex justify-center items-end h-32 gap-md">
+<div class="flex flex-col items-center gap-xs">
+<div class="w-8 bg-secondary rounded-t" style="height: 70%"></div>
+<span class="text-[10px] font-bold">AVAIL</span>
+</div>
+<div class="flex flex-col items-center gap-xs">
+<div class="w-8 bg-primary rounded-t" style="height: 45%"></div>
+<span class="text-[10px] font-bold">BUSY</span>
+</div>
+<div class="flex flex-col items-center gap-xs">
+<div class="w-8 bg-outline rounded-t" style="height: 15%"></div>
+<span class="text-[10px] font-bold">LEAVE</span>
+</div>
+</div>
+</section>
+<!-- Alerts -->
+<section>
+<h3 class="font-label-md text-label-md text-on-surface-variant uppercase mb-sm">Urgent Staffing</h3>
+<div class="space-y-sm">
+<div class="p-sm bg-error-container text-on-error-container rounded flex items-start gap-sm">
+<span class="material-symbols-outlined text-md">warning</span>
+<div>
+<p class="font-bold text-body-sm">Utility Shortage</p>
+<p class="text-[10px]">95% capacity in Sector 4. Reallocation required.</p>
+</div>
+</div>
+</div>
+</section>
+</div>
+</aside>
+<script>
+        // Micro-interactions for status toggles
+        document.querySelectorAll('input[type="checkbox"]').forEach(toggle => {
+            toggle.addEventListener('change', (e) => {
+                const statusLabel = e.target.closest('div').nextElementSibling;
+                if (e.target.checked) {
+                    statusLabel.textContent = 'AVAILABLE';
+                    statusLabel.className = 'text-[10px] font-bold text-secondary mt-1';
+                } else {
+                    statusLabel.textContent = 'BUSY';
+                    statusLabel.className = 'text-[10px] font-bold text-primary mt-1';
+                }
+            });
+        });
+    </script>
+</body></html>
