@@ -10,6 +10,12 @@ const { errorHandler } = require('./middleware/errorMiddleware');
 // Load env vars from backend-api/.env first, then atlas-credentials.env as fallback
 dotenv.config({ path: path.join(__dirname, '.env') });
 
+// Fail fast when production media storage is requested but Cloudinary is not
+// configured — a missing CLOUDINARY_URL must never silently degrade to local
+// filesystem uploads.
+require('./utils/mediaStorage').assertConfigured();
+require('./utils/indiaLocations').warmUp();
+
 const app = express();
 const server = http.createServer(app);
 

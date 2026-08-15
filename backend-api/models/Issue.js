@@ -35,6 +35,11 @@ const IssueSchema = new mongoose.Schema(
         mimeType: { type: String },
         filename: { type: String },
         size: { type: Number },
+        // Server-generated id of the stored asset (Cloudinary public_id or
+        // local filename) so the asset can be deleted later if the issue is
+        // permanently removed. Never client-supplied.
+        publicId: { type: String },
+        storage: { type: String, enum: ['cloudinary', 'local'] },
       },
     ],
     status: {

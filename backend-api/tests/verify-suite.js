@@ -59,6 +59,12 @@ const PHONE_A = freshPhone(); // registration + ownership + persistence
 const PHONE_B = freshPhone(); // second user (isolation)
 const PHONE_C = freshPhone(); // rate-limit / cooldown flow
 const PHONE_D = freshPhone(); // attempt cap
+// Location-validation phones: one request + one verify each (per-contact
+// cooldown makes repeated OTPs on one number too slow for the suite).
+const PHONE_L1 = freshPhone(); // unknown pincode
+const PHONE_L2 = freshPhone(); // pincode/state mismatch
+const PHONE_L3 = freshPhone(); // latitude without longitude
+const PHONE_L4 = freshPhone(); // happy-path canonical location + lat/lng
 
 async function phase1() {
   console.log('--- Phase 1: auth, OTP lifecycle, isolation, ownership ---');
@@ -111,6 +117,48 @@ async function phase1() {
   r = await http('PATCH', '/users/me', { token: tokenB, body: { pincode: '834001' } });
   check('PATCH pincode alone does NOT re-derive district (no assumptions)', r.status === 200 && r.json.district === 'Dhanbad', JSON.stringify(r.json));
   check('B state stays Jharkhand', r.json.state === 'Jharkhand');
+
+  // ---- Location validation: the backend is the final authority.
+  // India Post pincode lookup endpoint.
+  r = await http('GET', '/location/pincode/380061');
+  check('GET /location/pincode/380061 -> 200 canonical Gujarat/Ahmedabad', r.status === 200 && r.json.state === 'Gujarat' && r.json.city === 'Ahmedabad' && r.json.district === 'Ahmedabad', JSON.stringify(r.json));
+  r = await http('GET', '/location/pincode/999999');
+  check('GET /location/pincode/999999 -> 404 PINCODE_NOT_FOUND', r.status === 404 && r.json.error.code === 'PINCODE_NOT_FOUND', JSON.stringify(r.json));
+  r = await http('GET', '/location/pincode/12345');
+  check('GET /location/pincode/12345 -> 400 INVALID_PINCODE', r.status === 400 && r.json.error.code === 'INVALID_PINCODE', JSON.stringify(r.json));
+
+  // Signup with an unknown pincode is rejected outright.
+  r = await requestOtp(PHONE_L1);
+  r = await verifyOtp(PHONE_L1, r.json.otpDemo, { name: 'Loc User 1', pincode: '999999' });
+  check('signup with unknown pincode -> 422 PINCODE_NOT_FOUND', r.status === 422 && r.json.error.code === 'PINCODE_NOT_FOUND', JSON.stringify(r.json));
+
+  // A pincode may not be paired with a different state.
+  r = await requestOtp(PHONE_L2);
+  r = await verifyOtp(PHONE_L2, r.json.otpDemo, { name: 'Loc User 2', pincode: '834001', state: 'Maharashtra' });
+  check('signup pincode/state mismatch -> 422 LOCATION_MISMATCH', r.status === 422 && r.json.error.code === 'LOCATION_MISMATCH', JSON.stringify(r.json));
+
+  // GPS coordinates are registered together or not at all.
+  r = await requestOtp(PHONE_L3);
+  r = await verifyOtp(PHONE_L3, r.json.otpDemo, { name: 'Loc User 3', pincode: '834001', latitude: 23.37 });
+  check('signup latitude without longitude -> 422', r.status === 422, JSON.stringify(r.json));
+
+  // Happy path: GPS-detected location is stored canonically and immutably.
+  r = await requestOtp(PHONE_L4);
+  r = await verifyOtp(PHONE_L4, r.json.otpDemo, {
+    name: 'Loc User 4',
+    pincode: '380061',
+    state: 'Gujarat',
+    latitude: 23.0225,
+    longitude: 72.5714,
+  });
+  check('signup stores canonical state/city/district from pincode', r.status === 200 && r.json.user.state === 'Gujarat' && r.json.user.city === 'Ahmedabad' && r.json.user.district === 'Ahmedabad', JSON.stringify(r.json));
+  check('signup persists registered GPS latitude/longitude', r.status === 200 && r.json.user.latitude === 23.0225 && r.json.user.longitude === 72.5714, JSON.stringify(r.json));
+  if (r.status !== 200) throw new Error('location happy-path registration failed: ' + JSON.stringify(r.json));
+  const tokenL4 = r.json.token;
+  r = await http('GET', '/users/me', { token: tokenL4 });
+  check('GET /users/me returns registered latitude/longitude', r.status === 200 && r.json.latitude === 23.0225 && r.json.longitude === 72.5714, JSON.stringify(r.json));
+  r = await http('PATCH', '/users/me', { token: tokenL4, body: { latitude: 0, longitude: 0 } });
+  check('PATCH latitude/longitude -> 403 (registered location is immutable)', r.status === 403 && r.json.error.code === 'FORBIDDEN_FIELD', JSON.stringify(r.json));
 
   // ---- Bug-fix regression: leaderboard rows carry id -> client can dedup.
   r = await http('GET', '/users/leaderboard?district=Dhanbad');

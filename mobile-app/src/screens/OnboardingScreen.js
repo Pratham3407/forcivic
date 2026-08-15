@@ -3,31 +3,34 @@ import { View, Text, TextInput, TouchableOpacity, StyleSheet, Image, ScrollView,
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import OptionPicker from '../components/OptionPicker';
-import { INDIAN_STATES, JHARKHAND_DISTRICTS } from '../shared/constants';
+import { INDIAN_STATES } from '../shared/constants';
 import { isValidMobileNumber, isValidPincode } from '../utils/validation';
 import { api } from '../services/api';
+import { getCitiesCached } from '../utils/cityCache';
 import { useI18n } from '../i18n/LanguageContext';
 
 // Real phone-OTP auth: the backend generates/validates a 6-digit OTP and issues
 // a JWT. Identity is never constructed on the device — it comes from the server.
+//
+// Signup flow (step 1 → 3): details (name + phone) → LOCATION (auto GPS detect
+// via the backend reverse-geocoding proxy, confirmed or corrected manually,
+// with a pincode lookup as fallback) → OTP. The backend re-validates the
+// pincode and stores canonical state/city/district — the app never ships an
+// arbitrary pairing.
 export default function OnboardingScreen({
   onAuthSuccess,
   detectedPincode = null,
   locationStatus = 'idle',
   locationError = null,
+  coordinates = null,
   onRetryLocation = null,
   onOpenSettings = null,
 }) {
   const { t } = useI18n();
   const [mode, setMode] = useState('signup'); // signup | login
-  const [step, setStep] = useState(1); // 1: details, 2: OTP
+  const [step, setStep] = useState(1); // signup: 1 details, 2 location, 3 OTP; login: 1 details, 2 OTP
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [pincode, setPincode] = useState('');
-  // District/state are ASKED at signup (never assumed from pincode).
-  const [district, setDistrict] = useState('');
-  const [state, setState] = useState('');
-  const [pickerOpen, setPickerOpen] = useState(null); // 'district' | 'state' | null
   const [otp, setOtp] = useState('');
   const [demoOtp, setDemoOtp] = useState('');
   const [errors, setErrors] = useState({});
@@ -36,12 +39,69 @@ export default function OnboardingScreen({
   const [countdown, setCountdown] = useState(0);
   const timerRef = useRef(null);
 
-  useEffect(() => {
-    if (detectedPincode && !pincode) setPincode(detectedPincode);
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [detectedPincode]);
+  // ---- Location step (signup) ----
+  // locMode: 'auto' (GPS detect + confirm) | 'manual' (state→city→pincode)
+  const [locMode, setLocMode] = useState('auto');
+  // Confirmed location — sent to verify-otp. Server re-validates the pincode.
+  const [locResult, setLocResult] = useState(null); // { pincode, state, city, district, latitude, longitude }
+  const [detecting, setDetecting] = useState(false);
+  const [detectError, setDetectError] = useState('');
+  const [lookupCode, setLookupCode] = useState('');
+  const [lookupBusy, setLookupBusy] = useState(false);
+  const [lookupError, setLookupError] = useState('');
+  // Manual fields
+  const [city, setCity] = useState('');
+  const [state, setState] = useState('');
+  const [cityOptions, setCityOptions] = useState([]);
+  const [cityLoading, setCityLoading] = useState(false);
+  const [cityLoadError, setCityLoadError] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(null); // 'city' | 'state' | null
 
   useEffect(() => () => clearInterval(timerRef.current), []);
+
+  // Auto-detect once: when the location step is reached and GPS coordinates are
+  // available, ask the backend to reverse-geocode them into a full location.
+  // Denied/absent GPS never blocks signup — the pincode fallback is always there.
+  useEffect(() => {
+    if (mode !== 'signup' || step !== 2 || locMode !== 'auto' || locResult || detecting) return;
+    if (!coordinates) return;
+    let cancelled = false;
+    setDetecting(true);
+    setDetectError('');
+    api
+      .reverseGeocode(coordinates.latitude, coordinates.longitude)
+      .then((res) => {
+        if (cancelled || !res) return;
+        // A confirmed location needs pincode + state + city: anything less would
+        // fail the backend's canonical validation later, so surface it now and
+        // prefill the pincode so the user can fix it with one Lookup tap.
+        if (res.pincode && res.state && res.city) {
+          setLocResult({
+            pincode: res.pincode,
+            state: res.state,
+            city: res.city,
+            district: res.district || res.city,
+            latitude: res.latitude ?? coordinates.latitude,
+            longitude: res.longitude ?? coordinates.longitude,
+          });
+        } else {
+          setDetectError(t('auth.locationDetectFailed'));
+          setLookupCode(res.pincode || detectedPincode || '');
+        }
+      })
+      .catch(() => {
+        if (cancelled) return;
+        setDetectError(t('auth.locationDetectFailed'));
+        if (detectedPincode) setLookupCode(detectedPincode);
+      })
+      .finally(() => {
+        if (!cancelled) setDetecting(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mode, step, locMode, locResult, detecting, coordinates]);
 
   const startCountdown = (seconds) => {
     setCountdown(seconds);
@@ -57,27 +117,54 @@ export default function OnboardingScreen({
     }, 1000);
   };
 
+  const openCityPicker = async () => {
+    setCityLoadError('');
+    if (!state) {
+      setErrors((p) => ({ ...p, city: t('auth.selectStateFirst') }));
+      return;
+    }
+    setPickerOpen('city');
+    setCityLoading(true);
+    setCityOptions([]);
+    try {
+      setCityOptions(await getCitiesCached(state));
+    } catch {
+      setCityLoadError(t('auth.cityLoadFailed'));
+    } finally {
+      setCityLoading(false);
+    }
+  };
+
   const validateDetails = () => {
     const errs = {};
-    if (mode === 'signup') {
-      if (!name.trim()) errs.name = t('auth.nameRequired');
-      if (!district) errs.district = t('auth.districtRequired');
-      if (!state) errs.state = t('auth.stateRequired');
-    }
+    if (mode === 'signup' && !name.trim()) errs.name = t('auth.nameRequired');
     if (!isValidMobileNumber(phone)) errs.phone = t('auth.invalidPhone');
-    if (mode === 'signup' && !isValidPincode(pincode)) errs.pincode = t('auth.invalidPincode');
     setErrors(errs);
     return Object.keys(errs).length === 0;
   };
 
-  const handleRequestOtp = async () => {
+  const validateManualLocation = () => {
+    const errs = {};
+    if (!state) errs.state = t('auth.stateRequired');
+    if (!city) errs.city = t('auth.cityRequired');
+    if (!isValidPincode(lookupCode)) errs.lookupCode = t('auth.invalidPincode');
+    setErrors(errs);
+    return Object.keys(errs).length === 0;
+  };
+
+  const handleRequestOtp = async ({ fromStep } = {}) => {
     setFormError('');
-    if (!validateDetails()) return;
+    if (step === 1 && !validateDetails()) return;
+    if (mode === 'signup' && step === 2 && !locResult) {
+      setErrors({ location: t('auth.locationRequired') });
+      return;
+    }
     setBusy(true);
     try {
       const res = await api.requestOtp(phone);
       setDemoOtp(res?.otpDemo || ''); // demo mode: server exposes the code
-      setStep(2);
+      const next = fromStep || (mode === 'signup' ? 3 : 2);
+      setStep(next);
       const retryAfter = Number(res?.retryAfter) > 0 ? Number(res.retryAfter) : 30;
       startCountdown(retryAfter);
     } catch (err) {
@@ -99,9 +186,11 @@ export default function OnboardingScreen({
     try {
       const res = await api.verifyOtp(phone, otp.trim(), {
         name: mode === 'signup' ? name : undefined,
-        pincode: mode === 'signup' ? pincode : undefined,
-        district: mode === 'signup' ? district : undefined,
-        state: mode === 'signup' ? state : undefined,
+        pincode: mode === 'signup' ? locResult?.pincode : undefined,
+        state: mode === 'signup' ? locResult?.state : undefined,
+        city: mode === 'signup' ? locResult?.city : undefined,
+        latitude: mode === 'signup' ? locResult?.latitude : undefined,
+        longitude: mode === 'signup' ? locResult?.longitude : undefined,
       });
       if (res && res.token && res.user) {
         onAuthSuccess(res.token, res.user);
@@ -120,6 +209,37 @@ export default function OnboardingScreen({
     }
   };
 
+  // Pincode fallback: India Post lookup resolves pincode → state/city/district.
+  const handlePincodeLookup = async () => {
+    setLookupError('');
+    if (!isValidPincode(lookupCode)) {
+      setErrors({ lookupCode: t('auth.invalidPincode') });
+      return;
+    }
+    setLookupBusy(true);
+    try {
+      const res = await api.lookupPincode(lookupCode.trim());
+      setLocResult({
+        pincode: res.pincode,
+        state: res.state,
+        city: res.city,
+        district: res.district,
+        latitude: undefined,
+        longitude: undefined,
+      });
+      setErrors((p) => ({ ...p, lookupCode: undefined }));
+    } catch (err) {
+      setLookupError(err?.code === 'PINCODE_NOT_FOUND' ? t('auth.pincodeNotFound') : t('auth.pincodeLookupFailed'));
+    } finally {
+      setLookupBusy(false);
+    }
+  };
+
+  const confirmManualLocation = () => {
+    if (!validateManualLocation()) return;
+    setLocResult({ pincode: lookupCode.trim(), state, city, district: city, latitude: undefined, longitude: undefined });
+  };
+
   const switchMode = (next) => {
     setMode(next);
     setStep(1);
@@ -127,6 +247,40 @@ export default function OnboardingScreen({
     setFormError('');
     setOtp('');
     setDemoOtp('');
+    setLocResult(null);
+    setLocMode('auto');
+    setLookupCode('');
+    setLookupError('');
+    setDetectError('');
+    setState('');
+    setCity('');
+    setCityOptions([]);
+  };
+
+  const goBackToLocation = () => {
+    setStep(2);
+    setOtp('');
+    setFormError('');
+  };
+
+  // Signup: step 3 → location, step 2 → details. Login: step 2 → details.
+  // Back navigation always preserves everything already entered — only the
+  // current step's transient state is cleared.
+  const handleStepBack = () => {
+    if (mode === 'signup' && step === 3) {
+      goBackToLocation();
+      return;
+    }
+    setStep(Math.max(1, step - 1));
+    setOtp('');
+    setFormError('');
+  };
+
+  // Auto mode: forget the detected result so the detect effect re-runs.
+  const redetect = () => {
+    setLocResult(null);
+    setDetectError('');
+    setLookupError('');
   };
 
   return (
@@ -146,7 +300,7 @@ export default function OnboardingScreen({
           <View style={styles.logoCircle}>
             <Icon name="account_balance" size={36} color={COLORS.primary} />
           </View>
-          <Text style={styles.appName}>ForCivic</Text>
+          <Text style={styles.appName}>ForLok</Text>
           <Text style={styles.tagline}>{t('app.tagline')}</Text>
         </View>
 
@@ -165,6 +319,23 @@ export default function OnboardingScreen({
               </TouchableOpacity>
             ))}
           </View>
+
+          {step > 1 && (
+            <View style={styles.stepHeader}>
+              <TouchableOpacity
+                style={styles.backBtn}
+                onPress={handleStepBack}
+                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                activeOpacity={0.7}
+              >
+                <Icon name="arrow_back" size={18} color={COLORS.primary} />
+                <Text style={styles.backLabel}>{t('common.back')}</Text>
+              </TouchableOpacity>
+              <Text style={styles.stepCounter}>
+                {t('auth.stepOf', { step, total: mode === 'signup' ? 3 : 2 })}
+              </Text>
+            </View>
+          )}
 
           {step === 1 && (
             <>
@@ -207,41 +378,153 @@ export default function OnboardingScreen({
                 {errors.phone ? <Text style={styles.errorText}>{errors.phone}</Text> : null}
               </View>
 
-              {mode === 'signup' && (
-                <View style={styles.fieldGroup}>
-                  <Text style={styles.fieldLabel}>{t('auth.pincode')}</Text>
-                  <TextInput
-                    style={[styles.input, errors.pincode && styles.inputError]}
-                    placeholder={t('auth.enterPincodeHint')}
-                    placeholderTextColor={COLORS.outline + '80'}
-                    value={pincode}
-                    onChangeText={(v) => {
-                      setPincode(v.replace(/\D/g, '').slice(0, 6));
-                      if (errors.pincode) setErrors((p) => ({ ...p, pincode: undefined }));
-                    }}
-                    keyboardType="numeric"
-                    maxLength={6}
-                  />
-                  {errors.pincode ? <Text style={styles.errorText}>{errors.pincode}</Text> : null}
-                </View>
-              )}
+              {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
-              {mode === 'signup' && (
+              <TouchableOpacity
+                style={[styles.primaryBtn, busy && styles.btnDisabled]}
+                onPress={() => (mode === 'signup' ? setStep(2) : handleRequestOtp({ fromStep: 2 }))}
+                disabled={busy}
+                activeOpacity={0.85}
+              >
+                <Text style={styles.primaryBtnText}>
+                  {mode === 'signup' ? t('common.next') : busy ? t('auth.sending') : t('auth.requestOtp')}
+                </Text>
+                {!busy && <Icon name="arrow_forward" size={18} color={COLORS.onPrimary} />}
+              </TouchableOpacity>
+
+              {mode === 'signup' ? (
+                <Text style={styles.otpInfo}>{t('auth.locationStepHint')}</Text>
+              ) : (
+                <Text style={styles.otpInfo}>{t('auth.otpInfo')}</Text>
+              )}
+            </>
+          )}
+
+          {step === 2 && mode === 'signup' && (
+            <>
+              <Text style={styles.otpTitle}>{t('auth.locationStepTitle')}</Text>
+
+              {errors.location ? <Text style={styles.errorText}>{errors.location}</Text> : null}
+
+              {locMode === 'auto' ? (
                 <>
+                  {/* Auto-detect result / progress / failure */}
+                  {detecting && (
+                    <View style={styles.locationBox}>
+                      <Icon name="gps_fixed" size={16} color={COLORS.secondary} />
+                      <View style={styles.locationBoxBody}>
+                        <Text style={styles.locationBoxText}>{t('auth.detectingLocation')}</Text>
+                      </View>
+                    </View>
+                  )}
+
+                  {!detecting && locResult && (
+                    <View style={[styles.locationBox, styles.locationBoxConfirmed]}>
+                      <Icon name="check_circle" size={18} color={COLORS.success} />
+                      <View style={styles.locationBoxBody}>
+                        <Text style={styles.locationConfirmedTitle}>{t('auth.locationDetected')}</Text>
+                        <Text style={styles.locationConfirmedText}>
+                          {[locResult.city, locResult.state].filter(Boolean).join(', ')}
+                          {locResult.pincode ? ` · ${locResult.pincode}` : ''}
+                        </Text>
+                        <TouchableOpacity onPress={redetect} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                          <Text style={styles.locationAction}>{t('auth.detectAgain')}</Text>
+                        </TouchableOpacity>
+                      </View>
+                    </View>
+                  )}
+
+                  {!detecting && !locResult && detectError && (
+                    <View style={styles.locationBox}>
+                      <Icon name="gps_off" size={16} color={COLORS.error} />
+                      <View style={styles.locationBoxBody}>
+                        <Text style={styles.locationBoxText}>{detectError}</Text>
+                      </View>
+                    </View>
+                  )}
+
+                  {!detecting && !locResult && !detectError && !locationError && (
+                    <View style={styles.locationBox}>
+                      <Icon name="gps_fixed" size={16} color={COLORS.secondary} />
+                      <View style={styles.locationBoxBody}>
+                        <Text style={styles.locationBoxText}>{t('auth.detectingLocation')}</Text>
+                        <Text style={styles.locationBoxText}>{t('auth.locationFallbackHint')}</Text>
+                      </View>
+                    </View>
+                  )}
+
+                  {!detecting && !locResult && locationError && (
+                    <View style={styles.locationBox}>
+                      <Icon name="gps_off" size={16} color={COLORS.error} />
+                      <View style={styles.locationBoxBody}>
+                        <Text style={styles.locationBoxText}>{locationError.message || t('auth.locationDeniedHint')}</Text>
+                        <Text style={styles.locationBoxText}>{t('auth.locationDeniedHint')}</Text>
+                        <View style={styles.locationBoxActions}>
+                          {onRetryLocation && (
+                            <TouchableOpacity onPress={onRetryLocation} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                              <Text style={styles.locationAction}>{t('common.retry')}</Text>
+                            </TouchableOpacity>
+                          )}
+                          {locationStatus === 'permanently_denied' && onOpenSettings && (
+                            <TouchableOpacity onPress={onOpenSettings} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                              <Text style={styles.locationAction}>{t('auth.openSettings')}</Text>
+                            </TouchableOpacity>
+                          )}
+                        </View>
+                      </View>
+                    </View>
+                  )}
+
+                  {/* Pincode fallback — never blocks signup */}
                   <View style={styles.fieldGroup}>
-                    <Text style={styles.fieldLabel}>{t('auth.district')}</Text>
-                    <TouchableOpacity
-                      style={[styles.selectField, errors.district && styles.inputError]}
-                      onPress={() => setPickerOpen('district')}
-                      activeOpacity={0.7}
-                    >
-                      <Text style={district ? styles.selectText : styles.selectPlaceholder}>
-                        {district || t('auth.selectDistrict')}
-                      </Text>
-                      <Icon name="arrow_drop_down" size={20} color={COLORS.onSurfaceVariant} />
-                    </TouchableOpacity>
-                    {errors.district ? <Text style={styles.errorText}>{errors.district}</Text> : null}
+                    <Text style={styles.fieldLabel}>{t('auth.pincode')}</Text>
+                    <View style={[styles.phoneRow, errors.lookupCode && styles.inputError]}>
+                      <TextInput
+                        style={styles.phoneInput}
+                        placeholder={t('auth.enterPincodeHint')}
+                        placeholderTextColor={COLORS.outline + '80'}
+                        value={lookupCode}
+                        onChangeText={(v) => {
+                          setLookupCode(v.replace(/\D/g, '').slice(0, 6));
+                          if (errors.lookupCode) setErrors((p) => ({ ...p, lookupCode: undefined }));
+                          if (lookupError) setLookupError('');
+                        }}
+                        keyboardType="numeric"
+                        maxLength={6}
+                      />
+                      <TouchableOpacity
+                        style={[styles.inlineBtn, lookupBusy && styles.btnDisabled]}
+                        onPress={handlePincodeLookup}
+                        disabled={lookupBusy}
+                      >
+                        <Text style={styles.inlineBtnText}>{lookupBusy ? t('common.loading') : t('auth.lookupPincode')}</Text>
+                      </TouchableOpacity>
+                    </View>
+                    {lookupError ? <Text style={styles.errorText}>{lookupError}</Text> : null}
+                    {errors.lookupCode ? <Text style={styles.errorText}>{errors.lookupCode}</Text> : null}
                   </View>
+
+                  <View style={styles.locationBoxActions}>
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, styles.btnFlex, busy && styles.btnDisabled]}
+                      onPress={() => handleRequestOtp({ fromStep: 3 })}
+                      disabled={busy || (!locResult && !detecting)}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={styles.primaryBtnText}>
+                        {busy ? t('auth.sending') : t('auth.confirmLocation')}
+                      </Text>
+                      {!busy && <Icon name="check" size={18} color={COLORS.onPrimary} />}
+                    </TouchableOpacity>
+                  </View>
+
+                  <TouchableOpacity style={styles.linkRow} onPress={() => setLocMode('manual')} activeOpacity={0.7}>
+                    <Text style={styles.linkText}>{t('auth.changeManually')}</Text>
+                  </TouchableOpacity>
+                </>
+              ) : (
+                <>
+                  <Text style={styles.otpInfo}>{t('auth.manualLocationNote')}</Text>
 
                   <View style={styles.fieldGroup}>
                     <Text style={styles.fieldLabel}>{t('auth.state')}</Text>
@@ -257,62 +540,63 @@ export default function OnboardingScreen({
                     </TouchableOpacity>
                     {errors.state ? <Text style={styles.errorText}>{errors.state}</Text> : null}
                   </View>
+
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.fieldLabel}>{t('auth.city')}</Text>
+                    <TouchableOpacity
+                      style={[styles.selectField, errors.city && styles.inputError]}
+                      onPress={openCityPicker}
+                      activeOpacity={0.7}
+                    >
+                      <Text style={city ? styles.selectText : styles.selectPlaceholder}>
+                        {city || t('auth.selectCity')}
+                      </Text>
+                      <Icon name="arrow_drop_down" size={20} color={COLORS.onSurfaceVariant} />
+                    </TouchableOpacity>
+                    {cityLoadError ? <Text style={styles.errorText}>{cityLoadError}</Text> : null}
+                    {errors.city ? <Text style={styles.errorText}>{errors.city}</Text> : null}
+                  </View>
+
+                  <View style={styles.fieldGroup}>
+                    <Text style={styles.fieldLabel}>{t('auth.pincode')}</Text>
+                    <TextInput
+                      style={[styles.input, errors.lookupCode && styles.inputError]}
+                      placeholder={t('auth.enterPincodeHint')}
+                      placeholderTextColor={COLORS.outline + '80'}
+                      value={lookupCode}
+                      onChangeText={(v) => {
+                        setLookupCode(v.replace(/\D/g, '').slice(0, 6));
+                        if (errors.lookupCode) setErrors((p) => ({ ...p, lookupCode: undefined }));
+                      }}
+                      keyboardType="numeric"
+                      maxLength={6}
+                    />
+                    {errors.lookupCode ? <Text style={styles.errorText}>{errors.lookupCode}</Text> : null}
+                  </View>
+
+                  <View style={styles.locationBoxActions}>
+                    <TouchableOpacity
+                      style={[styles.primaryBtn, styles.btnFlex, busy && styles.btnDisabled]}
+                      onPress={confirmManualLocation}
+                      disabled={busy}
+                      activeOpacity={0.85}
+                    >
+                      <Text style={styles.primaryBtnText}>{t('auth.confirmLocation')}</Text>
+                      <Icon name="check" size={18} color={COLORS.onPrimary} />
+                    </TouchableOpacity>
+                  </View>
+
+                  <TouchableOpacity style={styles.linkRow} onPress={() => setLocMode('auto')} activeOpacity={0.7}>
+                    <Text style={styles.linkText}>{t('auth.detectAutomatically')}</Text>
+                  </TouchableOpacity>
                 </>
               )}
 
-              {/* Location status */}
-              {(locationStatus === 'requesting' || locationStatus === 'granted' || locationError) && (
-                <View style={styles.locationBox}>
-                  <Icon
-                    name={locationError ? 'gps_off' : 'gps_fixed'}
-                    size={16}
-                    color={locationError ? COLORS.error : COLORS.secondary}
-                  />
-                  <View style={styles.locationBoxBody}>
-                    <Text style={styles.locationBoxText}>
-                      {locationError
-                        ? locationError.message || t('auth.enterPincodeHint')
-                        : locationStatus === 'requesting'
-                        ? t('home.detectingLocation')
-                        : detectedPincode
-                        ? `Area detected: ${detectedPincode}`
-                        : t('report.locationStatusDetect')}
-                    </Text>
-                    {locationError && (
-                      <View style={styles.locationBoxActions}>
-                        {onRetryLocation && (
-                          <TouchableOpacity onPress={onRetryLocation} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                            <Text style={styles.locationAction}>{t('common.retry')}</Text>
-                          </TouchableOpacity>
-                        )}
-                        {locationStatus === 'permanently_denied' && onOpenSettings && (
-                          <TouchableOpacity onPress={onOpenSettings} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
-                            <Text style={styles.locationAction}>Open Settings</Text>
-                          </TouchableOpacity>
-                        )}
-                      </View>
-                    )}
-                  </View>
-                </View>
-              )}
-
               {formError ? <Text style={styles.formError}>{formError}</Text> : null}
-
-              <TouchableOpacity
-                style={[styles.primaryBtn, busy && styles.btnDisabled]}
-                onPress={handleRequestOtp}
-                disabled={busy}
-                activeOpacity={0.85}
-              >
-                <Text style={styles.primaryBtnText}>{busy ? t('auth.sending') : t('auth.requestOtp')}</Text>
-                {!busy && <Icon name="arrow_forward" size={18} color={COLORS.onPrimary} />}
-              </TouchableOpacity>
-
-              <Text style={styles.otpInfo}>{t('auth.otpInfo')}</Text>
             </>
           )}
 
-          {step === 2 && (
+          {step === 3 && (
             <>
               <Text style={styles.otpTitle}>
                 {t('auth.otpSentTo')} +91 {phone}
@@ -361,19 +645,15 @@ export default function OnboardingScreen({
                 {countdown > 0 ? (
                   <Text style={styles.resendHint}>Resend in {countdown}s</Text>
                 ) : (
-                  <TouchableOpacity onPress={handleRequestOtp} disabled={busy}>
+                  <TouchableOpacity onPress={() => handleRequestOtp({ fromStep: step })} disabled={busy}>
                     <Text style={styles.resendBtn}>{t('auth.resendOtp')}</Text>
                   </TouchableOpacity>
                 )}
                 <TouchableOpacity
-                  onPress={() => {
-                    setStep(1);
-                    setOtp('');
-                    setFormError('');
-                  }}
+                  onPress={() => (mode === 'signup' ? goBackToLocation() : setStep(1))}
                   disabled={busy}
                 >
-                  <Text style={styles.resendBtn}>{t('auth.backToLogin')}</Text>
+                  <Text style={styles.resendBtn}>{mode === 'signup' ? t('auth.backToLocation') : t('common.back')}</Text>
                 </TouchableOpacity>
               </View>
             </>
@@ -405,24 +685,30 @@ export default function OnboardingScreen({
       </ScrollView>
 
       <OptionPicker
-        visible={pickerOpen === 'district'}
-        title={t('auth.selectDistrict')}
-        options={JHARKHAND_DISTRICTS}
-        selected={district}
-        onSelect={(v) => {
-          setDistrict(v);
-          if (errors.district) setErrors((p) => ({ ...p, district: undefined }));
-        }}
-        onClose={() => setPickerOpen(null)}
-      />
-      <OptionPicker
         visible={pickerOpen === 'state'}
         title={t('auth.selectState')}
         options={INDIAN_STATES}
         selected={state}
         onSelect={(v) => {
           setState(v);
+          setCity(''); // a city from another state must never remain selected
+          setCityOptions([]);
           if (errors.state) setErrors((p) => ({ ...p, state: undefined }));
+          if (errors.city) setErrors((p) => ({ ...p, city: undefined }));
+        }}
+        onClose={() => setPickerOpen(null)}
+      />
+      <OptionPicker
+        visible={pickerOpen === 'city'}
+        title={t('auth.selectCity')}
+        options={cityOptions}
+        selected={city}
+        loading={cityLoading}
+        loadingText={t('common.loading')}
+        emptyText={cityLoadError || t('auth.cityLoadFailed')}
+        onSelect={(v) => {
+          setCity(v);
+          if (errors.city) setErrors((p) => ({ ...p, city: undefined }));
         }}
         onClose={() => setPickerOpen(null)}
       />
@@ -465,6 +751,10 @@ const styles = StyleSheet.create({
     gap: 14,
   },
   modeRow: { flexDirection: 'row', backgroundColor: COLORS.surfaceContainerLow, borderRadius: RADIUS.xl, padding: 4, gap: 4 },
+  stepHeader: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  backBtn: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingVertical: 4, paddingRight: 8 },
+  backLabel: { ...FONTS.labelLg, color: COLORS.primary, fontWeight: '600' },
+  stepCounter: { ...FONTS.labelSm, color: COLORS.outline },
   modeTab: { flex: 1, paddingVertical: 10, borderRadius: RADIUS.lg, alignItems: 'center' },
   modeTabActive: { backgroundColor: COLORS.primary },
   modeTabText: { ...FONTS.labelLg, color: COLORS.onSurfaceVariant },
@@ -521,10 +811,23 @@ const styles = StyleSheet.create({
     paddingHorizontal: 12,
     paddingVertical: 10,
   },
+  locationBoxConfirmed: { backgroundColor: COLORS.success + '12', borderColor: COLORS.success + '60' },
   locationBoxBody: { flex: 1, gap: 4 },
   locationBoxText: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, lineHeight: 16 },
+  locationConfirmedTitle: { ...FONTS.labelMd, color: COLORS.success, fontWeight: '700' },
+  locationConfirmedText: { ...FONTS.bodyMd, color: COLORS.onSurface, fontWeight: '600' },
   locationBoxActions: { flexDirection: 'row', gap: 16 },
   locationAction: { ...FONTS.labelMd, color: COLORS.primary, fontWeight: '600' },
+  inlineBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 12,
+    backgroundColor: COLORS.primary,
+    justifyContent: 'center',
+  },
+  inlineBtnText: { ...FONTS.labelMd, color: COLORS.onPrimary, fontWeight: '600' },
+  btnFlex: { flex: 1 },
+  linkRow: { alignItems: 'center', paddingVertical: 2 },
+  linkText: { ...FONTS.labelMd, color: COLORS.primary, fontWeight: '600' },
   primaryBtn: {
     height: 48,
     backgroundColor: COLORS.primary,

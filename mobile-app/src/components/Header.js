@@ -10,7 +10,7 @@ export default function Header({ pincode = '', userName = '', onOpenNotification
     <View style={[styles.container, SHADOWS.card]}>
       <View style={styles.left}>
         <Icon name="location_on" size={20} color={COLORS.primary} />
-        <Text style={styles.brand}>ForCivic</Text>
+        <Text style={styles.brand}>ForLok</Text>
         {pincode ? <Text style={styles.pincode}>• {pincode}</Text> : null}
       </View>
       {userName ? <Text style={styles.userName} numberOfLines={1}>{userName}</Text> : null}

@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from './Icon';
@@ -7,6 +7,7 @@ import PriorityChip from './PriorityChip';
 import { getPriorityLevel } from '../utils/issueFilters';
 import { PRIORITY_VISUALS } from '../theme/priority';
 import { issueDistanceLabel } from '../utils/feedUtils';
+import { formatDuration } from '../utils/mediaFormat';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
 
@@ -39,13 +40,35 @@ const SocialIssueCard = React.memo(function SocialIssueCard({
   const commentCount = Number.isFinite(issue.commentCount) ? issue.commentCount : 0;
   const upvoteCount = issue.upvotes || 0;
   const category = categoryLabel(t, issue.categoryId || issue.category);
+  const hasVideo = Array.isArray(issue.media) && issue.media.some((m) => m && m.type === 'video');
+  const firstVideo = Array.isArray(issue.media) ? issue.media.find((m) => m && m.type === 'video') : null;
+  const videoDuration = formatDuration(firstVideo?.duration);
+  const [photoFailed, setPhotoFailed] = useState(false);
 
   return (
     <View style={[styles.card, SHADOWS.card]}>
       {/* Media */}
       <TouchableOpacity activeOpacity={0.9} onPress={onPress}>
-        {issue.photoUrl ? (
-          <Image source={{ uri: issue.photoUrl }} style={styles.photo} resizeMode="cover" />
+        {issue.photoUrl && !photoFailed ? (
+          <View>
+            <Image
+              source={{ uri: issue.photoUrl }}
+              style={styles.photo}
+              resizeMode="cover"
+              onError={() => setPhotoFailed(true)}
+            />
+            {hasVideo && (
+              <View style={styles.videoPlayBadge}>
+                <Icon name="play_arrow" size={26} color={COLORS.onPrimary} />
+              </View>
+            )}
+            {videoDuration ? (
+              <View style={styles.durationBadge}>
+                <Icon name="videocam" size={11} color={COLORS.onPrimary} />
+                <Text style={styles.durationText}>{videoDuration}</Text>
+              </View>
+            ) : null}
+          </View>
         ) : (
           <View style={[styles.photo, styles.photoPlaceholder]}>
             <Icon name="construction" size={36} color={COLORS.outlineVariant} />
@@ -144,6 +167,33 @@ const styles = StyleSheet.create({
   },
   photo: { width: '100%', height: 168, backgroundColor: COLORS.surfaceContainerHigh },
   photoPlaceholder: { alignItems: 'center', justifyContent: 'center' },
+  videoPlayBadge: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '50%',
+    marginTop: -22,
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.8)',
+  },
+  durationBadge: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: RADIUS.sm,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+  },
+  durationText: { ...FONTS.labelSm, color: COLORS.onPrimary, fontWeight: '700' },
   body: { padding: 14 },
   chipRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
   categoryPill: {

@@ -26,7 +26,7 @@ export default function App() {
     setLanguage(lang);
     try {
       await authStorage.saveLanguage(lang);
-    } catch {}
+    } catch { }
   }, []);
 
   return (
@@ -67,7 +67,7 @@ function AppShell() {
       let savedLanguage = null;
       try {
         savedLanguage = await authStorage.loadLanguage();
-      } catch {}
+      } catch { }
       if (cancelled) return;
       if (savedLanguage) setLanguage(savedLanguage);
 
@@ -107,8 +107,8 @@ function AppShell() {
       setFeedStatus('loading');
       setPincode('');
       setPhase('auth');
-      authStorage.clearToken().catch(() => {});
-      authStorage.clearProfile().catch(() => {});
+      authStorage.clearToken().catch(() => { });
+      authStorage.clearProfile().catch(() => { });
     });
   }, []);
 
@@ -127,8 +127,8 @@ function AppShell() {
     setFeedStatus('loading');
     setPhase('auth');
     await Promise.all([
-      authStorage.clearToken().catch(() => {}),
-      authStorage.clearProfile().catch(() => {}),
+      authStorage.clearToken().catch(() => { }),
+      authStorage.clearProfile().catch(() => { }),
     ]);
   }, []);
 
@@ -143,8 +143,8 @@ function AppShell() {
     setNotificationsOpen(false);
     setPhase('app');
     await Promise.all([
-      authStorage.saveToken(token).catch(() => {}),
-      authStorage.saveProfile(profile).catch(() => {}),
+      authStorage.saveToken(token).catch(() => { }),
+      authStorage.saveProfile(profile).catch(() => { }),
     ]);
   }, []);
 
@@ -158,9 +158,9 @@ function AppShell() {
       if (profile && profile.id) {
         setUser(profile);
         if (profile.pincode) setPincode(profile.pincode);
-        await authStorage.saveProfile(profile).catch(() => {});
+        await authStorage.saveProfile(profile).catch(() => { });
       }
-    } catch {}
+    } catch { }
   }, []);
 
   const handleUpdateProfile = useCallback(
@@ -169,7 +169,7 @@ function AppShell() {
       if (updated) {
         setUser(updated);
         if (updated.pincode) setPincode(updated.pincode);
-        await authStorage.saveProfile(updated).catch(() => {});
+        await authStorage.saveProfile(updated).catch(() => { });
       }
       return updated;
     },
@@ -244,7 +244,7 @@ function AppShell() {
         if (Array.isArray(fetchedIssues)) {
           setIssues(fetchedIssues);
         }
-      } catch (err) {}
+      } catch (err) { }
     }, 15000);
     return () => clearInterval(interval);
   }, [phase, pincode, userId]);
@@ -288,10 +288,10 @@ function AppShell() {
       prevIssues.map((iss) =>
         matchesIssueId(iss, issueId)
           ? {
-              ...iss,
-              hasUpvoted: nowUpvoted,
-              upvotes: Math.max(0, (iss.upvotes || 0) + (nowUpvoted ? 1 : -1)),
-            }
+            ...iss,
+            hasUpvoted: nowUpvoted,
+            upvotes: Math.max(0, (iss.upvotes || 0) + (nowUpvoted ? 1 : -1)),
+          }
           : iss
       )
     );
@@ -319,7 +319,7 @@ function AppShell() {
     );
     try {
       await safeRefreshIssues();
-    } catch (e) {}
+    } catch (e) { }
     return res;
   };
 
@@ -376,7 +376,7 @@ function AppShell() {
       <View style={styles.centered}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
         <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={styles.bootText}>ForCivic</Text>
+        <Text style={styles.bootText}>ForLok</Text>
       </View>
     );
   }
@@ -405,6 +405,7 @@ function AppShell() {
           detectedPincode={location.pincode}
           locationStatus={location.status}
           locationError={location.error}
+          coordinates={location.coordinates}
           onRetryLocation={location.retry}
           onOpenSettings={location.openSettings}
         />

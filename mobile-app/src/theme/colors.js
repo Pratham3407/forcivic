@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 
-// ForCivic Design System — Trust Blue Theme (Stitch #18286127528881007740)
+// ForLok Design System — Trust Blue Theme (Stitch #18286127528881007740)
 export const COLORS = {
   // Primary — Trust Blue
   primary: '#003d9b',

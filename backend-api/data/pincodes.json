@@ -1,0 +1,40 @@
+{
+  "savedAt": "2026-08-15T13:36:50.692Z",
+  "pincodes": {
+    "380006": {
+      "pincode": "380006",
+      "state": "Gujarat",
+      "city": "Ahmedabad",
+      "district": "Ahmedabad",
+      "checkedAt": "2026-08-15T13:27:15.421Z"
+    },
+    "380061": {
+      "pincode": "380061",
+      "state": "Gujarat",
+      "city": "Ahmedabad",
+      "district": "Ahmedabad",
+      "checkedAt": "2026-08-15T13:27:08.836Z"
+    },
+    "380063": {
+      "pincode": "380063",
+      "state": "Gujarat",
+      "city": "Ahmedabad",
+      "district": "Ahmedabad",
+      "checkedAt": "2026-08-15T13:36:50.691Z"
+    },
+    "831001": {
+      "pincode": "831001",
+      "state": "Jharkhand",
+      "city": "East Singhbhum",
+      "district": "East Singhbhum",
+      "checkedAt": "2026-08-15T13:27:21.996Z"
+    },
+    "834001": {
+      "pincode": "834001",
+      "state": "Jharkhand",
+      "city": "Ranchi",
+      "district": "Ranchi",
+      "checkedAt": "2026-08-15T13:27:21.418Z"
+    }
+  }
+}

@@ -114,8 +114,11 @@ export const api = {
   // ---- Auth (real phone-OTP flow) ----
   requestOtp: async (contact) => request('/auth/request-otp', { method: 'POST', body: { contact } }),
 
-  verifyOtp: async (contact, otp, { name, pincode, district, state } = {}) =>
-    request('/auth/verify-otp', { method: 'POST', body: { contact, otp, name, pincode, district, state } }),
+  verifyOtp: async (contact, otp, { name, pincode, district, state, city, latitude, longitude } = {}) =>
+    request('/auth/verify-otp', {
+      method: 'POST',
+      body: { contact, otp, name, pincode, district, state, city, latitude, longitude },
+    }),
 
   // ---- Profile ----
   getProfile: async () => request('/users/me'),
@@ -143,4 +146,18 @@ export const api = {
   // ---- Location (proxied so no geocoding key ships in the app) ----
   reverseGeocode: async (latitude, longitude) =>
     request(`/location/reverse?lat=${encodeURIComponent(latitude)}&lng=${encodeURIComponent(longitude)}`),
+
+  // India Post pincode resolution: { pincode, state, city, district } or an
+  // error (400 invalid format, 404 PINCODE_NOT_FOUND, 502 service down).
+  lookupPincode: async (code) => request(`/location/pincode/${encodeURIComponent(code)}`),
+
+  // ---- State/City dataset (served from the backend's cached India dataset) ----
+  getStates: async () => {
+    const res = await request('/location/states');
+    return (res && res.states) || [];
+  },
+  getCities: async (state) => {
+    const res = await request(`/location/cities?state=${encodeURIComponent(state)}`);
+    return (res && res.cities) || [];
+  },
 };

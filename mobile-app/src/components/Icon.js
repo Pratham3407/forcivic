@@ -79,6 +79,8 @@ const ICON_MAP = {
   photo_library: '🖼',
   video_library: '🎞',
   play_circle: '▶',
+  play_arrow: '▶',
+  videocam: '🎥',
   upload: '⬆',
   not_interested: '🚫',
   close: '✕',

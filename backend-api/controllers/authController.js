@@ -7,6 +7,8 @@ const otp = require('../utils/otp');
 const sms = require('../utils/smsProvider');
 const { normalizeContact, isValidMobile, isValidPincode, fail } = require('../utils/validation');
 const { INDIAN_STATES, JHARKHAND_DISTRICTS } = require('../../shared/constants');
+const { cityBelongsToState } = require('../utils/indiaLocations');
+const { lookupPincode } = require('../utils/pincodeLookup');
 
 // Backward-compatible fallback for API clients that do not send district/state:
 // the legacy pincode heuristic (3 buckets). The mobile app ALWAYS asks the user
@@ -29,6 +31,9 @@ const sanitizeUser = (user) => ({
   pincode: user.pincode,
   district: user.district,
   state: user.state,
+  city: user.city,
+  latitude: user.latitude ?? null,
+  longitude: user.longitude ?? null,
   points: user.points,
   verifiedReports: user.verifiedReports,
   avatarUrl: user.avatarUrl,
@@ -93,7 +98,7 @@ const requestOtp = async (req, res, next) => {
 // @access  Public (rate-limited)
 const verifyOtp = async (req, res, next) => {
   try {
-    const { otp: submittedOtp, name, pincode, district, state } = req.body;
+    const { otp: submittedOtp, name, pincode, district, state, city, latitude, longitude } = req.body;
     const contact = normalizeContact(req.body.contact);
 
     if (!isValidMobile(contact)) {
@@ -121,22 +126,90 @@ const verifyOtp = async (req, res, next) => {
         return fail(res, 422, 'VALIDATION_ERROR', 'Enter a valid 6-digit pincode');
       }
 
-      // The citizen chooses their district/state — never assumed from pincode.
-      // Values not on the canonical lists are rejected so the leaderboard and
-      // admin routing never see made-up areas.
-      if (district !== undefined && !validDistrict(district)) {
-        return fail(res, 422, 'VALIDATION_ERROR', `Unknown district. Choose one of: ${JHARKHAND_DISTRICTS.join(', ')}`);
+      // Registered-location coordinates: GPS-detected (or confirmed manually)
+      // at signup, stored once and never overwritten by profile edits or travel.
+      const hasLat = latitude !== undefined && latitude !== null && latitude !== '';
+      const hasLng = longitude !== undefined && longitude !== null && longitude !== '';
+      if (hasLat !== hasLng) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'latitude and longitude must be provided together');
       }
-      if (state !== undefined && !validState(state)) {
-        return fail(res, 422, 'VALIDATION_ERROR', 'Unknown state. Choose from the list of Indian states/UTs');
+      if (hasLat) {
+        const latNum = Number(latitude);
+        const lngNum = Number(longitude);
+        if (!Number.isFinite(latNum) || !Number.isFinite(lngNum) || latNum < -90 || latNum > 90 || lngNum < -180 || lngNum > 180) {
+          return fail(res, 422, 'VALIDATION_ERROR', 'latitude and longitude must be valid decimal coordinates');
+        }
+      }
+
+      // The pincode is the final authority for state/city/district: resolve it
+      // through India Post and store the CANONICAL values — a client can never
+      // write an arbitrary pairing. If the lookup service is unreachable the
+      // request degrades gracefully (format check only) so signup is never
+      // blocked by a third-party outage.
+      let resolved = null; // { pincode, state, city, district }
+      let lookupUnavailable = false;
+      try {
+        resolved = await lookupPincode(pincode);
+      } catch (lookupErr) {
+        if (lookupErr.code === 'PINCODE_NOT_FOUND') {
+          return fail(res, 422, 'PINCODE_NOT_FOUND', `Pincode ${pincode} is not a valid Indian pincode`);
+        }
+        lookupUnavailable = true;
+      }
+
+      let cleanCity = '';
+      if (resolved) {
+        const chosenState = state !== undefined ? String(state).trim() : resolved.state;
+        if (chosenState && chosenState.toUpperCase() !== resolved.state.toUpperCase()) {
+          return fail(res, 422, 'LOCATION_MISMATCH', `Pincode ${pincode} belongs to ${resolved.state}, not ${chosenState}`);
+        }
+        cleanCity = resolved.city;
+      } else {
+        // The citizen chooses their district/state — never assumed from pincode.
+        // Values not on the canonical lists are rejected so the leaderboard and
+        // admin routing never see made-up areas.
+        if (district !== undefined && !validDistrict(district)) {
+          return fail(res, 422, 'VALIDATION_ERROR', `Unknown district. Choose one of: ${JHARKHAND_DISTRICTS.join(', ')}`);
+        }
+        if (state !== undefined && !validState(state)) {
+          return fail(res, 422, 'VALIDATION_ERROR', 'Unknown state. Choose from the list of Indian states/UTs');
+        }
+
+        // City is validated against the canonical dataset: it must belong to the
+        // chosen (or default) state — a client cannot pair Gujarat with Mumbai.
+        // When the dataset is unreachable the request fails with 503 rather than
+        // silently accepting an unchecked value.
+        if (city !== undefined) {
+          cleanCity = String(city).trim();
+          if (!cleanCity || cleanCity.length > 100) {
+            return fail(res, 422, 'VALIDATION_ERROR', 'Choose a city from the list');
+          }
+          const effectiveState = state !== undefined ? state : 'Jharkhand';
+          let belongs;
+          try {
+            belongs = await cityBelongsToState(effectiveState, cleanCity);
+          } catch {
+            return fail(res, 503, 'LOCATIONS_UNAVAILABLE', 'City dataset is not available right now. Please try again shortly.');
+          }
+          if (!belongs) {
+            return fail(res, 422, 'VALIDATION_ERROR', `"${cleanCity}" is not a city in ${effectiveState}. Choose a city from the list`);
+          }
+        }
       }
 
       user = await User.create({
         name: cleanName,
         contact,
         pincode: String(pincode),
-        district: district !== undefined ? district : districtFromPincode(pincode),
-        state: state !== undefined ? state : 'Jharkhand',
+        district: resolved
+          ? resolved.district
+          : district !== undefined
+          ? district
+          : cleanCity || districtFromPincode(pincode),
+        state: resolved ? resolved.state : state !== undefined ? state : 'Jharkhand',
+        city: resolved ? resolved.city : cleanCity,
+        latitude: hasLat ? Number(latitude) : null,
+        longitude: hasLng ? Number(longitude) : null,
         points: 0,
         verifiedReports: 0,
         badges: [],

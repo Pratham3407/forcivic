@@ -8,6 +8,13 @@ const UserSchema = new mongoose.Schema(
     pincode: { type: String, default: '', trim: true },
     district: { type: String, default: 'Ranchi' },
     state: { type: String, default: 'Jharkhand' },
+    city: { type: String, default: '', trim: true },
+    // Registered location coordinates — set once at registration (GPS-detected
+    // or confirmed manually) and never updated by profile edits or travel. The
+    // profile location is the home pincode/state/city; current GPS is used for
+    // feed ordering, map centering and issue reporting, and lives in the app.
+    latitude: { type: Number, default: null },
+    longitude: { type: Number, default: null },
     points: { type: Number, default: 0 },
     verifiedReports: { type: Number, default: 0 },
     avatarUrl: { type: String, default: '' },

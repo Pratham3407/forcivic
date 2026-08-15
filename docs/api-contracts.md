@@ -17,18 +17,18 @@ Auth: `Authorization: Bearer <JWT>`. Errors are always `{ "error": { "code", "me
 
 ## Auth (`/auth`)
 
-### POST `/auth/request-otp` — rate-limited (10/5min/IP)
+### POST `/auth/request-otp` — rate-limited (15/5min/IP)
 Body: `{ contact: "+91 98351 90214", mode?: "signup"|"login" }` (`contact` normalized: strips `+91`/`0`; must be a 10-digit Indian mobile starting 6-9 → else `400 INVALID_CONTACT`)
 - OTP is 6-digit, sha256-hashed, **single-use**, 5-min TTL (`OTP_TTL_MINUTES`), max 3 attempts (`OTP_MAX_ATTEMPTS`).
 - Per-contact anti-spam: `OTP_RESEND_COOLDOWN_SECONDS` (default 30) between requests; `OTP_MAX_REQUESTS_PER_WINDOW` (default 5) per `OTP_REQUEST_WINDOW_MINUTES` (default 10). Exceeded → `429` with `{ error: { code: "RATE_LIMITED"|"TOO_MANY_REQUESTS", message, retryAfter: <seconds> } }`.
 - Success `200`: `{ message, contact, isNewUser: bool }`. **Demo mode only** (`SMS_PROVIDER=none` + `SMS_DEMO_MODE=1`): adds `otpDemo: "123456"` so local testers can type the code. With a real provider (`SMS_PROVIDER=fast2sms`) the code is texted via Fast2SMS and **never** appears in the response.
 
-### POST `/auth/verify-otp` — rate-limited
-Body: `{ contact: "+91 98351 90214", otp: "123456", name?, pincode?, district?, state? }`
-- Success: `{ token, user: { id, name, contact, role, pincode, district, state, points, verifiedReports, avatarUrl, badges } }` (30-day JWT, `id` = Mongo `_id`).
-- Unknown contact + valid OTP → **registration**; requires `name` (≤80), valid 6-digit `pincode`, and (since 2026-08-14) **`district` + `state`** — explicitly chosen by the citizen, **never assumed from pincode**. Missing/invalid values → `422 VALIDATION_ERROR` (`district` must be a valid Jharkhand district, `state` a valid Indian state — canonical lists in `/shared`).
+### POST `/auth/verify-otp` — rate-limited (15/5min/IP)
+Body: `{ contact: "+91 98351 90214", otp: "123456", name?, pincode?, district?, state?, city?, latitude?, longitude? }`
+- Success: `{ token, user: { id, name, contact, role, pincode, district, state, city, latitude, longitude, points, verifiedReports, avatarUrl, badges } }` (30-day JWT, `id` = Mongo `_id`; `latitude`/`longitude` are Number or `null`, write-once).
+- Unknown contact + valid OTP → **registration**; requires `name` (≤80), valid 6-digit `pincode`, and (since 2026-08-14) **`state`** explicitly chosen (since 2026-08-15 also **`city`**, which must belong to the chosen state — validated against the backend's cached India dataset, `422` on mismatch, `503 LOCATIONS_UNAVAILABLE` if the dataset can't load). **Pincode is authoritative since 2026-08-15:** the backend resolves it via India Post (`GET /location/pincode/:code`) and stores the **canonical** `state`/`city`/`district` — unknown pincode → `422 PINCODE_NOT_FOUND`; pincode whose canonical state differs from the chosen `state` → `422 LOCATION_MISMATCH`. If the lookup service is unreachable, the server degrades gracefully to format + city-list validation (never blocks signup). `latitude`/`longitude` are optional but must be sent **together** and within valid ranges, else `422 VALIDATION_ERROR`. Missing/invalid values → `422 VALIDATION_ERROR` (`state` must be one of the canonical 36 in `/shared`; `district` is optional and defaults to `city`). Signup flow in the app: pick **State → City** (dependent pickers; city list fetched from `GET /location/cities`).
 - Errors (all `401`): `INVALID_OTP` (wrong code; remaining attempts tracked server-side), `OTP_EXPIRED`, `ATTEMPTS_EXCEEDED` (3 wrong → record wiped), `OTP_USED` (replay after success or never-requested). Each verification consumes the code — no replay possible.
-- Rate-limited per IP (10/5min).
+- Rate-limited per IP (15/5min).
 
 ### POST `/auth/admin-login` — rate-limited (20/5min/IP)
 Body: `{ email, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `district_admin`|`city_admin`). Password verified against bcrypt hash; default `admin` / `admin123` only on a fresh DB (see `seedData.js`).
@@ -58,8 +58,8 @@ Body: `{ email, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `d
 
 | Endpoint | Auth | Notes |
 |---|---|---|
-| `GET /users/me` | civilian | Sanitized profile (no contact leakage to others). |
-| `PATCH /users/me` | civilian | Editable: `name`, `pincode`, `district`, `state`, `avatarUrl`. **`pincode` no longer re-derives `district`/`state`** (citizen-owned fields since 2026-08-14); unknown district/state → `422 VALIDATION_ERROR`. Protected fields → `403 FORBIDDEN_FIELD`. |
+| `GET /users/me` | civilian | Sanitized profile (no contact leakage to others). Includes `latitude`/`longitude` (Number or `null`, set only at registration). |
+| `PATCH /users/me` | civilian | Editable: `name`, `pincode`, `district`, `state`, `city`, `avatarUrl`. **`pincode` no longer re-derives `district`/`state`** (citizen-owned fields since 2026-08-14); unknown district/state → `422 VALIDATION_ERROR`. **`city` must belong to the effective state** (the new `state` if changing it, else the current one) — changing state while a stale city is set → `422` `"Choose a city in <new state> — \"<old city>\" does not belong there"`. **`latitude`/`longitude` are write-once** — PATCH attempts → `403 FORBIDDEN_FIELD`. |
 | `GET /users/leaderboard` | public | Points desc. Entries include `id` (= Mongo `_id`), `name`, `points`, `verifiedReports` — the app dedups the authenticated user against the board by `id`. |
 
 ---
@@ -79,18 +79,31 @@ Push-style delivery: client socket joins room `user:<id>` via `socket.emit('auth
 ## Media (`/media`)
 
 ### POST `/media` — civilian, `multipart/form-data`, field `files` (1–6)
-Per-file rules: images `image/jpeg|png|webp|gif` ≤5 MB; videos `video/mp4|quicktime|webm` ≤50 MB. One invalid file rejects the whole request (`400 INVALID_MEDIA_TYPE` / `413 FILE_TOO_LARGE`).
+Per-file rules: images `image/jpeg|png|webp|gif` ≤5 MB; videos `video/mp4|quicktime|webm` ≤50 MB. One invalid file rejects the whole request (`400 INVALID_MEDIA_TYPE` / `413 FILE_TOO_LARGE`). The declared mimetype must be on the whitelist **and** the file's actual content (magic-byte sniffing) must belong to the same category — a `.jpg`-named executable or a mismatched declaration is rejected with `400 INVALID_MEDIA_TYPE`. The filename extension is never trusted for storage decisions.
 Response `201`:
 ```json
-{ "files": [ { "type": "image|video", "url": "<absolute>", "mimeType": "...", "filename": "...", "size": 12345 } ] }
+{ "files": [ { "type": "image|video", "url": "<absolute https>", "mimeType": "...", "filename": "...", "size": 12345, "publicId": "<server-generated>", "storage": "cloudinary|local", "thumbnailUrl": "<poster https>|null", "duration": "<seconds number, videos only>|null" } ] }
 ```
-Storage: **Cloudinary** (`secure_url`) when `CLOUDINARY_URL` is set, else local `backend-api/uploads/` served at `/uploads/*`. Reference the returned URLs in the issue `media[]`.
+- `publicId` is **server-generated** (never client-supplied) and unique per upload; `storage` records where the asset lives. Both are persisted into the issue's `media[]` so the asset can be deleted later (`cloudinary.uploader.destroy(publicId)` / local unlink) if the issue is ever permanently removed.
+- `thumbnailUrl` is populated only for Cloudinary videos: Cloudinary serves the video's first frame as a still, requested through the **video pipeline** (`/video/upload/v<ts>/<publicId>.jpg` + delivery params — the image pipeline 404s video-type assets). Images and local-mode videos get `null`. Clients render the poster + a play badge in feeds/cards and a real player on the issue detail page (tap poster to play). When an issue's evidence is video-only, the issue's `photoUrl` falls back to that poster URL so every `photoUrl` consumer shows the video.
+- `duration` (seconds) is populated only for Cloudinary videos (from the upload result); images and local-mode videos get `null`. Clients show a mm:ss badge on cards and the detail poster. Additive field — older clients ignore it.
+- **Video playback (since 2026-08-15):** phone-recorded videos are often **HEVC (`codecs=hvc1`)**, which many Android devices cannot decode. The stored/returned video URL for Cloudinary uploads therefore carries the **`vc_h264` delivery transform** (`.../video/upload/vc_h264/v<ts>/<publicId>`) — Cloudinary transcodes to H.264 on the fly (stored originals untouched). Read-time (GET issues) also re-injects the transform idempotently for legacy persisted URLs, plus derives `thumbnailUrl`/`duration` fallbacks. First playback of an old asset may take a moment while Cloudinary generates the H.264 rendition; subsequent plays are cached.
+- If any file in a multi-file request fails, already-stored assets are rolled back best-effort (no orphans).
+- Storage mode (`MEDIA_STORAGE`): `local` (default; dev-only fallback under `backend-api/uploads/`, served at `/uploads/*`) or `cloudinary` (production). With `cloudinary` the server refuses to boot unless `CLOUDINARY_URL` is valid, and each `/media` request returns `503 MEDIA_STORAGE_UNAVAILABLE` if it is not — there is no silent degradation. Cloudinary uploads go to `forlok/issues/images` / `forlok/issues/videos` and always return secure HTTPS `secure_url`s.
+- Image URLs carry delivery params (`f_auto,q_auto` by default) — the stored original is never transformed; `MEDIA_IMAGE_DELIVERY_PARAMS` overrides/disables. Videos are returned untransformed.
+- Cloudinary credentials never leave the server: no API key/secret or `CLOUDINARY_URL` appears in any response or error body.
 
 ---
 
 ## Location (`/location`)
 
-`GET /location/reverse?lat=23.34&lng=85.30` → proxies OpenStreetMap Nominatim. `{ pincode, district, state, address }` (may be partial; `400` invalid params, `502` upstream failure).
+`GET /location/reverse?lat=23.34&lng=85.30` → proxies OpenStreetMap Nominatim. `{ pincode, district, state, city, address, pincodeValidated }` (may be partial; `400` invalid params, `502` upstream failure). Since 2026-08-15 `state`/`city`/`district` are normalized to canonical names, and `pincodeValidated` is `true` when the reverse-geocoded postcode resolves via India Post — in that case the India Post record is authoritative for the `{pincode, state, city, district}` combo (Nominatim labels alone are unreliable). Lookup failure degrades to the raw Nominatim values.
+
+`GET /location/pincode/:code` (public) → `{ pincode, state, city, district }` resolved via **India Post** (`api.postalpincode.in`, free, keyless; results file-cached 180 days at `backend-api/data/pincodes.json`). `400 INVALID_PINCODE` (not a 6-digit code), `404 PINCODE_NOT_FOUND` (valid format, unknown to India Post), `502 PINCODE_LOOKUP_FAILED` (upstream unreachable). This is the same authoritative source the signup flow validates against.
+
+`GET /location/states` (public) → `{ states: [<canonical 36 Indian states>] }` — served from the backend's cached dataset (CountriesNow, persisted to `backend-api/data/india-locations.json`, 90-day TTL).
+
+`GET /location/cities?state=Gujarat` (public) → `{ state, cities: [...] }` (Gujarat 221, Maharashtra 313, Jharkhand 87). `404 UNKNOWN_STATE` for an uncanonical state; `503 LOCATIONS_UNAVAILABLE` if the dataset isn't loaded. City validation on signup/PATCH uses exactly this list, so the UI (which renders it) can never offer an invalid choice. Note: dataset quirks — e.g. Dhanbad missing from Jharkhand's list, 'Ahmadabad'/'Ahmedabad' both present; validation is exact-match against the same source.
 
 ---
 

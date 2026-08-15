@@ -1,6 +1,7 @@
 # Dependencies
 node_modules/
 mobile-app/node_modules/
+web-app/admin/node_modules/
 
 # Expo / React Native
 .expo/

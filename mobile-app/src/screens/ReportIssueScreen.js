@@ -1,6 +1,7 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Switch, Image, Alert, ActivityIndicator } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
+import { getThumbnailAsync } from 'expo-video-thumbnails';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import StatusBadge from '../components/StatusBadge';
@@ -16,6 +17,51 @@ const MAX_MEDIA = MEDIA_LIMITS?.MAX_FILES || 6;
 function isVideoAsset(asset) {
   const mime = asset?.mimeType || '';
   return mime.startsWith('video') || /\.(mp4|mov|webm)$/i.test(asset?.fileName || asset?.uri || '');
+}
+
+// Local (pre-upload) video preview: generates a real frame thumbnail from the
+// picked video file via expo-video-thumbnails, so the tile is never a generic
+// placeholder. Falls back to a videocam tile on failure.
+function LocalVideoThumb({ uri, fallbackIcon = 'video_library' }) {
+  const [thumb, setThumb] = useState(null);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    let mounted = true;
+    setThumb(null);
+    setFailed(false);
+    if (!uri) {
+      setFailed(true);
+      return undefined;
+    }
+    getThumbnailAsync(uri, { time: 0, quality: 0.6 })
+      .then((res) => {
+        if (mounted && res && res.uri) setThumb(res.uri);
+        else if (mounted) setFailed(true);
+      })
+      .catch(() => {
+        if (mounted) setFailed(true);
+      });
+    return () => {
+      mounted = false;
+    };
+  }, [uri]);
+
+  if (thumb) {
+    return <Image source={{ uri: thumb }} style={styles.mediaImage} resizeMode="cover" />;
+  }
+  if (failed) {
+    return (
+      <View style={styles.videoTile}>
+        <Icon name={fallbackIcon} size={26} color={COLORS.primary} />
+      </View>
+    );
+  }
+  return (
+    <View style={styles.videoTile}>
+      <ActivityIndicator size="small" color={COLORS.primary} />
+    </View>
+  );
 }
 
 export default function ReportIssueScreen({
@@ -272,8 +318,11 @@ export default function ReportIssueScreen({
                   {media.map((m, idx) => (
                     <View key={`${m.uri}-${idx}`} style={styles.mediaTile}>
                       {isVideoAsset(m) ? (
-                        <View style={styles.videoTile}>
-                          <Icon name="video_library" size={26} color={COLORS.primary} />
+                        <View style={styles.videoTileWrap}>
+                          <LocalVideoThumb uri={m.uri} />
+                          <View style={styles.playBadge} pointerEvents="none">
+                            <Icon name="play_arrow" size={16} color={COLORS.onError} />
+                          </View>
                         </View>
                       ) : (
                         <Image source={{ uri: m.uri }} style={styles.mediaImage} resizeMode="cover" />
@@ -598,6 +647,18 @@ const styles = StyleSheet.create({
   mediaTile: { width: 84, height: 84, borderRadius: RADIUS.lg, overflow: 'hidden', backgroundColor: COLORS.surfaceContainerLow },
   mediaImage: { width: '100%', height: '100%' },
   videoTile: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryFixed },
+  videoTileWrap: { flex: 1 },
+  playBadge: {
+    position: 'absolute',
+    right: 4,
+    bottom: 4,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: 'rgba(0,0,0,0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   mediaRemove: { position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: 10, backgroundColor: COLORS.error, alignItems: 'center', justifyContent: 'center' },
   evidenceActions: { flexDirection: 'row', gap: 8 },
   evidenceBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.primary + '40', backgroundColor: COLORS.primaryFixed },

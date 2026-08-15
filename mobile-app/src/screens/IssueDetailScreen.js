@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { View, Text, ScrollView, TouchableOpacity, Image, StyleSheet, TextInput, ActivityIndicator } from 'react-native';
+import { useVideoPlayer, VideoView } from 'expo-video';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import StatusBadge from '../components/StatusBadge';
@@ -7,6 +8,7 @@ import CommentItem from '../components/CommentItem';
 import FlagModal from '../components/FlagModal';
 import { STATUS_LIFECYCLE } from '../shared/constants';
 import { api } from '../services/api';
+import { formatDuration } from '../utils/mediaFormat';
 import { useI18n } from '../i18n/LanguageContext';
 
 const MAX_COMMENT_LENGTH = 500;
@@ -19,6 +21,100 @@ const STATUS_KEY = {
   Resolved: 'detail.statusResolved',
   'Verified/Closed': 'detail.statusVerified',
 };
+
+// Evidence video: shows the Cloudinary first-frame poster (thumbnailUrl) with a
+// play badge + duration, and swaps to a real player (expo-video) on tap.
+// Handles: missing URL, thumbnail load failure, player loading state, and
+// playback errors (falls back to the poster + localized error message).
+function VideoEvidence({ item }) {
+  const { t } = useI18n();
+  const [playing, setPlaying] = useState(false);
+  const [playerStatus, setPlayerStatus] = useState('idle');
+  const [thumbFailed, setThumbFailed] = useState(false);
+  const hasUrl = !!item.url;
+  const duration = formatDuration(item.duration);
+  const player = useVideoPlayer(hasUrl ? item.url : null, (p) => {
+    p.loop = false;
+  });
+
+  useEffect(() => {
+    const sub = player.addListener('statusChange', ({ status }) => setPlayerStatus(status));
+    return () => sub.remove();
+  }, [player]);
+
+  const stopPlayback = () => {
+    setPlaying(false);
+    player.pause();
+  };
+
+  if (!hasUrl) {
+    return (
+      <View style={[styles.fieldPhoto, SHADOWS.card, styles.videoPlaceholder]}>
+        <Icon name="videocam" size={28} color={COLORS.onSurfaceVariant} />
+        <Text style={styles.videoErrorText}>{t('detail.videoError')}</Text>
+      </View>
+    );
+  }
+
+  if (playing) {
+    if (playerStatus === 'error') {
+      return (
+        <View style={[styles.fieldPhoto, SHADOWS.card, styles.videoPlaceholder]}>
+          <Icon name="error_outline" size={28} color={COLORS.onSurfaceVariant} />
+          <Text style={styles.videoErrorText}>{t('detail.videoError')}</Text>
+          <TouchableOpacity onPress={stopPlayback} activeOpacity={0.7}>
+            <Text style={styles.videoBackText}>{t('detail.videoBackToPoster')}</Text>
+          </TouchableOpacity>
+        </View>
+      );
+    }
+    if (playerStatus === 'loading' || playerStatus === 'idle') {
+      return (
+        <View style={[styles.fieldPhoto, SHADOWS.card, styles.videoPlaceholder]}>
+          <ActivityIndicator size="large" color={COLORS.primary} />
+        </View>
+      );
+    }
+    return (
+      <View style={[styles.fieldPhoto, SHADOWS.card]}>
+        <VideoView player={player} style={styles.fieldPhotoImg} nativeControls contentFit="contain" />
+      </View>
+    );
+  }
+
+  return (
+    <TouchableOpacity
+      style={[styles.fieldPhoto, SHADOWS.card]}
+      activeOpacity={0.85}
+      onPress={() => {
+        setPlaying(true);
+        player.play();
+      }}
+    >
+      {item.thumbnailUrl && !thumbFailed ? (
+        <Image
+          source={{ uri: item.thumbnailUrl }}
+          style={styles.fieldPhotoImg}
+          resizeMode="cover"
+          onError={() => setThumbFailed(true)}
+        />
+      ) : (
+        <View style={[styles.fieldPhotoImg, styles.videoPlaceholder]}>
+          <Icon name="videocam" size={28} color={COLORS.onSurfaceVariant} />
+        </View>
+      )}
+      {duration ? (
+        <View style={styles.videoDurationBadge}>
+          <Icon name="videocam" size={11} color={COLORS.onPrimary} />
+          <Text style={styles.videoDurationText}>{duration}</Text>
+        </View>
+      ) : null}
+      <View style={styles.videoPlayBadge}>
+        <Icon name="play_arrow" size={22} color={COLORS.onPrimary} />
+      </View>
+    </TouchableOpacity>
+  );
+}
 
 export default function IssueDetailScreen({
   issue,
@@ -221,24 +317,48 @@ export default function IssueDetailScreen({
         </View>
 
         {/* Field Updates */}
-        {issue.photoUrl && (
-          <View style={styles.fieldSection}>
-            <View style={styles.fieldHeader}>
-              <Text style={styles.fieldTitle}>{t('detail.fieldUpdates')}</Text>
-              <Text style={styles.fieldCount}>{t('detail.photoCount', { n: issue.photoUrl && issue.resolutionPhotoUrl ? 2 : 1 })}</Text>
-            </View>
-            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-              <View style={[styles.fieldPhoto, SHADOWS.card]}>
-                <Image source={{ uri: issue.photoUrl }} style={styles.fieldPhotoImg} />
+        {(() => {
+          const mediaItems = Array.isArray(issue.media) ? issue.media : [];
+          const photos = mediaItems.filter((m) => m && m.type === 'image');
+          const videos = mediaItems.filter((m) => m && m.type === 'video');
+          if (mediaItems.length === 0 && !issue.photoUrl && !issue.resolutionPhotoUrl) return null;
+          const mediaLabel = photos.length && videos.length
+            ? `${t('detail.photoCount', { n: photos.length })} · ${t('detail.videoCount', { n: videos.length })}`
+            : photos.length
+              ? t('detail.photoCount', { n: photos.length })
+              : videos.length
+                ? t('detail.videoCount', { n: videos.length })
+                : t('detail.photoCount', { n: issue.photoUrl && issue.resolutionPhotoUrl ? 2 : 1 });
+          return (
+            <View style={styles.fieldSection}>
+              <View style={styles.fieldHeader}>
+                <Text style={styles.fieldTitle}>{t('detail.fieldUpdates')}</Text>
+                <Text style={styles.fieldCount}>{mediaLabel}</Text>
               </View>
-              {issue.resolutionPhotoUrl && (
-                <View style={[styles.fieldPhoto, SHADOWS.card]}>
-                  <Image source={{ uri: issue.resolutionPhotoUrl }} style={styles.fieldPhotoImg} />
-                </View>
-              )}
-            </ScrollView>
-          </View>
-        )}
+              <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+                {mediaItems.map((m, i) =>
+                  m.type === 'video' ? (
+                    <VideoEvidence key={`ev-${i}`} item={m} />
+                  ) : (
+                    <View key={`ev-${i}`} style={[styles.fieldPhoto, SHADOWS.card]}>
+                      <Image source={{ uri: m.url }} style={styles.fieldPhotoImg} />
+                    </View>
+                  )
+                )}
+                {mediaItems.length === 0 && issue.photoUrl && (
+                  <View style={[styles.fieldPhoto, SHADOWS.card]}>
+                    <Image source={{ uri: issue.photoUrl }} style={styles.fieldPhotoImg} />
+                  </View>
+                )}
+                {issue.resolutionPhotoUrl && (
+                  <View style={[styles.fieldPhoto, SHADOWS.card]}>
+                    <Image source={{ uri: issue.resolutionPhotoUrl }} style={styles.fieldPhotoImg} />
+                  </View>
+                )}
+              </ScrollView>
+            </View>
+          );
+        })()}
 
         {/* Officer Feedback */}
         {issue.assignedWorker && (
@@ -407,6 +527,36 @@ const styles = StyleSheet.create({
   fieldCount: { ...FONTS.labelSm, color: COLORS.primary, textTransform: 'uppercase', fontWeight: '700', letterSpacing: 2 },
   fieldPhoto: { width: 192, height: 108, borderRadius: RADIUS.xl, overflow: 'hidden', marginRight: 16, borderWidth: 1, borderColor: COLORS.outlineVariant },
   fieldPhotoImg: { width: '100%', height: '100%', resizeMode: 'cover' },
+  videoPlaceholder: { backgroundColor: COLORS.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center', gap: 6 },
+  videoErrorText: { ...FONTS.labelSm, color: COLORS.outline, textAlign: 'center', paddingHorizontal: 8 },
+  videoBackText: { ...FONTS.labelSm, color: COLORS.primary, fontWeight: '700', marginTop: 2 },
+  videoPlayBadge: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '50%',
+    marginTop: -20,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.8)',
+  },
+  videoDurationBadge: {
+    position: 'absolute',
+    left: 8,
+    bottom: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 3,
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: RADIUS.sm,
+    backgroundColor: 'rgba(0, 0, 0, 0.65)',
+  },
+  videoDurationText: { ...FONTS.labelSm, color: COLORS.onPrimary, fontWeight: '700' },
 
   // Officer
   officerSection: { gap: 16, marginBottom: 24 },

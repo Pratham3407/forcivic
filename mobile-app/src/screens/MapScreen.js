@@ -513,7 +513,14 @@ export default function MapScreen({
             <View style={styles.sheetRow}>
               <View style={styles.sheetThumb}>
                 {selectedIssue.photoUrl ? (
-                  <Image source={{ uri: selectedIssue.photoUrl }} style={styles.sheetThumbImg} />
+                  <View>
+                    <Image source={{ uri: selectedIssue.photoUrl }} style={styles.sheetThumbImg} />
+                    {Array.isArray(selectedIssue.media) && selectedIssue.media.some((m) => m && m.type === 'video') && (
+                      <View style={styles.sheetVideoBadge}>
+                        <Icon name="play_arrow" size={18} color={COLORS.onPrimary} />
+                      </View>
+                    )}
+                  </View>
                 ) : (
                   <Icon name="construction" size={24} color={COLORS.onSurfaceVariant} />
                 )}
@@ -646,6 +653,20 @@ const styles = StyleSheet.create({
   sheetRow: { flexDirection: 'row', gap: 16 },
   sheetThumb: { width: 96, height: 96, borderRadius: RADIUS.xl, backgroundColor: COLORS.surfaceContainer, overflow: 'hidden', borderWidth: 1, borderColor: COLORS.outlineVariant, alignItems: 'center', justifyContent: 'center' },
   sheetThumbImg: { width: '100%', height: '100%', resizeMode: 'cover' },
+  sheetVideoBadge: {
+    position: 'absolute',
+    alignSelf: 'center',
+    top: '50%',
+    marginTop: -16,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: 'rgba(255, 255, 255, 0.8)',
+  },
   sheetBody: { flex: 1 },
   sheetTop: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' },
   sheetTitle: { ...FONTS.headlineSm, color: COLORS.onSurface },

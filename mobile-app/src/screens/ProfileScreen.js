@@ -5,8 +5,9 @@ import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import OptionPicker from '../components/OptionPicker';
 import LanguageSelectionScreen from './LanguageSelectionScreen';
-import { INDIAN_STATES, JHARKHAND_DISTRICTS } from '../shared/constants';
+import { INDIAN_STATES } from '../shared/constants';
 import { api } from '../services/api';
+import { getCitiesCached } from '../utils/cityCache';
 import { useI18n } from '../i18n/LanguageContext';
 
 // Citizen profile with REAL server-authoritative data (points, verifiedReports,
@@ -18,9 +19,12 @@ export default function ProfileScreen({ user, userIssues = [], onUpdateProfile, 
   const [editing, setEditing] = useState(false);
   const [editName, setEditName] = useState(user?.name || '');
   const [editPincode, setEditPincode] = useState(user?.pincode || '');
-  const [editDistrict, setEditDistrict] = useState(user?.district || '');
+  const [editCity, setEditCity] = useState(user?.city || '');
   const [editState, setEditState] = useState(user?.state || '');
-  const [pickerOpen, setPickerOpen] = useState(null); // 'district' | 'state' | null
+  const [editCityOptions, setEditCityOptions] = useState([]);
+  const [editCityLoading, setEditCityLoading] = useState(false);
+  const [editCityLoadError, setEditCityLoadError] = useState('');
+  const [pickerOpen, setPickerOpen] = useState(null); // 'city' | 'state' | null
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [showLanguages, setShowLanguages] = useState(false);
@@ -74,11 +78,31 @@ export default function ProfileScreen({ user, userIssues = [], onUpdateProfile, 
     return badges;
   })();
 
+  const openEditCityPicker = async () => {
+    setEditCityLoadError('');
+    if (!editState) {
+      setEditCityLoadError(t('auth.selectStateFirst'));
+      return;
+    }
+    setPickerOpen('city');
+    setEditCityLoading(true);
+    setEditCityOptions([]);
+    try {
+      setEditCityOptions(await getCitiesCached(editState));
+    } catch {
+      setEditCityLoadError(t('auth.cityLoadFailed'));
+    } finally {
+      setEditCityLoading(false);
+    }
+  };
+
   const startEdit = () => {
     setEditName(user?.name || '');
     setEditPincode(user?.pincode || '');
-    setEditDistrict(user?.district || '');
+    setEditCity(user?.city || '');
     setEditState(user?.state || '');
+    setEditCityOptions([]);
+    setEditCityLoadError('');
     setSaveError('');
     setEditing(true);
   };
@@ -89,8 +113,8 @@ export default function ProfileScreen({ user, userIssues = [], onUpdateProfile, 
     const patch = {};
     if (editName.trim() && editName.trim() !== user?.name) patch.name = editName.trim();
     if (editPincode.trim() && editPincode.trim() !== user?.pincode) patch.pincode = editPincode.trim();
-    if (editDistrict && editDistrict !== user?.district) patch.district = editDistrict;
     if (editState && editState !== user?.state) patch.state = editState;
+    if (editCity && editCity !== user?.city) patch.city = editCity;
     try {
       await onUpdateProfile(patch);
       setEditing(false);
@@ -118,7 +142,7 @@ export default function ProfileScreen({ user, userIssues = [], onUpdateProfile, 
           </View>
           <Text style={styles.userName}>{user?.name}</Text>
           <Text style={styles.userMeta}>
-            +91 {user?.contact || ''} • {district} ({user?.pincode || '—'})
+            +91 {user?.contact || ''} • {user?.city || district} ({user?.pincode || '—'})
           </Text>
 
           <LinearGradient
@@ -183,15 +207,6 @@ export default function ProfileScreen({ user, userIssues = [], onUpdateProfile, 
               />
             </View>
             <View style={styles.fieldGroup}>
-              <Text style={styles.fieldLabel}>{t('auth.district')}</Text>
-              <TouchableOpacity style={styles.selectField} onPress={() => setPickerOpen('district')} activeOpacity={0.7}>
-                <Text style={editDistrict ? styles.selectText : styles.selectPlaceholder}>
-                  {editDistrict || t('auth.selectDistrict')}
-                </Text>
-                <Icon name="arrow_drop_down" size={20} color={COLORS.onSurfaceVariant} />
-              </TouchableOpacity>
-            </View>
-            <View style={styles.fieldGroup}>
               <Text style={styles.fieldLabel}>{t('auth.state')}</Text>
               <TouchableOpacity style={styles.selectField} onPress={() => setPickerOpen('state')} activeOpacity={0.7}>
                 <Text style={editState ? styles.selectText : styles.selectPlaceholder}>
@@ -199,6 +214,16 @@ export default function ProfileScreen({ user, userIssues = [], onUpdateProfile, 
                 </Text>
                 <Icon name="arrow_drop_down" size={20} color={COLORS.onSurfaceVariant} />
               </TouchableOpacity>
+            </View>
+            <View style={styles.fieldGroup}>
+              <Text style={styles.fieldLabel}>{t('auth.city')}</Text>
+              <TouchableOpacity style={styles.selectField} onPress={openEditCityPicker} activeOpacity={0.7}>
+                <Text style={editCity ? styles.selectText : styles.selectPlaceholder}>
+                  {editCity || t('auth.selectCity')}
+                </Text>
+                <Icon name="arrow_drop_down" size={20} color={COLORS.onSurfaceVariant} />
+              </TouchableOpacity>
+              {editCityLoadError ? <Text style={styles.errorText}>{editCityLoadError}</Text> : null}
             </View>
             {saveError ? <Text style={styles.errorText}>{saveError}</Text> : null}
             <View style={styles.editActions}>
@@ -315,19 +340,27 @@ export default function ProfileScreen({ user, userIssues = [], onUpdateProfile, 
       )}
 
       <OptionPicker
-        visible={pickerOpen === 'district'}
-        title={t('auth.selectDistrict')}
-        options={JHARKHAND_DISTRICTS}
-        selected={editDistrict}
-        onSelect={setEditDistrict}
-        onClose={() => setPickerOpen(null)}
-      />
-      <OptionPicker
         visible={pickerOpen === 'state'}
         title={t('auth.selectState')}
         options={INDIAN_STATES}
         selected={editState}
-        onSelect={setEditState}
+        onSelect={(v) => {
+          setEditState(v);
+          setEditCity(''); // changing state must clear a stale city
+          setEditCityOptions([]);
+          setEditCityLoadError('');
+        }}
+        onClose={() => setPickerOpen(null)}
+      />
+      <OptionPicker
+        visible={pickerOpen === 'city'}
+        title={t('auth.selectCity')}
+        options={editCityOptions}
+        selected={editCity}
+        loading={editCityLoading}
+        loadingText={t('common.loading')}
+        emptyText={editCityLoadError || t('auth.cityLoadFailed')}
+        onSelect={setEditCity}
         onClose={() => setPickerOpen(null)}
       />
     </View>

@@ -14,7 +14,7 @@ export default function LanguageSelectionScreen({ onSelect, titleKey }) {
           <View style={styles.logoCircle}>
             <Icon name="translate" size={34} color={COLORS.primary} />
           </View>
-          <Text style={styles.appName}>ForCivic</Text>
+          <Text style={styles.appName}>ForLok</Text>
           <Text style={styles.tagline}>सरकारी सेवाएँ · Government Services · સરકારી સેવાઓ</Text>
         </View>
 

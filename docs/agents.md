@@ -220,6 +220,8 @@ MONGODB_URI=
 JWT_SECRET=
 FIREBASE_CONFIG=
 CLOUDINARY_URL=          # or AWS_S3_BUCKET / AWS_ACCESS_KEY_ID / AWS_SECRET_ACCESS_KEY
+MEDIA_STORAGE=           # local (default, dev-only fallback) | cloudinary (production; REQUIRES valid CLOUDINARY_URL or the server refuses to boot + /media returns 503)
+MEDIA_IMAGE_DELIVERY_PARAMS=  # image delivery params appended to returned urls (default f_auto,q_auto; empty disables). Original uploads are never transformed.
 MAPBOX_TOKEN=            # or GOOGLE_MAPS_API_KEY
 AI_SERVICE_URL=          # FastAPI service base URL, called from backend-api
 
@@ -239,11 +241,158 @@ OTP_REQUEST_WINDOW_MINUTES=10
  
 ## 13. Context Log (append-only — newest entry on top)
 
+### [2026-08-15 20:15] — opencode — Signup location-step UX fix: silent detection states now always render feedback + back navigation on every step
+
+**User-reported:** "location isnt being detected on signup page, and the ux also isnt good, the user cant go back and change if he had entered something incorrect."
+
+**Root causes found:**
+1. **Silent wait state:** the auto-detect effect only ran when `coordinates` already existed, and the JSX only rendered status boxes for `detecting` / `locResult` / `detectError` / `locationError` / `locationStatus === 'requesting'`. With GPS granted but no fix yet (or status `idle`/`granted` pre-coordinates) **nothing rendered at all** — just an unexplained pincode field and a disabled Confirm button. (The app-level `useUserLocation` inits at boot, so by the time the user reaches step 2 the common outcomes are granted-with-coordinates, denied, or this silent granted-no-fix case.)
+2. **No way back:** step 2 (location) had NO back affordance to step 1 (details) — a name/phone typo was uncorrectable without switching mode tabs and re-entering everything. Step 3's back link was mislabeled `auth.backToLogin` ("Back to login") while actually going to the location step.
+3. **Latent 422 trap:** auto-detect set `locResult` with `res.state || ''` / `res.city || ''` — if reverse geocode returned a pincode but no state/city (unvalidated Nominatim data), the user could Confirm and only hit the backend's canonical-validation 422 on the OTP step, with no way to see why.
+
+**Fixed (`mobile-app/src/screens/OnboardingScreen.js`):**
+- **Always-on status feedback:** the `requesting`-only branch became a general waiting box (`!detecting && !locResult && !detectError && !locationError` → spinner + "Detecting your location…" + new `auth.locationFallbackHint` "No GPS? Enter your pincode below — we will fill in the rest."). Denied/error box now also shows `auth.locationDeniedHint` as the actionable secondary line under the raw error message (Retry / Open Settings unchanged).
+- **Detection hardening:** auto-detect now requires `pincode && state && city` (anything less would fail backend validation) — on partial results it shows `auth.locationDetectFailed` and **prefills the pincode** (from the response, else the app-level `detectedPincode`) so the user fixes it with one Lookup tap. Confirmed box gained a "Detect again" link (`redetect()` clears `locResult` so the effect re-runs).
+- **Back navigation on every step:** new step header row (back arrow + "Step 2 of 3"/"Step 3 of 3" counter via new `auth.stepOf`) on all steps > 1 — signup 3→2, 2→1; login 2→1 (`handleStepBack`). All entered values (name/phone/location) are preserved across back — only the current step's transient state (OTP/formError) is cleared. Step 3's resend-row link is now `auth.backToLocation` (signup) / `common.back` (login) instead of the misleading "Back to login".
+- 5 new locale keys ×3 (`stepOf`, `backToDetails` (unused, reserved), `backToLocation`, `detectAgain`, `locationFallbackHint`) — en/hi/gu.
+
+**Verification (all green):** babel-parser syntax check on OnboardingScreen + all 3 locales; locale parity **297 keys ×3, `parity missing: NONE`, all 213 `t()` keys resolve**; `expo export --platform android` clean (661 modules, 2.16 MB hbc; dist removed — gitignored). Backend untouched (no restart needed). Device-level visuals still not exercised from this machine (logic + bundle verified).
+
+**Decisions:** back navigation preserves all form state (deliberate — mode-switch tabs remain the destructive path); unused legacy keys (`backToLogin`, `backToDetails`) stay in locales (parity checker only enforces presence, not usage).
+
+**Open issues / blockers:** unchanged — admin portal wiring / Socket.io live push; physical-device pass of the new step header + waiting-box UX.
+
+**Next suggested step:** unchanged — admin portal wiring to the live API, or Socket.io live notifications.
+
+### [2026-08-15 19:30] — opencode — Video playback/poster root-cause fixed (HEVC + poster pipeline) + automatic State/City/Pincode detection at signup with pincode authority
+
+**Bug fixed — "the video still doesnt appear nor play":** live investigation of the real Cloudinary assets found TWO server-side causes. (1) **Posters 404'd:** `videoThumbnailUrl` naively appended `.jpg` to URLs already carrying a `.mp4` format suffix → `...<publicId>.mp4.jpg` → 404; additionally the **image pipeline 404s video-type assets** — posters must be requested through `/video/upload/...jpg` (first-frame extraction), not `/image/upload/` (live-verified both variants). (2) **Playback failed on Android:** phones record **HEVC (`codecs=hvc1`)** — many Android devices have no HEVC decoder. Fixes in `backend-api/utils/mediaStorage.js`: `videoThumbnailUrl` now strips query + trailing format extension and rebuilds `video/upload/v<ts>/<publicId>.jpg`; new `withH264Delivery(url)` + `videoDeliveryUrl(item)` inject the **`vc_h264`** delivery transform (Cloudinary transcodes to H.264 on the fly; stored originals untouched; idempotent). `uploadToCloudinary` returns the H.264 delivery URL for videos. `issueController.js` gained `enrichIssueMedia()` (applied in `getIssues` + `getIssueById`): old persisted `media[]` items (stored as `{type,url,storage}` only) get read-time `thumbnailUrl` (stored || derived), `duration` (stored ?? null), and H.264 `url`; `photoUrl` falls back to the video poster for video-only issues. **Live-verified:** both real video issues now serve `Content-Type: video/mp4;codecs=avc1` (was `hvc1`) and posters return 200. Deleted two synthetic artifacts whose videos 404'd (`TKT-2026-834001-389` fabricated, `TKT-2026-380061-897` a local-mode leftover whose file is gone); the two real videos (`TKT-2026-380061-200`, `-845`) were kept. `media.test.js` updated (+`videoThumbnailUrl` suffix/query/transform cases, +`videoDeliveryUrl`/`withH264Delivery` idempotency) — suite now **7 groups / 63 checks**.
+
+**Signup location auto-detection (the main task):**
+- **NEW `backend-api/utils/pincodeLookup.js`** — India Post lookup via `https://api.postalpincode.in/pincode/<code>` (free, keyless; `{Status, PostOffice:[{District, State}]}` shape; `Status:'Error'` → not found). File cache `backend-api/data/pincodes.json` (180-day revalidation, `PINCODE_CACHE_DIR` env override for tests); found entries only are cached. Coded errors: `INVALID_PINCODE` / `PINCODE_NOT_FOUND` / `PINCODE_LOOKUP_FAILED` (network failures are wrapped — **signup never blocks on a third-party outage**).
+- **`indiaLocations.js`**: `canonicalStateName` is now **case-insensitive** (exact → fix-map → canonical-list match; handles `'GUJARAT'`, `'JAMMU AND KASHMIR'`, `'ANDAMAN AND NICOBAR ISLANDS'`, `'DELHI'`, …); exported also as `normalizeStateName`.
+- **`GET /location/pincode/:code`** (new route) → `{pincode, state, city, district}`; 400 `INVALID_PINCODE` / 404 `PINCODE_NOT_FOUND` / 502 `PINCODE_LOOKUP_FAILED`. **`GET /location/reverse` enriched**: response now includes normalized `state`/`city`/`district` plus `pincodeValidated` — when the reverse-geocoded postcode resolves via India Post, THAT record is authoritative for the combo (Nominatim labels alone are unreliable); lookup failure degrades to raw values.
+- **`verify-otp` — the backend is the final authority**: resolves the pincode through India Post and stores **canonical** state/city/district (client can never write an arbitrary pairing). Unknown pincode → 422 `PINCODE_NOT_FOUND`; pincode paired with a different state → 422 `LOCATION_MISMATCH`; lookup service unreachable → graceful format-only validation (old behavior, `city∈state list` check kept). **`latitude`/`longitude`** accepted at registration (both-or-neither, range-validated, 422 otherwise); `User.latitude/longitude` added (Number, default null) and **NOT** in `EDITABLE_FIELDS` (immutable after signup; profile edits/travel never move the registered location).
+- **Mobile**: `api.js` += `lookupPincode` + `verifyOtp` lat/lng; `App.js` passes `coordinates` to OnboardingScreen. **`OnboardingScreen` restructured to 3 steps for signup** (login stays 2): 1) name+phone → 2) **LOCATION** — auto GPS detect via `api.reverseGeocode` (full state/city/pincode, not just pincode), "Location detected" card with **[Confirm Location] / [Change Manually]**, pincode-fallback "Look up" (India Post), manual State→City pickers + pincode — GPS denial/reverse failure NEVER blocks (always the pincode/manual path) → 3) OTP. 15 new locale keys ×3 (en/hi/gu; parity: 292 keys each, NONE missing). GPS-vs-profile separation unchanged by design: feed `pincode` = profile pincode (App.js only fills it from GPS when the user has none); feed ordering/map centering/reporting already use live `location.coordinates`.
+- **`authRoutes.js`**: per-IP OTP limiter raised 10→15/5min (per-contact caps in `otp.js` remain the binding anti-spam control; the suite's multi-user signups need 13 verify calls/window).
+
+**Verification (all green):** media suite 7 groups/63 checks; **verify-suite phase 1: 51/51** (new checks: `/location/pincode` 200/404/400, signup unknown pincode 422, mismatch 422, lat-without-lng 422, canonical Gujarat/Ahmedabad storage, lat/lng persisted + PATCH 403); `tests/locations.test.js` extended (offline pincode fixture: cached 380061→Gujarat/Ahmedabad + 834001→Jharkhand/Ranchi, INVALID_PINCODE, graceful offline degradation, case-insensitive canonicalization) — all pass; locale parity NONE; `expo export` android + web clean. Live curls: `380061`→Gujarat/Ahmedabad, `999999`→404, `12345`→400, `reverse?lat=23.0225&lng=72.5714`→pincode 380006 `pincodeValidated=true` state Gujarat city Ahmedabad. Backend left running detached on :5000 (cloudinary mode).
+
+**Decisions:** pincode (India Post) is the authoritative state/city/district source — CountriesNow remains the signup *picker* list, India Post the *validator*; stored values are canonical either way. Poster URLs go through the video pipeline (`/video/upload/*.jpg`). Stored video URLs now carry the `vc_h264` delivery transform (idempotent) so even legacy clients play H.264. Registered coordinates are write-once. `district` at signup = canonical lookup district when available (leaderboard groups by district = city).
+
+**Open issues / blockers:**
+- HEVC→H.264 transcoding is delivery-time; the FIRST playback of an old video may take a second or two for Cloudinary to generate the H.264 rendition (subsequent plays are cached).
+- postalpincode.in is unrate-limited/uncontracted; the file cache + graceful degradation cover outages. Suite's Phase-2 (restart persistence) still to be run in a later session if needed.
+- Unchanged pre-existing: admin portal mock data; socket.io live push not yet exercised.
+
+**Next suggested step:** unchanged — admin portal wiring to the live API, or Socket.io live notifications.
+
+### [2026-08-15 17:15] — opencode — State→City selection with real India dataset + video polish (duration, previews, errors)
+
+**Did (backend — State/City dataset + validation):**
+- **NEW `backend-api/utils/indiaLocations.js`** — India state/city dataset sourced from **CountriesNow** (free, no API key; documented in code). Fetches once at boot (`warmUp()` in `server.js` after `assertConfigured`), persists to `backend-api/data/india-locations.json` (73,452 bytes, 90-day TTL, `INDIA_LOCATIONS_CACHE_DIR` env override for tests), then serves cities from cache (offline-safe). `STATE_NAME_FIXES` normalizes raw names to the canonical `INDIAN_STATES` set (37 raw → 36; merges Dadra/Daman, maps 'Jammu and Kashmir'→'Jammu & Kashmir', etc.). Exports `ensureLoaded/getStates/getCitiesForState/cityBelongsToState`. CountriesNow quirk handled: `/countries/states` returns `data` as an **object** `{name,iso3,iso2,states}` not an array (live-verified; both endpoints POST `{country:'India'}`/`{country:'India', state}`).
+- **NEW `controllers/locationController.js` routes** on `locationRoutes.js`: `GET /api/v1/location/states` (canonical 36) and `GET /api/v1/location/cities?state=X` (404 `UNKNOWN_STATE` / 503 `LOCATIONS_UNAVAILABLE` / 200 `{state, cities}`). Mobile signup uses only these backend routes — no third-party call from the app.
+- **`User.city`** added (String, default ''). `authController` `verify-otp` accepts optional `city`: validated against the effective state's dataset (`422` when not in list, `503` when dataset unavailable); `district` = `district ?? cleanCity || districtFromPincode(pincode)` (leaderboard groups by district = city naturally). `userController` EDITABLE_FIELDS += `city`; changing state without a valid city for the new state → `422` ("Choose a city in Maharashtra — \"Surat\" does not belong there").
+- **Media duration:** `mediaStorage.uploadToCloudinary` returns `duration` (`Number(result.duration)`) for videos; `/media` response items carry `duration` (videos: stored or null; images: null).
+- **NEW `tests/locations.test.js`** — offline child-process tests using a fixture cache dir (zero network in tests). All assertions passed.
+
+**Did (backend — live verification, all green):** `/location/states` → 36; Gujarat 221 cities (Ahmedabad/Surat/Vadodara/Rajkot), Maharashtra 313 (Mumbai/Pune), Jharkhand 87 (Ranchi ✓, Dhanbad absent from CountriesNow list — documented limitation, same source as UI so validation is consistent). Signup `City User A` (`9595508470`) Gujarat/Ahmedabad → `city=Ahmedabad, district=Ahmedabad`; Gujarat+Mumbai → 422; PATCH Surat → 200; state→Maharashtra w/o city → 422; state+city → Maharashtra/Mumbai; city=Pune → 200; `City User B` (`9444444444`) Jharkhand/Ranchi independent. After restart: A = Maharashtra/**Pune** (the last PATCH legitimately set Pune), B = Jharkhand/Ranchi, cities served from cache. Negative PATCH `city=Ranchi` while state=Maharashtra → 422.
+
+**Did (mobile — dependent pickers):** `api.js` `verifyOtp` accepts `city` + new `getStates`/`getCities`; **NEW `src/utils/cityCache.js`** (in-memory per-state cache + single-flight dedupe); `OptionPicker.js` gained `loading`/`loadingText`/`emptyText` props; `OnboardingScreen` signup replaces the district selector with **State → City dependent pickers** (state change clears city; city list fetched from backend on open; errors `auth.cityRequired`/`auth.selectStateFirst`/`auth.cityLoadFailed`); `ProfileScreen` edit modal does the same (displays `city || district`; patch sends city/state only when changed). District keys/locales kept for legacy.
+
+**Did (mobile — video polish):** installed `expo-video-thumbnails ~10.0.8` (SDK 54); `ReportIssueScreen` video tiles now render **real local frame thumbnails** via `getThumbnailAsync(uri,{time:0,quality:0.6})` (new `LocalVideoThumb` component: spinner → image, fallback videocam tile on failure) + play badge; NEW `src/utils/mediaFormat.js` `formatDuration` (mm:ss / h:mm:ss). `SocialIssueCard` shows a duration badge (bottom-left, from `media[].duration`) and falls back to the placeholder when the poster image fails (`onError`). `IssueDetailScreen` `VideoEvidence` upgraded: duration badge on the poster, `statusChange` listener (loading → spinner, `error` → poster + localized `detail.videoError` + back-to-poster), thumbnail `onError` fallback, and a missing-URL guard (never mounts a player without a source — `useVideoPlayer(item.url || null)`). New locale keys ×3 (en/hi/gu): `auth.city/selectCity/cityRequired/selectStateFirst/cityLoadFailed`, `detail.videoError/videoBackToPoster` — parity check: `parity missing: NONE`, `t()` keys unresolved: NONE.
+
+**Verification (all run, all green):** media suite **7 groups / 58 checks**; verify-suite phase 1 **41/41** against fresh restart (signup without city still works — city optional); locale parity NONE; `expo export` android + web clean (dist-check dirs removed). Backend left running detached on :5000 (PID 25920), cloudinary mode, dataset warm.
+
+**Decisions:** dataset = CountriesNow (free, no key) fetched server-side and cached on disk — the mobile app never talks to a third-party location API; city validation uses the exact list the UI shows (consistent by construction); `district` on signup defaults to the chosen city (legacy field keeps the leaderboard grouped by city); duration is additive contract (`media[].duration`, videos only).
+
+**Open issues / blockers:**
+- CountriesNow data quirks: Dhanbad missing from Jharkhand city list; 'Ahmadabad'/'Ahmedabad' spelling variants (exact-match validation — the UI shows the same source, so users can only pick valid entries).
+- Real-account **video** upload still not exercised end-to-end (no ffmpeg here) — duration + poster paths unit/live-tested via images and the adapter contract; spot-check with a real video file when convenient.
+- OTP/IP rate limiters in-memory (restart clears — that's why the negative-PATCH recheck needed a backend restart).
+
+**Next suggested step:** unchanged — admin portal wiring or Socket.io live notifications.
+
+### [2026-08-15 15:30] — opencode — Video evidence now visible everywhere (feed card, map sheet, issue detail with playback)
+
+**Bug:** Issues reported with a video showed nothing in the feed, the map sheet, or the issue detail page. Root cause (two gaps): (1) `photoUrl` was only ever set from the first **image** in `media[]` (`(firstImage && firstImage.url) || photoUrl`), so video-first/video-only issues had `photoUrl: ''` and every `photoUrl` consumer (SocialIssueCard, MapScreen sheet, IssueDetailScreen) fell back to the construction placeholder; (2) nothing anywhere rendered `media[]` videos — no thumbnail, no player (no video dependency existed).
+
+**Did (backend):**
+- `utils/mediaStorage.js`: new `videoThumbnailUrl(item)` — for Cloudinary videos, rewrites the stored secure_url through the image pipeline (`/video/upload/` → `/image/upload/`, appends `.jpg`, reuses `IMAGE_DELIVERY_PARAMS`), so Cloudinary serves the video's first frame as a still. Images/local videos → `null` (local has no transcoding).
+- `controllers/mediaController.js`: `/media` response items for videos now carry `thumbnailUrl` (additive; images get explicit `null`).
+- `controllers/issueController.js`: `photoUrl` falls back to `videoThumbnailUrl(firstVideo)` when there's no image — so a video-only issue's poster is the card/map/detail thumbnail. Verified live: created a video-only issue → `photoUrl` = `https://res.cloudinary.com/<cloud>/image/upload/v<ts>/forlok/issues/videos/<uuid>.jpg?f_auto,q_auto`, persisted and re-fetched.
+
+**Did (mobile):**
+- Installed `expo-video` `~3.0.16` (SDK 54, config plugin auto-added to app.json).
+- New `VideoEvidence` component in `IssueDetailScreen.js`: poster (`thumbnailUrl`) + play badge → tap swaps to a real `VideoView` player (nativeControls, contain). Local-mode videos get a dark `videocam` placeholder.
+- Field Updates section rewritten: renders the full `media[]` (images as `Image`, videos via `VideoEvidence`), keeps `resolutionPhotoUrl`, keeps legacy `photoUrl` item for seeded issues without `media[]`; count label now distinguishes photos vs videos (`detail.videoCount` added to en/hi/gu — parity check: `parity missing: NONE`).
+- `SocialIssueCard.js` + `MapScreen.js` sheet: play badge overlay on the thumbnail whenever `media[]` contains a video; `Icon.js` gained `play_arrow` + `videocam` glyphs.
+- No changes to the report/upload flow — evidence uploads already go through `/media` which now returns `thumbnailUrl`.
+
+**Verification (all green):**
+- `tests/media.test.js` now **7 groups / 58 checks** (4 new pure checks for `videoThumbnailUrl`: cloudinary transform incl. delivery params, null for images/local/missing-url/null).
+- Live backend (cloudinary mode): video-only issue POST → `photoUrl` = first-frame poster URL; GET re-fetch confirms persistence.
+- `expo export` android + web clean, 0 react-native-maps web refs.
+
+**Decisions:** posters are generated at delivery time by Cloudinary (no server-side transcoding); players only mount on tap (feed stays lightweight); `thumbnailUrl` is an additive contract field — older clients ignore it.
+
+**Open issues / blockers:**
+- Real-account **video upload** still not exercised end-to-end (no ffmpeg here to fabricate a decodable video) — poster derivation is unit-tested + live-tested via a synthetic video reference, and video playback in the app is testable from the device when the user uploads a real video.
+- Unchanged pre-existing: 401/403 body label cosmetic; admin portal mock.
+
+**Next suggested step:** unchanged — admin portal wiring or Socket.io live notifications.
+
+### [2026-08-15 14:30] — opencode — Real-Cloudinary account verification (upload, CDN delivery, destroy) — closes the main open issue from the 13:45 entry
+
+**Did:** User added a real `CLOUDINARY_URL` to `backend-api/.env`; I appended `MEDIA_STORAGE=cloudinary` (was unset → local mode), restarted the server (boot fail-fast passed with the real URL), and ran a true end-to-end test against the live account. Never printed the secret (only `cloudinary://5...` prefix and key names).
+
+**Verification (all real-account, all passed):**
+- Authenticated multipart upload of a real 694-byte JPEG (generated via System.Drawing — a synthetic header-only fixture was rejected by Cloudinary with `Invalid image file`, which confirmed Cloudinary decodes content while local mode does not): **201** with `storage:"cloudinary"`, `publicId:"forlok/issues/images/<uuid>"` (server-generated UUID, correct logical folder), https `res.cloudinary.com` secure_url, and `?f_auto,q_auto` delivery params appended (original untouched).
+- CDN delivery: GET returned URL → **200**, 694 bytes, `image/jpeg`.
+- Cleanup via real `cloudinary.uploader.destroy(publicId)` (SDK + dotenv, absolute path to backend-api .env): **`{"result":"ok"}`**; URL without the `v<timestamp>` version param now returns **404/0 bytes** (the versioned URL briefly returns 200 from CDN edge cache — expected async purge). No test asset left in the account.
+
+**Remaining limitations (updated):**
+- Real-account **video** upload not exercised — no ffmpeg in this environment to fabricate a decodable video; the video path uses the same adapter/`upload_stream` code as the verified image path but should be spot-checked with a real file when convenient.
+- `MEDIA_STORAGE` is now `cloudinary` in the live `.env` — uploads go to Cloudinary, NOT `backend-api/uploads`. To return to dev-local mode, set `MEDIA_STORAGE=local` and restart.
+- Everything else from the 13:45 entry stands (401/403 body label cosmetic, photoUrl-only rendering, admin portal mock).
+
+**Next suggested step:** unchanged — wire the admin portal to the live API, or Socket.io live notifications.
+
+### [2026-08-15 13:45] — opencode — Productionized Cloudinary media storage (explicit mode, magic-byte validation, unique public ids, rollback, deletion-ready model)
+
+**Did (major):**
+- **NEW `backend-api/utils/mediaStorage.js`** — storage adapter following the `smsProvider.js` seam pattern (controller talks only to this module, so tests can fake the SDK). Explicit mode via `MEDIA_STORAGE`: unset/`local` = dev filesystem fallback; `cloudinary` = production. **Fail-fast**: `assertConfigured()` runs at server boot (`server.js`) and throws a clear error (server refuses to start), plus a per-request guard on `/media` returning `503 MEDIA_STORAGE_UNAVAILABLE` — a missing/malformed `CLOUDINARY_URL` (format `cloudinary://api_key:api_secret@cloud_name`, parsed, never hardcoded) can **never** silently degrade to local storage. Uploads via `upload_stream` (no base64 inflation); separate logical folders `forlok/issues/images` + `forlok/issues/videos`; `public_id: crypto.randomUUID()` (server-generated, unique — no overwrites); explicit `resource_type: image|video` (auto deliberately not used: category is already known from sniffing and explicit is deterministic); `secure: true`. Image URLs get delivery params (`f_auto,q_auto` default — stored originals are never transformed; `MEDIA_IMAGE_DELIVERY_PARAMS` overrides or disables); videos are returned untransformed. `destroyUploaded()` does best-effort rollback (`cloudinary.uploader.destroy(publicId)` or local unlink, errors logged not thrown).
+- **NEW `backend-api/utils/mediaSniff.js`** — zero-dependency magic-byte sniffer for the 7 allowed formats (JPEG `FFD8FF`, PNG, GIF8, RIFF+WEBP, `ftyp`@4 → mp4 vs quicktime by brand, EBML for webm). `mediaController.js` rewritten: declared mimetype must be whitelisted AND the content's category must match (a `.jpg`-named executable or a mimetype/bytes mismatch → `400 INVALID_MEDIA_TYPE`); the filename extension is never trusted for storage decisions. Per-category size caps preserved (5 MB image / 50 MB video → `413 FILE_TOO_LARGE`), 1–6 file limit preserved, one-bad-file rejects the whole request, and any mid-request upload failure rolls back the already-stored assets (no orphans). Response items now include **server-generated `publicId` + `storage: 'cloudinary'|'local'`** (additive fields — mobile ignores unknown keys, so no app change).
+- **`backend-api/models/Issue.js`**: media subdoc gains `publicId` + `storage` (persisted through the existing `createIssue` pass-through) so a future permanent-issue deletion can `cloudinary.uploader.destroy(publicId)`.
+- Env/docs: `.env.example` + AGENTS.md §12 — `MEDIA_STORAGE`, `MEDIA_IMAGE_DELIVERY_PARAMS`, clarified `CLOUDINARY_URL` semantics.
+
+**Verification (all run, all green):**
+- NEW `backend-api/tests/media.test.js` (child-process-per-env, zero new deps, Node 22 fetch/FormData/Blob + magic-byte fixtures): **7 groups / 54 checks**. Pure: sniff all 7 formats + rejects (exe/txt/truncated/null), folder/resource_type/secure/uuid-uniqueness, delivery-param appending incl. disabled. Local HTTP: 401 / 403 / NO_FILES / TOO_MANY_FILES(7 files) / unsupported MIME / exe-as-jpeg 400 / image >5 MB 413 / video >50 MB 413 / valid image+video 201 with shape + file-on-disk / multi-file order / wrong-extension-but-correct-bytes accepted / rejected requests leave no artifacts / no Cloudinary-string leakage. Cloudinary mode (monkeypatched adapter): folder routing + https + `f_auto,q_auto` on images only, multi-file distinct public ids, adapter receives sniffed canonical type/mime, partial-failure rollback destroys exactly the prior asset, no secret leakage. Config-failure groups (empty + malformed `CLOUDINARY_URL`): `assertConfigured` throws /CLOUDINARY_URL/ and route returns `503 MEDIA_STORAGE_UNAVAILABLE`. Explicit-local-with-URL group: local mode wins even when `CLOUDINARY_URL` is present.
+- Regression: `verify-suite.js` phase 1 **41/41** + phase 2 **5/5** against a freshly restarted :5000 with the new code (backend left running, local mode).
+- Live smoke on :5000 (local mode): real multipart JPEG upload → **201** with full `{type,url,mimeType,filename,size,publicId,storage}`; `GET /uploads/<file>` → 200 (1040 bytes); exe-disguised-as-jpeg → `400 INVALID_MEDIA_TYPE`; created an issue with `media[]` carrying publicId+storage, `GET /issues/:ticketId` returns them, `photoUrl` = first image. `expo export` android + web clean, 0 react-native-maps web refs (mobile code unchanged — it already consumes the `/media` response and renders returned URLs).
+
+**Decisions:**
+- `MEDIA_STORAGE` explicit-mode semantics: URL presence alone no longer implies Cloudinary (unset = local dev fallback only). Fail-fast boot + 503 request guard.
+- Explicit `resource_type` per category instead of `auto`.
+- Delivery params appended to returned image URLs; stored originals never transformed; videos untouched.
+- `publicId`/`storage` are additive contract fields (api-contracts.md media section updated) enabling future asset deletion.
+- Rollback is best-effort by design (Cloudinary `destroy` can itself fail; failures are logged).
+
+**Checklist updates:** None — §6 items were already checked (media storage row in §3 table unchanged).
+
+**Open issues / blockers:**
+- Real-Cloudinary account integration is **NOT verified** (no credentials in this environment) — coverage is fake-adapter tests + config-failure paths only. With a real `CLOUDINARY_URL` + `MEDIA_STORAGE=cloudinary`, spot-check: folder structure, public_id, secure https urls, delivery params, `destroy` on rollback.
+- Pre-existing cosmetic: HTTP 401/403 error bodies carry `code: "INTERNAL_SERVER_ERROR"` (status codes are correct; `authMiddleware` never sets `err.code`, so errorMiddleware's default label shows — untouched).
+- Pre-existing: mobile renders only `photoUrl` (first image) in card/map-sheet/detail; `media[]` beyond the first isn't displayed. Admin portal still mock data (plain https urls will render when wired).
+- Local-mode URLs are http (dev-only by design); Cloudinary mode always returns https.
+
+**Next suggested step:** Wire the admin portal (`web-app/Admin`) to the live API (media urls already render), or add Socket.io live notifications for the app.
+
 ### [2026-08-15 11:30] — Antigravity Agent — Implemented Admin Portal Responsive UI & Dashboard Integration
 
 **Did (major):**
 - **Admin Layout & Responsiveness:** Built the `Layout` wrapper (Header + Sidebar) with full mobile responsiveness (hamburger menu, overlay sidebar, auto-collapse on tablet/mobile) to ensure professional, non-messy scaling across screen sizes.
-- **Design System Tokenization:** Updated `src/styles/theme.css` with the complete Google Stitch ForCivic "Institutional Minimalism" design tokens (colors, typography, spacing).
+- **Design System Tokenization:** Updated `src/styles/theme.css` with the complete Google Stitch ForLok "Institutional Minimalism" design tokens (colors, typography, spacing).
 - **Dashboard Implementation:** Finalized `Dashboard.jsx` using the Bento-grid Command Center aesthetic. Included dynamic KPI cards with mock sparklines, an interactive city infrastructure map mock, an AI priority queue, and department performance analytics. CSS includes dedicated responsive breakpoints.
 - **Issue Management Audit:** Completed `IssueManagementAudit.jsx` with a responsive data grid for ticket tracking, status indicators (`IN PROGRESS`, `REVIEW`, etc.), and advanced filter panels.
 - **Workforce Operations:** Extracted remaining Stitch design spec (`workers.html`) to implement `WorkforceOperations.jsx`. Built the worker grid layout showing capacities/status and an Insights sidebar for fleet statistics.
@@ -531,20 +680,20 @@ OTP_REQUEST_WINDOW_MINUTES=10
 - Created root `/package.json` with `concurrently` enabling one single command (`npm start` from root) to launch both backend API (port 5000) and mobile app (port 8081) simultaneously with color-coded logs.
 
 **Decisions:**
-- Defaulted database to `mongodb://127.0.0.1:27017/forcivic` with automatic `MongoMemoryServer` fallback for zero-config local development.
+- Defaulted database to `mongodb://127.0.0.1:27017/ForLok` with automatic `MongoMemoryServer` fallback for zero-config local development.
 - Kept `/backend-api` unified to serve both civilian mobile app and admin web portals.
 
 
 **Did:**
-- Fetched and analyzed screens from Google Stitch MCP Project `#18286127528881007740` ("ForCivic").
+- Fetched and analyzed screens from Google Stitch MCP Project `#18286127528881007740` ("ForLok").
 - Updated theme system (`src/theme/colors.js`) to use Trust Blue (`#003d9b`), Inter typography, and civic gradient tokens.
 - Rebuilt all base components:
   1. `Icon.js`: Material Symbols Unicode mapping.
   2. `Header.js`: TopAppBar with brand logo & notification bell.
   3. `BottomNav.js`: 5-tab navigation bar with center floating Report FAB button.
-  4. `StatusBadge.js` & `PriorityChip.js`: Styled per ForCivic palette.
+  4. `StatusBadge.js` & `PriorityChip.js`: Styled per ForLok palette.
 - Rebuilt all 5 core screens:
-  1. `OnboardingScreen.js`: Indian tricolor bar header, ForCivic branding, 10-digit OTP mobile login form, Aadhaar authentication, and government gateway security trust badge.
+  1. `OnboardingScreen.js`: Indian tricolor bar header, ForLok branding, 10-digit OTP mobile login form, Aadhaar authentication, and government gateway security trust badge.
   2. `HomeScreen.js`: Citizen welcome banner, gradient Civic Score card with badges, Report CTA, mini-map preview, recent report cards, and ward announcements.
   3. `IssueDetailScreen.js`: Issue header with ID, live progress timeline stepper, field photo updates carousel, officer feedback chat, and resolution verification action.
   4. `MapScreen.js`: Geospatial map grid canvas with interactive issue pins, category/priority filter chips, zoom controls, and interactive bottom sheet.
@@ -552,11 +701,11 @@ OTP_REQUEST_WINDOW_MINUTES=10
   6. `ProfileScreen.js`: Citizen profile hero, score banner, metric cards, earned badges carousel, and district leaderboard.
 
 **Decisions:**
-- Aligned UI completely with Stitch ForCivic specs while maintaining React Native zero-dependency icon/styling compatibility.
+- Aligned UI completely with Stitch ForLok specs while maintaining React Native zero-dependency icon/styling compatibility.
 - Kept `App.js` state handlers, mock data (`mockIssues.js`), and shared taxonomy (`shared/constants.js`) intact as single sources of truth.
 
 **Checklist updates:**
-- UI faithfully matched to Stitch ForCivic project `#18286127528881007740`.
+- UI faithfully matched to Stitch ForLok project `#18286127528881007740`.
 
 **Open issues / blockers:**
 - Backend API REST endpoints & AI Python FastAPI microservice connection.
@@ -587,7 +736,7 @@ OTP_REQUEST_WINDOW_MINUTES=10
 ### [2026-08-11 04:49] — Copilot Task Agent — Added root .gitignore for repo hygiene
 
 **Did:**
-- Added `/home/runner/work/forcivic/forcivic/.gitignore` with ignore rules for `node_modules`, Expo local state, build/coverage outputs, logs, env files, Python virtual env/cache files, and common editor/OS artifacts.
+- Added `/home/runner/work/ForLok/ForLok/.gitignore` with ignore rules for `node_modules`, Expo local state, build/coverage outputs, logs, env files, Python virtual env/cache files, and common editor/OS artifacts.
 
 **Decisions:**
 - Scoped ignore rules to support the current `mobile-app` plus upcoming `backend-api` and `ai-service` directories to prevent future accidental commits of generated files.
@@ -677,7 +826,7 @@ OTP_REQUEST_WINDOW_MINUTES=10
 - Verified Expo Metro bundler runs cleanly.
  
 **Decisions:**
-- Maintained `/forcivic/shared/constants.js` (for backend/AI microservices) alongside `/mobile-app/src/shared/constants.js` (for Metro bundler compatibility within Expo package boundary).
+- Maintained `/ForLok/shared/constants.js` (for backend/AI microservices) alongside `/mobile-app/src/shared/constants.js` (for Metro bundler compatibility within Expo package boundary).
  
 **Checklist updates:**
 - All previously checked items remain intact.

@@ -3,9 +3,32 @@ const Issue = require('../models/Issue');
 const User = require('../models/User');
 const Notification = require('../models/Notification');
 const { isValidPincode, fail } = require('../utils/validation');
+const { videoThumbnailUrl, videoDeliveryUrl } = require('../utils/mediaStorage');
 const { STATUS_LIFECYCLE, MEDIA_LIMITS, POINTS } = require('../../shared/constants');
 
 const MAX_MEDIA_FILES = MEDIA_LIMITS.MAX_FILES;
+
+// Read-time enrichment of persisted media (history-safe): old issues stored
+// only { type, url, storage } — no thumbnailUrl, duration, or H.264 delivery.
+// Deriving these at read time means every issue (old and new) renders a poster
+// and plays a compatible codec without re-uploading anything.
+function enrichIssueMedia(issue) {
+  const media = Array.isArray(issue.media) ? issue.media : [];
+  for (const m of media) {
+    if (m && m.type === 'video') {
+      const delivery = videoDeliveryUrl(m);
+      if (delivery) m.url = delivery;
+      m.thumbnailUrl = m.thumbnailUrl || videoThumbnailUrl(m) || null;
+      m.duration = m.duration ?? null;
+    }
+  }
+  if (!issue.photoUrl) {
+    const firstImage = media.find((m) => m && m.type === 'image');
+    const firstVideo = media.find((m) => m && m.type === 'video');
+    issue.photoUrl = (firstImage && firstImage.url) || videoThumbnailUrl(firstVideo) || '';
+  }
+  return issue;
+}
 
 // Explainable Priority Score Formula per Section 8 of AGENTS.md
 function calculatePriorityScore({ categorySeverity = 3.0, upvotes = 1, duplicateReports = 1, isSafetyHazard = false }) {
@@ -75,10 +98,11 @@ const getIssues = async (req, res, next) => {
 
     const issues = await Issue.find(query).sort({ priorityScore: -1, createdAt: -1 }).lean();
     const identity = req.user ? String(req.user.id) : null;
-    if (identity) {
-      issues.forEach((issue) => {
+    for (const issue of issues) {
+      enrichIssueMedia(issue);
+      if (identity) {
         issue.hasUpvoted = (issue.upvotedBy || []).includes(identity);
-      });
+      }
     }
     res.json(issues);
   } catch (error) {
@@ -101,6 +125,8 @@ const getIssueById = async (req, res, next) => {
     if (!issue) {
       return fail(res, 404, 'NOT_FOUND', 'Issue not found');
     }
+
+    enrichIssueMedia(issue);
 
     if (req.user) {
       issue.hasUpvoted = (issue.upvotedBy || []).includes(String(req.user.id));
@@ -155,11 +181,17 @@ const createIssue = async (req, res, next) => {
     }
 
     const firstImage = cleanMedia.find((m) => m.type === 'image');
-    const ticketId = `TKT-2026-${issuePincode}-${Math.floor(100 + Math.random() * 900)}`;
+    const firstVideo = cleanMedia.find((m) => m.type === 'video');
     const priorityScore = calculatePriorityScore({ categorySeverity: 3.5, upvotes: 1, duplicateReports: 1, isSafetyHazard });
 
-    const newIssue = await Issue.create({
-      ticketId,
+    // The 3-digit suffix is random (readable human IDs); on the rare collision
+    // with an existing ticketId, retry once with a fresh suffix.
+    const makeTicketId = () => `TKT-2026-${issuePincode}-${Math.floor(100 + Math.random() * 900)}`;
+    let newIssue = null;
+    for (let attempt = 0; attempt < 2 && !newIssue; attempt += 1) {
+      try {
+        newIssue = await Issue.create({
+          ticketId: makeTicketId(),
       title: String(title || 'Civic Issue').trim().slice(0, 120),
       description: String(description || '').trim(),
       category: category || 'Roads & Infrastructure',
@@ -171,7 +203,7 @@ const createIssue = async (req, res, next) => {
         type: 'Point',
         coordinates: [parseFloat(longitude), parseFloat(latitude)],
       },
-      photoUrl: (firstImage && firstImage.url) || photoUrl || '',
+      photoUrl: (firstImage && firstImage.url) || videoThumbnailUrl(firstVideo) || photoUrl || '',
       media: cleanMedia,
       status: 'Reported',
       priorityScore,
@@ -194,7 +226,13 @@ const createIssue = async (req, res, next) => {
       timeline: [
         { status: 'Reported', time: new Date().toLocaleString(), note: `Issue reported by ${user.name}.` },
       ],
-    });
+        });
+      } catch (err) {
+        const isTicketCollision = err && err.code === 11000 && /ticketId/.test(err.message || '');
+        if (!isTicketCollision || attempt === 1) throw err;
+        console.warn(`[Issues] ticketId collision on ${issuePincode}, retrying with a fresh suffix`);
+      }
+    }
 
     // Reward the reporter server-side (authoritative, survives logout/relogin).
     await User.updateOne({ _id: user._id }, { $inc: { points: POINTS.REPORT } });
