@@ -84,6 +84,30 @@ const ICON_MAP = {
   upload: '⬆',
   not_interested: '🚫',
   close: '✕',
+  // Report flow (5-step design)
+  lightbulb: '💡',
+  plumbing: '🚿',
+  health_and_safety: '🛡️',
+  more_horiz: '⋯',
+  auto_awesome: '✨',
+  magic_button: '🪄',
+  maps_ar: '🗺️',
+  progress_activity: '⏳',
+  shutter_camera: '📸',
+  // Category glyphs (lucide names used by CATEGORIES)
+  Construction: '🔧',
+  Trash2: '🗑️',
+  Droplets: '💧',
+  Waves: '🌊',
+  Zap: '⚡',
+  AlertTriangle: '⚠️',
+  Car: '🚗',
+  HeartPulse: '❤️',
+  Trees: '🌳',
+  CloudRain: '🌧️',
+  Building2: '🏢',
+  Bath: '🛁',
+  ShieldAlert: '🛡️',
 };
 
 export default function Icon({ name, size = 24, color = COLORS.onSurface, style }) {

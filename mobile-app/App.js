@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { StyleSheet, View, Text, ActivityIndicator, StatusBar } from 'react-native';
+import { StyleSheet, View, Text, ActivityIndicator, StatusBar, BackHandler } from 'react-native';
+import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Header from './src/components/Header';
 import BottomNav from './src/components/BottomNav';
 import OnboardingScreen from './src/screens/OnboardingScreen';
@@ -30,9 +31,11 @@ export default function App() {
   }, []);
 
   return (
-    <LanguageProvider language={language} onChangeLanguage={changeLanguage}>
-      <AppShell onSetLanguage={setLanguage} />
-    </LanguageProvider>
+    <SafeAreaProvider>
+      <LanguageProvider language={language} onChangeLanguage={changeLanguage}>
+        <AppShell onSetLanguage={setLanguage} />
+      </LanguageProvider>
+    </SafeAreaProvider>
   );
 }
 
@@ -48,6 +51,9 @@ function AppShell() {
   const [activeTab, setActiveTab] = useState('feed');
   const [issues, setIssues] = useState([]);
   const [selectedIssue, setSelectedIssue] = useState(null);
+  // When a popped issue detail is opened from the Map tab, remember it so the
+  // map can re-open the bottom sheet when the user comes back (continuity).
+  const [mapResumeIssue, setMapResumeIssue] = useState(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [issueFilters, setIssueFilters] = useState(DEFAULT_ISSUE_FILTERS);
   const [feedStatus, setFeedStatus] = useState('loading');
@@ -336,10 +342,9 @@ function AppShell() {
     try {
       const savedIssue = await api.createIssue(newIssue);
       setIssues((prev) => [savedIssue || newIssue, ...prev]);
-      setSelectedIssue(savedIssue || newIssue);
-      setActiveTab('my_issues');
       refreshProfile();
       await safeRefreshIssues();
+      return savedIssue || newIssue;
     } catch (err) {
       alert('Report failed to save — check that the backend is running.');
       throw err;
@@ -370,20 +375,50 @@ function AppShell() {
     setNotificationsOpen(false);
   };
 
+  // Opening a popped issue detail from the Map tab remembers the issue so the
+  // map bottom sheet returns once the detail is closed (continuity).
+  const openIssueDetail = useCallback(
+    (issue) => {
+      if (!issue) return;
+      if (activeTab === 'map') setMapResumeIssue(issue);
+      setSelectedIssue(issue);
+    },
+    [activeTab]
+  );
+
+  // Tab switching clears the remembered map sheet outside the Map tab.
+  const handleTabSelect = useCallback((tab) => {
+    if (tab !== 'map') setMapResumeIssue(null);
+    setActiveTab(tab);
+  }, []);
+
+  // Android hardware back closes the topmost overlay (issue detail, then
+  // notifications) instead of immediately exiting the app. No-op outside
+  // overlays.
+  useEffect(() => {
+    if (!selectedIssue && !notificationsOpen) return;
+    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+      if (selectedIssue) setSelectedIssue(null);
+      else if (notificationsOpen) setNotificationsOpen(false);
+      return true;
+    });
+    return () => sub.remove();
+  }, [selectedIssue, notificationsOpen]);
+
   // --- Phase rendering ---
   if (phase === 'booting') {
     return (
-      <View style={styles.centered}>
+      <SafeAreaView style={styles.centered}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
         <ActivityIndicator size="large" color={COLORS.primary} />
         <Text style={styles.bootText}>ForLok</Text>
-      </View>
+      </SafeAreaView>
     );
   }
 
   if (phase === 'language') {
     return (
-      <View style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
         <LanguageSelectionScreen
           onSelect={(lang) => {
@@ -392,13 +427,13 @@ function AppShell() {
           }}
           titleKey="auth.selectLanguage"
         />
-      </View>
+      </SafeAreaView>
     );
   }
 
   if (phase === 'auth') {
     return (
-      <View style={styles.safeArea}>
+      <SafeAreaView style={styles.safeArea}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
         <OnboardingScreen
           onAuthSuccess={handleAuthSuccess}
@@ -409,12 +444,12 @@ function AppShell() {
           onRetryLocation={location.retry}
           onOpenSettings={location.openSettings}
         />
-      </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <View style={styles.safeArea}>
+    <SafeAreaView style={styles.safeArea}>
       <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
 
       <Header
@@ -436,11 +471,11 @@ function AppShell() {
             onRefresh={handleRefresh}
             filters={issueFilters}
             onClearFilters={() => setIssueFilters(DEFAULT_ISSUE_FILTERS)}
-            onShowMap={() => setActiveTab('map')}
+            onShowMap={() => handleTabSelect('map')}
             onSelectIssue={setSelectedIssue}
             onUpvoteIssue={handleUpvoteIssue}
             onFlagIssue={handleFlagIssue}
-            onReport={() => setActiveTab('report')}
+            onReport={() => handleTabSelect('report')}
           />
         )}
 
@@ -450,7 +485,9 @@ function AppShell() {
             totalIssues={issues.length}
             filters={issueFilters}
             onFiltersChange={setIssueFilters}
-            onSelectIssue={setSelectedIssue}
+            onSelectIssue={openIssueDetail}
+            resumeIssue={mapResumeIssue}
+            onConsumeResume={() => setMapResumeIssue(null)}
             userLocation={location}
           />
         )}
@@ -466,7 +503,9 @@ function AppShell() {
             onDetectLocation={location.refreshLocation}
             onSubmitReport={handleSubmitReport}
             onUpvoteIssue={handleUpvoteIssue}
-            onCancel={() => setActiveTab('feed')}
+            onCancel={() => handleTabSelect('feed')}
+            onDone={() => handleTabSelect('feed')}
+            onViewIssue={setSelectedIssue}
           />
         )}
 
@@ -484,7 +523,7 @@ function AppShell() {
             onSelectIssue={setSelectedIssue}
             onUpvoteIssue={handleUpvoteIssue}
             onFlagIssue={handleFlagIssue}
-            onReport={() => setActiveTab('report')}
+            onReport={() => handleTabSelect('report')}
           />
         )}
 
@@ -524,16 +563,16 @@ function AppShell() {
       </View>
 
       {!selectedIssue && !notificationsOpen && (
-        <BottomNav activeTab={activeTab} onTabSelect={setActiveTab} />
+        <BottomNav activeTab={activeTab} onTabSelect={handleTabSelect} />
       )}
-    </View>
+    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.primary },
+  safeArea: { flex: 1, backgroundColor: COLORS.bg },
   bodyContainer: { flex: 1, backgroundColor: COLORS.bg },
-  detailOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 10, backgroundColor: COLORS.bg },
+  detailOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 1000, elevation: 1000, backgroundColor: COLORS.bg },
   centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bg, gap: 12 },
   bootText: { ...FONTS.headlineMd, color: COLORS.primary },
 });

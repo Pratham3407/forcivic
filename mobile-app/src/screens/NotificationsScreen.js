@@ -80,7 +80,7 @@ export default function NotificationsScreen({ onClose, onOpenIssue }) {
           )}
         </View>
         {unreadCount > 0 && (
-          <TouchableOpacity onPress={handleMarkAll} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+          <TouchableOpacity onPress={handleMarkAll} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
             <Text style={styles.markAll}>{t('notifications.markAllRead')}</Text>
           </TouchableOpacity>
         )}

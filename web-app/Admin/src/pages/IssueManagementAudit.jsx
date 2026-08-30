@@ -1,69 +1,285 @@
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import Layout from '../components/Layout';
+import { api, AdminApiError } from '../services/api';
 import './IssueManagementAudit.css';
 
-const issuesData = [
-  {
-    id: '#ISS-8422',
-    thumb: 'https://lh3.googleusercontent.com/aida-public/AB6AXuD8i4v_triF3WSZr3MLRaMCMMJ1Hkeu7SlvIOCJrJH2M66GYDF-KdSSmMlXk4OlTtCZFmDIdyl9EGXqWnvn-bdcY9tLjQBVwMOd7TC76Dex6Mh3t6A9zLRaswuyMLpfxDpJQnYLVMcBA5Ppu-P-CvSynxlmv3mC_exmlE76OayN63pRsaByN2-PA_mdH6NRB3GKrkdaPAdu3OUUh_zZw-0EUx3I-85VZ3B4N8FsAD3NQxnrdpbNdV7SNQ',
-    category: 'Water Leakage',
-    location: '241 Maple Street',
-    ward: 'Ward 03',
-    priority: 'Critical',
-    priorityClass: 'priority-critical',
-    status: 'Open',
-    statusDot: 'var(--color-error)',
-    assignee: 'R. Simmons',
-    assigneeImg: 'https://lh3.googleusercontent.com/aida-public/AB6AXuAJOJo7PtB7t-vRjdUtghM7G8lHvcv7pV_vFOLD9purlrP8F1nwy-dPPFUi2w11ehN7fHF8xNvGxKKyuYixw_mACVsVIR1uP6qARwp026kcBAazx7Pr1gS3j5m2ddmZjiQxeP-G_65tBXqEm-WBSCGo7hJS05rnDal0DRiNThI1bXHFrmMNKcB7_-OUyg27OHjEY7ogl0bFKcHcxpzGLqMKIFZLoEVCSDXE858Wj2gLz_A4Nzoa_owZuA',
-    sla: '02:14:05',
-    slaClass: 'sla-critical',
-  },
-  {
-    id: '#ISS-8419',
-    thumb: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBm2ZpgGMYGvGEQgM65HKGg3CYou4UpClqopzOaOpmWqW54WhxvTve8DjIhagda1XSVG5PW03KYNA8P718LQKL-MAIIcN590y2MxEFw8BrdIQ5fd3cxnJu-MkkUPx7E9wNYeGznBLbxRvy0QN9C-2-7PWmcdr3NP7Dq80Gsaxm-UNKTyoCWyKRfAcNEDfPTU-gGN03g2cGTgcUePTBhJ0LPHg-Xs8R3QRXyvuSGw1zQymY9AV68zI6AzA',
-    category: 'Street Light',
-    location: '88 Industrial Dr',
-    ward: 'Ward 02',
-    priority: 'Medium',
-    priorityClass: 'priority-medium',
-    status: 'In Progress',
-    statusDot: 'var(--color-primary)',
-    assignee: 'L. Chen',
-    assigneeImg: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBLJ8metbB9bvS2Y2ZDpIGHYxgMNeZQY3aGMb_gJm8p9d82KdK7AF4nzWFJGjE9mr92CFw-hfFRYXZKHetWyt8Ls73J1nXSAPsaMUGXl6UPWxOXtSaUJInXdpeKvxXYCcn9AgwDa-i125L45I-IrSaUJlJj25ZXMHP1BnsDrwQq4w_xBd0VwKG5X2Ac23TRonPMjO0odvtJ8MQrUlPQCfInw5I95wri6gU2TfMan5bnWw2Y5NI3SQfZcQ',
-    sla: '18:45:12',
-    slaClass: 'sla-normal',
-  },
-  {
-    id: '#ISS-8401',
-    thumb: 'https://lh3.googleusercontent.com/aida-public/AB6AXuBYj9pGXglPfp01iL3ZUqUwaM2GYhFL-V0fVW7G3I_N8TsjVg6K7qJKtpHCWj5rUqkobiAhsHaEARm_Lb1uCGLjphTOOZUZ1jhOSwhx3196UyOXkhfdAVLk8lvKaxpdUwe7FDz2K2PLAUW9uI8OtLt72A39JsFktqihy5QnXgUg-4r0WWYHlfB9B3U0pjTPXt97lznHpwD4_n0dTFYIDSEuW6dhQMzONN1-1Wm6XL5oLiYoEehIUkktQw',
-    category: 'Pothole Repair',
-    location: '12 Central Plaza',
-    ward: 'Ward 01',
-    priority: 'High',
-    priorityClass: 'priority-high',
-    status: 'Resolved',
-    statusDot: 'var(--color-secondary)',
-    assignee: 'M. Garcia',
-    assigneeImg: 'https://lh3.googleusercontent.com/aida-public/AB6AXuB115uX2MV2Do6S0ofWfQ09WlcehD5TxkHBQHt59uB5s2qKAJDLsD4Gwo4qGmlWy7PnbgNDG-YZo2CIt9XEAVwGyKTuE7KT1iWMfIVqEmSFJy0fvKOlS5uYiuKyOOkTDLGjCpLA-MlKudn6cgJ_CwwVcEK3F4UguEvEgq2gSx9w4o0rJnoKpkI-LdF6WLHNPFDCGTqkOo1KyMXxNF1qdjtQvXehP-I6lYx02slET8g9bRCwWl0nmEeTSg',
-    sla: 'Completed',
-    slaClass: 'sla-done',
-  },
-  {
-    id: '#ISS-8395',
-    thumb: 'https://lh3.googleusercontent.com/aida-public/AB6AXuB4Tfi2FYeGjoFXf3Lq9vowF-8LCUHada-9ZA0XZH5s3g9-4a6rCsFnJ7APr0_4yoGu9hRq-3EsESQSG_H9I14M3KTpnCplGQ1s_eORlojEs26SmBDuLO0By54LLr7mAdz-2r-J461pMdKHxqHMVl1FnjN1bip5mZtpZAJy7K8Ik5sFj4PntAmNt8E6c2f1I-NmQgJGoALZFT7PhTTF_8Ap9H-AEK2vMxScdjpP5zhXaJmdRjIQOGiQEQ',
-    category: 'Waste Collection',
-    location: 'Riverside Park',
-    ward: 'Ward 03',
-    priority: 'Low',
-    priorityClass: 'priority-low',
-    status: 'Scheduled',
-    statusDot: 'var(--color-outline-variant)',
-    assignee: null,
-    sla: '36:12:44',
-    slaClass: 'sla-normal',
-  },
-];
-
 export default function IssueManagementAudit() {
+  const [issues, setIssues] = useState([]);
+  const [filteredIssues, setFilteredIssues] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState(null);
+  const [totalCount, setTotalCount] = useState(0);
+
+  // Filters
+  const [filters, setFilters] = useState({
+    department: 'All Departments',
+    status: 'All Statuses',
+    priority: 'All Priorities',
+    ward: 'All Wards',
+    search: '',
+  });
+
+  // Pagination
+  const [page, setPage] = useState(1);
+  const [rowsPerPage, setRowsPerPage] = useState(10);
+
+  // Fetch issues from API
+  const fetchIssues = useCallback(async () => {
+    setLoading(true);
+    setError(null);
+
+    try {
+      const params = {
+        limit: 100, // Fetch more for client-side filtering
+        ...(filters.department !== 'All Departments' && { department: filters.department }),
+        ...(filters.status !== 'All Statuses' && { status: filters.status }),
+        ...(filters.priority !== 'All Priorities' && { priority: filters.priority }),
+        ...(filters.ward !== 'All Wards' && { ward: filters.ward }),
+      };
+
+      const data = await api.getIssues(params);
+      const issuesData = data || [];
+
+      setIssues(issuesData);
+      setTotalCount(issuesData.length);
+      setPage(1); // Reset to first page on filter change
+    } catch (err) {
+      console.error('Fetch issues error:', err);
+      setError(err instanceof AdminApiError ? err.message : 'Failed to load issues');
+    } finally {
+      setLoading(false);
+    }
+  }, [filters]);
+
+  // Apply filters client-side (for instant feedback)
+  useEffect(() => {
+    let result = [...issues];
+
+    if (filters.search) {
+      const search = filters.search.toLowerCase();
+      result = result.filter(issue =>
+        (issue.ticketId || '').toLowerCase().includes(search) ||
+        (issue.title || '').toLowerCase().includes(search) ||
+        (issue.category || '').toLowerCase().includes(search) ||
+        (issue.locationName || '').toLowerCase().includes(search)
+      );
+    }
+
+    if (filters.department !== 'All Departments') {
+      result = result.filter(issue => issue.department === filters.department);
+    }
+
+    if (filters.status !== 'All Statuses') {
+      result = result.filter(issue => issue.status === filters.status);
+    }
+
+    if (filters.priority !== 'All Priorities') {
+      result = result.filter(issue => {
+        const priorityScore = issue.priorityScore || 0;
+        if (filters.priority === 'Critical') return priorityScore >= 4.5;
+        if (filters.priority === 'High') return priorityScore >= 3.5 && priorityScore < 4.5;
+        if (filters.priority === 'Medium') return priorityScore >= 2.5 && priorityScore < 3.5;
+        if (filters.priority === 'Low') return priorityScore < 2.5;
+        return true;
+      });
+    }
+
+    if (filters.ward !== 'All Wards') {
+      // Ward filtering would need ward data from backend
+      // For now, using pincode as proxy
+      result = result.filter(issue => issue.pincode === filters.ward);
+    }
+
+    setFilteredIssues(result);
+    setTotalCount(result.length);
+    setPage(1);
+  }, [issues, filters]);
+
+  // Pagination
+  const paginatedIssues = useMemo(() => {
+    const start = (page - 1) * rowsPerPage;
+    return filteredIssues.slice(start, start + rowsPerPage);
+  }, [filteredIssues, page, rowsPerPage]);
+
+  const totalPages = Math.ceil(totalCount / rowsPerPage) || 1;
+
+  // Fetch on mount and filter changes
+  useEffect(() => {
+    fetchIssues();
+  }, [fetchIssues]);
+
+  // Handle filter changes
+  const handleFilterChange = (key, value) => {
+    setFilters(prev => ({ ...prev, [key]: value }));
+  };
+
+  const handleSearchChange = (e) => {
+    handleFilterChange('search', e.target.value);
+  };
+
+  const clearFilters = () => {
+    setFilters({
+      department: 'All Departments',
+      status: 'All Statuses',
+      priority: 'All Priorities',
+      ward: 'All Wards',
+      search: '',
+    });
+  };
+
+  const handlePageChange = (newPage) => {
+    if (newPage >= 1 && newPage <= totalPages) {
+      setPage(newPage);
+    }
+  };
+
+  // Handle issue actions
+  const handleViewIssue = async (issueId) => {
+    try {
+      const issue = await api.getIssueById(issueId);
+      // Could open a modal or navigate to detail view
+      console.log('View issue:', issue);
+      alert(`Viewing issue ${issue.ticketId || issue._id}`);
+    } catch (err) {
+      console.error('View issue error:', err);
+    }
+  };
+
+  const handleEditIssue = async (issueId) => {
+    try {
+      const issue = await api.getIssueById(issueId);
+      console.log('Edit issue:', issue);
+      alert(`Editing issue ${issue.ticketId || issue._id}`);
+    } catch (err) {
+      console.error('Edit issue error:', err);
+    }
+  };
+
+  const handleStatusChange = async (issueId, newStatus) => {
+    try {
+      await api.updateIssueStatus(issueId, newStatus, `Status updated via admin portal`);
+      await fetchIssues(); // Refresh
+    } catch (err) {
+      console.error('Status change error:', err);
+      alert('Failed to update status');
+    }
+  };
+
+  // Format date for display
+  const formatDate = (dateString) => {
+    if (!dateString) return '-';
+    const date = new Date(dateString);
+    return date.toLocaleDateString('en-IN', {
+      day: '2-digit',
+      month: 'short',
+      year: 'numeric',
+      hour: '2-digit',
+      minute: '2-digit',
+    });
+  };
+
+  // Format SLA time
+  const formatSLA = (hours) => {
+    if (!hours && hours !== 0) return '-';
+    if (hours <= 0) return 'OVERDUE';
+    const h = Math.floor(hours);
+    const m = Math.round((hours - h) * 60);
+    return `${h}h ${m}m`;
+  };
+
+  // Get priority label and class
+  const getPriorityInfo = (priorityScore) => {
+    if (priorityScore >= 4.5) return { label: 'Critical', className: 'priority-critical' };
+    if (priorityScore >= 3.5) return { label: 'High', className: 'priority-high' };
+    if (priorityScore >= 2.5) return { label: 'Medium', className: 'priority-medium' };
+    return { label: 'Low', className: 'priority-low' };
+  };
+
+  // Get status dot color
+  const getStatusColor = (status) => {
+    const colors = {
+      'Reported': 'var(--color-primary)',
+      'Acknowledged': 'var(--color-tertiary)',
+      'Assigned': 'var(--color-secondary)',
+      'In Progress': 'var(--color-primary)',
+      'Resolved': 'var(--color-secondary)',
+      'Verified/Closed': 'var(--color-tertiary)',
+    };
+    return colors[status] || 'var(--color-outline)';
+  };
+
+  // Get SLA class
+  const getSlaClass = (issue) => {
+    if (issue.status === 'Resolved' || issue.status === 'Verified/Closed') return 'sla-done';
+    if (!issue.slaHoursRemaining || issue.slaHoursRemaining <= 0) return 'sla-critical';
+    if (issue.slaHoursRemaining <= 4) return 'sla-critical';
+    if (issue.slaHoursRemaining <= 12) return 'sla-warning';
+    return 'sla-normal';
+  };
+
+  // Get unique values for filter dropdowns
+  const departments = useMemo(() => {
+    const depts = [...new Set(issues.map(i => i.department).filter(Boolean))].sort();
+    return ['All Departments', ...depts];
+  }, [issues]);
+
+  const statuses = useMemo(() => {
+    return ['All Statuses', 'Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed'];
+  }, []);
+
+  const priorities = useMemo(() => {
+    return ['All Priorities', 'Critical', 'High', 'Medium', 'Low'];
+  }, []);
+
+  const wards = useMemo(() => {
+    const wardList = [...new Set(issues.map(i => i.pincode).filter(Boolean))].sort();
+    return ['All Wards', ...wardList.map(w => `Ward ${w.slice(-2)}`)];
+  }, [issues]);
+
+  if (loading && issues.length === 0) {
+    return (
+      <Layout>
+        <div className="issues-page loading">
+          <div className="issues-header">
+            <div className="skeleton-text medium" style={{width: '300px'}}></div>
+          </div>
+          <div className="filters-panel skeleton">
+            <div className="skeleton-text short"></div>
+          </div>
+          <div className="data-grid-wrapper">
+            <div className="data-grid-scroll">
+              <table className="data-grid">
+                <thead>
+                  <tr>
+                    <th></th><th>ID</th><th>Thumbnail</th><th>Category</th><th>Location</th>
+                    <th>Ward</th><th>Priority</th><th>Status</th><th>Assigned</th><th>SLA</th><th>Actions</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {[...Array(5)].map((_, i) => (
+                    <tr key={i} className="data-row skeleton-row">
+                      <td><div className="skeleton-checkbox"></div></td>
+                      <td><div className="skeleton-text short"></div></td>
+                      <td><div className="skeleton-thumb"></div></td>
+                      <td><div className="skeleton-text short"></div></td>
+                      <td><div className="skeleton-text medium"></div></td>
+                      <td><div className="skeleton-text short"></div></td>
+                      <td><div className="skeleton-badge"></div></td>
+                      <td><div className="skeleton-badge"></div></td>
+                      <td><div className="skeleton-assignee"></div></td>
+                      <td><div className="skeleton-text short"></div></td>
+                      <td><div className="skeleton-actions"></div></td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </Layout>
+    );
+  }
+
   return (
     <Layout>
       <div className="issues-page">
@@ -74,6 +290,10 @@ export default function IssueManagementAudit() {
             <p className="page-subtitle">Manage and monitor city infrastructure requests and alerts across all wards.</p>
           </div>
           <div className="header-actions">
+            <button className="btn-outline" onClick={() => fetchIssues()}>
+              <span className="material-symbols-outlined">refresh</span>
+              <span className="btn-text">Refresh</span>
+            </button>
             <button className="btn-outline">
               <span className="material-symbols-outlined">upload</span>
               <span className="btn-text">Export CSV</span>
@@ -85,52 +305,57 @@ export default function IssueManagementAudit() {
           </div>
         </div>
 
+        {error && (
+          <div className="error-banner">
+            <span className="material-symbols-outlined">error</span>
+            <span>{error}</span>
+            <button className="retry-btn" onClick={fetchIssues}>Retry</button>
+          </div>
+        )}
+
         {/* Filters */}
         <div className="filters-panel">
           <div className="filters-grid">
+            <div className="filter-group search-group">
+              <label className="filter-label">Search</label>
+              <div className="search-input-wrapper">
+                <span className="material-symbols-outlined search-icon">search</span>
+                <input
+                  className="filter-search"
+                  placeholder="Search by ID, title, category, location..."
+                  type="text"
+                  value={filters.search}
+                  onChange={handleSearchChange}
+                />
+              </div>
+            </div>
             <div className="filter-group">
               <label className="filter-label">Department</label>
-              <select className="filter-select">
-                <option>All Departments</option>
-                <option>Sanitation</option>
-                <option>Public Works</option>
-                <option>Transport</option>
-                <option>Water & Sewage</option>
+              <select className="filter-select" value={filters.department} onChange={(e) => handleFilterChange('department', e.target.value)}>
+                {departments.map(d => <option key={d} value={d}>{d}</option>)}
               </select>
             </div>
             <div className="filter-group">
               <label className="filter-label">Status</label>
-              <select className="filter-select">
-                <option>All Statuses</option>
-                <option>Open</option>
-                <option>In Progress</option>
-                <option>Resolved</option>
-                <option>Escalated</option>
+              <select className="filter-select" value={filters.status} onChange={(e) => handleFilterChange('status', e.target.value)}>
+                {statuses.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
             <div className="filter-group">
               <label className="filter-label">Priority</label>
-              <select className="filter-select">
-                <option>All Priorities</option>
-                <option>Critical</option>
-                <option>High</option>
-                <option>Medium</option>
-                <option>Low</option>
+              <select className="filter-select" value={filters.priority} onChange={(e) => handleFilterChange('priority', e.target.value)}>
+                {priorities.map(p => <option key={p} value={p}>{p}</option>)}
               </select>
             </div>
             <div className="filter-group">
               <label className="filter-label">Ward</label>
-              <select className="filter-select">
-                <option>All Wards</option>
-                <option>Ward 01 (Central)</option>
-                <option>Ward 02 (Industrial)</option>
-                <option>Ward 03 (Residential)</option>
+              <select className="filter-select" value={filters.ward} onChange={(e) => handleFilterChange('ward', e.target.value)}>
+                {wards.map(w => <option key={w} value={w}>{w}</option>)}
               </select>
             </div>
           </div>
           <div className="filter-actions">
-            <button className="btn-text-primary">Clear Filters</button>
-            <button className="btn-primary">Apply Filters</button>
+            <button className="btn-text-primary" onClick={clearFilters}>Clear Filters</button>
           </div>
         </div>
 
@@ -154,44 +379,80 @@ export default function IssueManagementAudit() {
                 </tr>
               </thead>
               <tbody>
-                {issuesData.map((row) => (
-                  <tr key={row.id} className="data-row">
-                    <td><input type="checkbox" /></td>
-                    <td className="cell-id">{row.id}</td>
-                    <td><img className="issue-thumb" src={row.thumb} alt={row.category} /></td>
-                    <td>{row.category}</td>
-                    <td>{row.location}</td>
-                    <td className="cell-ward">{row.ward}</td>
-                    <td><span className={`issue-priority ${row.priorityClass}`}>{row.priority}</span></td>
-                    <td>
-                      <span className="status-indicator">
-                        <span className="status-dot" style={{backgroundColor: row.statusDot}}></span>
-                        {row.status}
-                      </span>
-                    </td>
-                    <td>
-                      {row.assignee ? (
-                        <div className="assignee-info">
-                          <img className="assignee-thumb" src={row.assigneeImg} alt={row.assignee} />
-                          <span>{row.assignee}</span>
+                {paginatedIssues.length > 0 ? paginatedIssues.map((issue) => {
+                  const priorityInfo = getPriorityInfo(issue.priorityScore);
+                  const statusColor = getStatusColor(issue.status);
+                  const slaClass = getSlaClass(issue);
+                  const slaText = issue.status === 'Resolved' || issue.status === 'Verified/Closed'
+                    ? 'Completed'
+                    : formatSLA(issue.slaHoursRemaining);
+
+                  return (
+                    <tr key={issue._id || issue.ticketId} className="data-row">
+                      <td><input type="checkbox" /></td>
+                      <td className="cell-id">{issue.ticketId || issue._id}</td>
+                      <td>
+                        {issue.photoUrl ? (
+                          <img className="issue-thumb" src={issue.photoUrl} alt={issue.category} />
+                        ) : (
+                          <div className="issue-thumb placeholder">
+                            <span className="material-symbols-outlined">image</span>
+                          </div>
+                        )}
+                      </td>
+                      <td>{issue.category}</td>
+                      <td>{issue.locationName}</td>
+                      <td className="cell-ward">{issue.pincode ? `Ward ${issue.pincode.slice(-2)}` : '-'}</td>
+                      <td><span className={`issue-priority ${priorityInfo.className}`}>{priorityInfo.label}</span></td>
+                      <td>
+                        <span className="status-indicator">
+                          <span className="status-dot" style={{backgroundColor: statusColor}}></span>
+                          {issue.status}
+                        </span>
+                      </td>
+                      <td>
+                        {issue.assignedWorker ? (
+                          <div className="assignee-info">
+                            <div className="assignee-avatar">
+                              {issue.assignedWorker.avatarUrl ? (
+                                <img src={issue.assignedWorker.avatarUrl} alt={issue.assignedWorker.name} />
+                              ) : (
+                                issue.assignedWorker.name?.charAt(0)
+                              )}
+                            </div>
+                            <span>{issue.assignedWorker.name}</span>
+                          </div>
+                        ) : (
+                          <div className="assignee-info">
+                            <span className="unassigned-badge">UN</span>
+                            <span className="unassigned-text">Unassigned</span>
+                          </div>
+                        )}
+                      </td>
+                      <td className={slaClass}>{slaText}</td>
+                      <td className="col-actions">
+                        <div className="action-btns">
+                          <button className="action-btn" onClick={() => handleViewIssue(issue._id || issue.ticketId)} title="View">
+                            <span className="material-symbols-outlined">visibility</span>
+                          </button>
+                          <button className="action-btn" onClick={() => handleEditIssue(issue._id || issue.ticketId)} title="Edit">
+                            <span className="material-symbols-outlined">edit</span>
+                          </button>
+                          <button className="action-btn" title="More">
+                            <span className="material-symbols-outlined">more_vert</span>
+                          </button>
                         </div>
-                      ) : (
-                        <div className="assignee-info">
-                          <span className="unassigned-badge">UN</span>
-                          <span className="unassigned-text">Unassigned</span>
-                        </div>
-                      )}
-                    </td>
-                    <td className={row.slaClass}>{row.sla}</td>
-                    <td className="col-actions">
-                      <div className="action-btns">
-                        <button className="action-btn"><span className="material-symbols-outlined">visibility</span></button>
-                        <button className="action-btn"><span className="material-symbols-outlined">edit</span></button>
-                        <button className="action-btn"><span className="material-symbols-outlined">more_vert</span></button>
-                      </div>
+                      </td>
+                    </tr>
+                  );
+                }) : (
+                  <tr>
+                    <td colSpan="11" className="no-data">
+                      <span className="material-symbols-outlined">inbox</span>
+                      <p>No issues found matching your filters</p>
                     </td>
                   </tr>
-                ))}
+                )}
               </tbody>
             </table>
           </div>
@@ -199,23 +460,35 @@ export default function IssueManagementAudit() {
           {/* Pagination */}
           <div className="pagination-bar">
             <div className="pagination-info">
-              Showing <strong>1 - 4</strong> of <strong>1,248</strong> issues
+              Showing <strong>{totalCount > 0 ? (page - 1) * rowsPerPage + 1 : 0}</strong> - <strong>{Math.min(page * rowsPerPage, totalCount)}</strong> of <strong>{totalCount}</strong> issues
             </div>
             <div className="pagination-controls">
               <div className="rows-per-page">
                 <span>Rows per page:</span>
-                <select className="pagination-select">
-                  <option>10</option>
-                  <option>20</option>
-                  <option>50</option>
+                <select className="pagination-select" value={rowsPerPage} onChange={(e) => setRowsPerPage(Number(e.target.value))}>
+                  <option value={10}>10</option>
+                  <option value={20}>20</option>
+                  <option value={50}>50</option>
                 </select>
               </div>
               <div className="page-nav">
-                <button className="page-btn" disabled><span className="material-symbols-outlined">first_page</span></button>
-                <button className="page-btn" disabled><span className="material-symbols-outlined">chevron_left</span></button>
-                <span className="current-page">1</span>
-                <button className="page-btn"><span className="material-symbols-outlined">chevron_right</span></button>
-                <button className="page-btn"><span className="material-symbols-outlined">last_page</span></button>
+                <button className="page-btn" disabled={page === 1} onClick={() => handlePageChange(page - 1)}>
+                  <span className="material-symbols-outlined">chevron_left</span>
+                </button>
+                <span className="current-page">
+                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
+                    <button
+                      key={p}
+                      className={`page-number ${page === p ? 'active' : ''}`}
+                      onClick={() => handlePageChange(p)}
+                    >
+                      {p}
+                    </button>
+                  ))}
+                </span>
+                <button className="page-btn" disabled={page === totalPages} onClick={() => handlePageChange(page + 1)}>
+                  <span className="material-symbols-outlined">chevron_right</span>
+                </button>
               </div>
             </div>
           </div>

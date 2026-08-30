@@ -15,10 +15,13 @@ const isValidPincode = (pincode) => /^[1-9][0-9]{5}$/.test(String(pincode || '')
 
 // Standard error helper: sets the response status + a machine-readable code,
 // then throws so the repo's error middleware emits { error: { code, message } }.
-function fail(res, status, code, message) {
+// Optional `extras` (e.g. { attemptsLeft }) are carried on the error and
+// forwarded by the error middleware as additive fields on the payload.
+function fail(res, status, code, message, extras) {
   res.status(status);
   const err = new Error(message);
   err.code = code;
+  if (extras) Object.assign(err, extras);
   throw err;
 }
 

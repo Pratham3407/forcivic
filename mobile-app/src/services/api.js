@@ -54,6 +54,7 @@ async function request(endpoint, { method = 'GET', body, form } = {}) {
     err.status = res.status;
     err.code = json?.error?.code || 'HTTP_ERROR';
     if (json?.error?.retryAfter) err.retryAfter = json.error.retryAfter;
+    if (json?.error?.attemptsLeft !== undefined) err.attemptsLeft = json.error.attemptsLeft;
     throw err;
   }
 

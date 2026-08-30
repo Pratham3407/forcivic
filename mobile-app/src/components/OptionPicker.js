@@ -23,7 +23,7 @@ export default function OptionPicker({
         <TouchableOpacity style={styles.sheet} activeOpacity={1}>
           <View style={styles.sheetHeader}>
             <Text style={styles.sheetTitle}>{title}</Text>
-            <TouchableOpacity onPress={onClose} hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}>
+            <TouchableOpacity onPress={onClose} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
               <Icon name="close" size={18} color={COLORS.onSurfaceVariant} />
             </TouchableOpacity>
           </View>

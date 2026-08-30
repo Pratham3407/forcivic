@@ -62,7 +62,7 @@ function VideoEvidence({ item }) {
         <View style={[styles.fieldPhoto, SHADOWS.card, styles.videoPlaceholder]}>
           <Icon name="error_outline" size={28} color={COLORS.onSurfaceVariant} />
           <Text style={styles.videoErrorText}>{t('detail.videoError')}</Text>
-          <TouchableOpacity onPress={stopPlayback} activeOpacity={0.7}>
+          <TouchableOpacity onPress={stopPlayback} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
             <Text style={styles.videoBackText}>{t('detail.videoBackToPoster')}</Text>
           </TouchableOpacity>
         </View>
@@ -90,6 +90,7 @@ function VideoEvidence({ item }) {
         setPlaying(true);
         player.play();
       }}
+      hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
     >
       {item.thumbnailUrl && !thumbFailed ? (
         <Image
@@ -208,13 +209,13 @@ export default function IssueDetailScreen({
       {/* Top Bar */}
       <View style={styles.topBar}>
         <View style={styles.topBarLeft}>
-          <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.backBtn} onPress={onBack} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Icon name="arrow_back" size={22} color={COLORS.onSurfaceVariant} />
           </TouchableOpacity>
           <Text style={styles.topBarTitle}>{t('tabs.issues')}</Text>
         </View>
         <View style={styles.topBarRight}>
-          <TouchableOpacity style={styles.iconBtn} onPress={() => setFlagVisible(true)} activeOpacity={0.7}>
+          <TouchableOpacity style={styles.iconBtn} onPress={() => setFlagVisible(true)} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
             <Icon name="flag" size={20} color={COLORS.onSurfaceVariant} />
           </TouchableOpacity>
         </View>
@@ -239,6 +240,7 @@ export default function IssueDetailScreen({
             style={[styles.engageBtn, upvoted && { backgroundColor: COLORS.primaryFixed }]}
             onPress={() => onUpvote && onUpvote(targetId)}
             activeOpacity={0.75}
+            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
             <Icon name="thumb_up" size={18} color={upvoted ? COLORS.primary : COLORS.onSurfaceVariant} />
             <Text style={[styles.engageText, upvoted && { color: COLORS.primary, fontWeight: '700' }]}>
@@ -415,6 +417,7 @@ export default function IssueDetailScreen({
               onPress={handleSend}
               disabled={!commentText.trim() || sendingComment}
               activeOpacity={0.85}
+              hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
               <Icon name="send" size={18} color={COLORS.onPrimary} />
             </TouchableOpacity>

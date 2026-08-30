@@ -46,7 +46,7 @@ export default function FlagModal({ visible, issueTitle, onClose, onSubmit, subm
           <View style={styles.handle} />
           <View style={styles.header}>
             <Text style={styles.title}>{t('detail.flagThisIssue')}</Text>
-            <TouchableOpacity onPress={onClose} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <TouchableOpacity onPress={onClose} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
               <Icon name="close" size={20} color={COLORS.onSurfaceVariant} />
             </TouchableOpacity>
           </View>

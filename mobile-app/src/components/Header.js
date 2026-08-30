@@ -14,7 +14,7 @@ export default function Header({ pincode = '', userName = '', onOpenNotification
         {pincode ? <Text style={styles.pincode}>• {pincode}</Text> : null}
       </View>
       {userName ? <Text style={styles.userName} numberOfLines={1}>{userName}</Text> : null}
-      <TouchableOpacity style={styles.notifBtn} onPress={onOpenNotifications} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+      <TouchableOpacity style={styles.notifBtn} onPress={onOpenNotifications} activeOpacity={0.7} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
         <Icon name="notifications" size={22} color={COLORS.onSurfaceVariant} />
       </TouchableOpacity>
     </View>

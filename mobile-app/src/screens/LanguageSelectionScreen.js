@@ -29,6 +29,7 @@ export default function LanguageSelectionScreen({ onSelect, titleKey }) {
                 style={styles.langRow}
                 onPress={() => onSelect(code)}
                 activeOpacity={0.75}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
               >
                 <View style={styles.langCircle}>
                   <Text style={styles.langCircleText}>{code.toUpperCase()}</Text>

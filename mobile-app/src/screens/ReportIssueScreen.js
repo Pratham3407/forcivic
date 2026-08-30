@@ -1,18 +1,21 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Switch, Image, Alert, ActivityIndicator } from 'react-native';
+import React, { useState, useEffect, useRef } from 'react';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Switch, Image, Alert, ActivityIndicator, Animated, Platform } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { getThumbnailAsync } from 'expo-video-thumbnails';
+import MapView from '../components/MapViewShim';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import StatusBadge from '../components/StatusBadge';
-import { CATEGORIES, calculatePriorityScore, MEDIA_LIMITS } from '../shared/constants';
-import { isValidTitle, isValidDescription, isValidLocationName, isValidPincode } from '../utils/validation';
+import { CATEGORIES, calculatePriorityScore, MEDIA_LIMITS, POINTS } from '../shared/constants';
+import { isValidDescription, isValidLocationName, isValidPincode } from '../utils/validation';
 import { findDuplicateIssues } from '../utils/duplicateDetection';
 import { api } from '../services/api';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
 
 const MAX_MEDIA = MEDIA_LIMITS?.MAX_FILES || 6;
+const TOTAL_STEPS = 5;
+const IS_WEB = Platform.OS === 'web';
 
 function isVideoAsset(asset) {
   const mime = asset?.mimeType || '';
@@ -64,6 +67,51 @@ function LocalVideoThumb({ uri, fallbackIcon = 'video_library' }) {
   );
 }
 
+function localizedTimeAgo(iso, t) {
+  if (!iso) return '';
+  const diff = Date.now() - new Date(iso).getTime();
+  if (diff < 60 * 1000) return t('feed.justNow');
+  if (diff < 60 * 60 * 1000) return t('feed.minutesAgo', { n: Math.floor(diff / 60000) });
+  if (diff < 24 * 60 * 60 * 1000) return t('feed.hoursAgo', { n: Math.floor(diff / 3600000) });
+  return t('feed.daysAgo', { n: Math.floor(diff / 86400000) });
+}
+
+const formatDistance = (meters) =>
+  meters >= 1000 ? `~${(meters / 1000).toFixed(1)} km` : `~${meters} m`;
+
+// Slow pulsing glow for the "AI is scanning" header on the duplicate step.
+function PulseRing({ children }) {
+  const anim = useRef(new Animated.Value(0.7)).current;
+  useEffect(() => {
+    const loop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(anim, { toValue: 1, duration: 900, useNativeDriver: true }),
+        Animated.timing(anim, { toValue: 0.7, duration: 900, useNativeDriver: true }),
+      ])
+    );
+    loop.start();
+    return () => loop.stop();
+  }, [anim]);
+  return <Animated.View style={{ opacity: anim }}>{children}</Animated.View>;
+}
+
+// Zoom-in check/thumb badge shown on the submitted/joined success screens.
+function SuccessBadge({ icon, color = COLORS.primary }) {
+  const scale = useRef(new Animated.Value(0.4)).current;
+  const opacity = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.parallel([
+      Animated.spring(scale, { toValue: 1, friction: 4, tension: 24, useNativeDriver: true }),
+      Animated.timing(opacity, { toValue: 1, duration: 250, useNativeDriver: true }),
+    ]).start();
+  }, [scale, opacity]);
+  return (
+    <Animated.View style={[styles.successBadge, { backgroundColor: color, opacity, transform: [{ scale }] }]}>
+      <Icon name={icon} size={34} color={COLORS.onPrimary} />
+    </Animated.View>
+  );
+}
+
 export default function ReportIssueScreen({
   existingIssues = [],
   userName = '',
@@ -75,11 +123,13 @@ export default function ReportIssueScreen({
   onSubmitReport,
   onUpvoteIssue = null,
   onCancel,
+  onDone,
+  onViewIssue = null,
+  aiCategorySuggestion = null,
 }) {
   const { t } = useI18n();
-  const [step, setStep] = useState(1); // 1: Category, 2: Details+Evidence, 3: Location, 4: Review
-  const [category, setCategory] = useState(CATEGORIES[0]);
-  const [title, setTitle] = useState('');
+  const [step, setStep] = useState(1); // 1: Evidence, 2: Category, 3: Location & Details, 4: Duplicate Check, 5: Review
+  const [category, setCategory] = useState(null);
   const [description, setDescription] = useState('');
   const [isSafetyHazard, setIsSafetyHazard] = useState(false);
   const [media, setMedia] = useState([]); // picked assets { uri, fileName, mimeType, type }
@@ -87,10 +137,13 @@ export default function ReportIssueScreen({
   const [pincode, setPincode] = useState(defaultPincode);
   const [errors, setErrors] = useState({});
   const [duplicates, setDuplicates] = useState([]);
-  const [mergedIssueId, setMergedIssueId] = useState(null);
+  const [joiningId, setJoiningId] = useState(null);
   const [uploading, setUploading] = useState(false);
   const [uploadDone, setUploadDone] = useState(0);
   const [uploadTotal, setUploadTotal] = useState(0);
+  const [submitting, setSubmitting] = useState(false);
+  const [success, setSuccess] = useState(null); // null | { type: 'submitted', issue } | { type: 'joined', issue }
+  const addressAttempted = useRef(false);
 
   const clearError = (key) => setErrors((prev) => ({ ...prev, [key]: undefined }));
 
@@ -114,6 +167,35 @@ export default function ReportIssueScreen({
     ? t('report.locationStatusRequesting')
     : t('report.locationStatusDetect');
 
+  // Auto-fill the street address + pincode from GPS once, when the user has not
+  // typed an address yet. Never stomps on manual input.
+  useEffect(() => {
+    if (!coordinates || addressAttempted.current || locationName) return;
+    addressAttempted.current = true;
+    let cancelled = false;
+    api
+      .reverseGeocode(coordinates.latitude, coordinates.longitude)
+      .then((res) => {
+        if (cancelled || !res || res.error) return;
+        const a = res.address || {};
+        const parts = [
+          a.road || a.pedestrian || a.footway,
+          a.suburb || a.neighbourhood || a.hamlet,
+          a.city || a.town || a.village,
+          a.state,
+        ].filter(Boolean);
+        const addr = parts.join(', ');
+        if (addr) setLocationName(addr.slice(0, 140));
+        if (res.pincode && /^\d{6}$/.test(String(res.pincode))) {
+          setPincode((prev) => prev || String(res.pincode));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [coordinates, locationName]);
+
   const addPickedAssets = (assets) => {
     if (!assets || assets.length === 0) return;
     setMedia((prev) => {
@@ -136,7 +218,7 @@ export default function ReportIssueScreen({
 
   const pickFromLibrary = async () => {
     const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.All,
+      mediaTypes: ImagePicker.MediaType.All,
       allowsMultipleSelection: true,
       selectionLimit: MAX_MEDIA,
       quality: 0.7,
@@ -146,7 +228,7 @@ export default function ReportIssueScreen({
 
   const takePhoto = async () => {
     const res = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      mediaTypes: ImagePicker.MediaType.Images,
       quality: 0.7,
     });
     if (!res.canceled) addPickedAssets(res.assets);
@@ -154,62 +236,66 @@ export default function ReportIssueScreen({
 
   const recordVideo = async () => {
     const res = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Videos,
+      mediaTypes: ImagePicker.MediaType.Videos,
     });
     if (!res.canceled) addPickedAssets(res.assets);
   };
 
   const removeMedia = (index) => setMedia((prev) => prev.filter((_, i) => i !== index));
 
-  const handleNext = () => {
-    const nextErrors = {};
-    if (step === 2) {
-      if (!isValidTitle(title)) nextErrors.title = t('report.titleError');
-      if (!isValidDescription(description)) nextErrors.description = t('report.descriptionError');
-    } else if (step === 3) {
-      if (!isValidLocationName(locationName)) nextErrors.locationName = t('report.landmarkError');
-      if (!isValidPincode(pincode)) nextErrors.pincode = t('report.pincodeError');
+  // "AI Suggestion" banner on the category step is a designed shell: it only
+  // renders once a real photo->category recommendation is available (the model
+  // is wired in via the aiCategorySuggestion prop at a later milestone).
+  let aiLabel = '';
+  if (aiCategorySuggestion) {
+    const sugg = typeof aiCategorySuggestion === 'string'
+      ? aiCategorySuggestion
+      : aiCategorySuggestion.categoryId || aiCategorySuggestion.label || '';
+    if (sugg) {
+      const match = CATEGORIES.find((c) => c.id === sugg);
+      aiLabel = match ? categoryLabel(t, match.id) : sugg;
     }
-    setErrors(nextErrors);
-    if (Object.keys(nextErrors).length === 0) {
-      if (step === 3) {
-        setDuplicates(
-          findDuplicateIssues({ categoryId: category.id, pincode, coordinates }, existingIssues)
-        );
-      }
-      setStep(step + 1);
-    }
-  };
+  }
 
-  const handleUpvoteDuplicate = (dupIssue) => {
-    const targetId = dupIssue.ticketId || dupIssue._id || dupIssue.id;
-    if (!targetId || !onUpvoteIssue) return;
-    setMergedIssueId(targetId);
-    onUpvoteIssue(targetId, { asDuplicate: true });
-  };
-
-  const calculatedScore = calculatePriorityScore({
-    categorySeverity: category?.severityScore || 3.0,
-    upvotes: 1,
-    duplicateReports: 1,
-    proximitySensitiveSite: false,
-    hoursOpen: 0,
-    isSafetyHazard,
-  });
-
-  const handleSubmit = async () => {
+  const handleNextFromLocation = () => {
     const nextErrors = {};
-    if (!isValidTitle(title)) nextErrors.title = t('report.titleError');
-    if (!isValidDescription(description)) nextErrors.description = t('report.descriptionError');
     if (!isValidLocationName(locationName)) nextErrors.locationName = t('report.landmarkError');
     if (!isValidPincode(pincode)) nextErrors.pincode = t('report.pincodeError');
+    if (!isValidDescription(description)) nextErrors.description = t('report.descriptionError');
     setErrors(nextErrors);
-    if (Object.keys(nextErrors).length > 0) {
-      setStep(Object.keys(nextErrors).some((k) => k === 'title' || k === 'description') ? 2 : 3);
-      return;
-    }
+    if (Object.keys(nextErrors).length > 0) return;
 
-    // Upload evidence first (photos/videos). One failure = no report submitted.
+    const found = findDuplicateIssues({ categoryId: category.id, pincode, coordinates }, existingIssues);
+    setDuplicates(found);
+    setStep(found.length > 0 ? 4 : 5);
+  };
+
+  const handleBack = () => {
+    if (step === 1) {
+      if (onCancel) onCancel();
+    } else if (step === 5) {
+      setStep(3); // "Edit Details" behaviour from review
+    } else {
+      setStep(step - 1);
+    }
+  };
+
+  const handleJoin = async (dup) => {
+    const targetId = dup.ticketId || dup._id || dup.id;
+    if (!targetId || !onUpvoteIssue) return;
+    setJoiningId(targetId);
+    try {
+      await onUpvoteIssue(targetId, { asDuplicate: true });
+      setSuccess({ type: 'joined', issue: dup });
+    } catch (err) {
+      Alert.alert(t('common.error'), err?.message || t('common.error'));
+    } finally {
+      setJoiningId(null);
+    }
+  };
+
+  const handleSubmit = async () => {
+    setSubmitting(true);
     let uploadedMedia = [];
     if (media.length > 0) {
       setUploading(true);
@@ -225,21 +311,31 @@ export default function ReportIssueScreen({
         uploadedMedia = res?.files || [];
       } catch (err) {
         setUploading(false);
+        setSubmitting(false);
         Alert.alert(t('common.error'), err?.message || 'Evidence upload failed.');
         return;
       } finally {
         setUploadDone(media.length);
+        setUploading(false);
       }
-      setUploading(false);
     }
+
+    const calculatedScore = calculatePriorityScore({
+      categorySeverity: category?.severityScore || 3.0,
+      upvotes: 1,
+      duplicateReports: 1,
+      proximitySensitiveSite: false,
+      hoursOpen: 0,
+      isSafetyHazard,
+    });
 
     const newIssue = {
       category: category.name,
       categoryId: category.id,
-      title: title || `${category.name} Issue`,
+      title: `${categoryLabel(t, category.id)} Issue`,
       description: description || '',
-      locationName: locationName,
-      pincode: pincode,
+      locationName: locationName || '',
+      pincode: pincode || '',
       latitude: coordinates ? coordinates.latitude : undefined,
       longitude: coordinates ? coordinates.longitude : undefined,
       media: uploadedMedia,
@@ -251,51 +347,179 @@ export default function ReportIssueScreen({
       slaHoursRemaining: category.slaHours,
       reportedAt: 'Just now',
     };
-    onSubmitReport(newIssue);
+
+    try {
+      const saved = await onSubmitReport(newIssue);
+      setSuccess({ type: 'submitted', issue: saved || newIssue });
+    } catch (err) {
+      Alert.alert(t('common.error'), err?.message || 'Report failed to save.');
+    } finally {
+      setSubmitting(false);
+    }
   };
 
+  const stepLabel = {
+    1: t('report.evidenceStepLabel'),
+    2: t('report.categoryStepLabel'),
+    3: t('report.locationStepLabel'),
+    4: t('report.duplicateStepLabel'),
+    5: t('report.reviewStepLabel'),
+  }[success ? 5 : step];
+
+  // ---------- Success screens (submitted / joined) ----------
+  if (success) {
+    const submitted = success.type === 'submitted';
+    const issue = success.issue || {};
+    const tracking = issue.ticketId || issue._id || issue.id || '';
+    return (
+      <View style={styles.root}>
+        <View style={styles.topHeader}>
+          <View style={{ width: 40 }} />
+          <View style={styles.headerTitleContainer}>
+            <Text style={styles.headerTitle}>{t('report.title')}</Text>
+          </View>
+          <TouchableOpacity style={styles.cancelBtn} onPress={() => onDone && onDone()} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <Icon name="close" size={20} color={COLORS.onSurfaceVariant} />
+          </TouchableOpacity>
+        </View>
+        <ScrollView contentContainerStyle={styles.successContent} showsVerticalScrollIndicator={false}>
+          <SuccessBadge icon={submitted ? 'check' : 'thumb_up'} color={submitted ? COLORS.primary : COLORS.secondary} />
+          <Text style={styles.successTitle}>{submitted ? t('report.submittedTitle') : t('report.joinedTitle')}</Text>
+          <Text style={styles.successSub}>
+            {submitted ? t('report.submittedSub') : t('report.joinedSub', { points: POINTS.UPVOTE })}
+          </Text>
+          {tracking ? (
+            <View style={styles.trackingCard}>
+              <Text style={styles.trackingLabel}>{t('report.trackingId')}</Text>
+              <Text style={styles.trackingValue}>#{tracking}</Text>
+              <Text style={styles.trackingHint}>{t('report.trackingHint')}</Text>
+            </View>
+          ) : null}
+          <TouchableOpacity style={[styles.fullBtn, styles.successGhost, { backgroundColor: submitted ? COLORS.primary : COLORS.secondary }]} onPress={() => onViewIssue && onViewIssue(issue)}>
+            <Icon name="location_on" size={16} color={COLORS.onPrimary} />
+            <Text style={styles.nextBtnText}>{t('report.trackProgress')}</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={[styles.fullBtnOutline, styles.successGhost]} onPress={() => onDone && onDone()}>
+            <Text style={styles.outlineBtnText}>{t('report.returnHome')}</Text>
+          </TouchableOpacity>
+        </ScrollView>
+      </View>
+    );
+  }
+
+  // ---------- In-flow header (back / previous + close) ----------
   return (
     <View style={styles.root}>
-      {/* Step Header */}
       <View style={styles.topHeader}>
-        <TouchableOpacity style={styles.cancelBtn} onPress={onCancel}>
-          <Icon name="arrow_back" size={20} color={COLORS.onSurfaceVariant} />
-        </TouchableOpacity>
+        {step > 1 ? (
+          <TouchableOpacity style={styles.cancelBtn} onPress={handleBack} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <Icon name="arrow_back" size={20} color={COLORS.onSurfaceVariant} />
+          </TouchableOpacity>
+        ) : (
+          <TouchableOpacity style={styles.cancelBtn} onPress={onCancel} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <Icon name="close" size={20} color={COLORS.onSurfaceVariant} />
+          </TouchableOpacity>
+        )}
         <View style={styles.headerTitleContainer}>
           <Text style={styles.headerTitle}>{t('report.title')}</Text>
-          <Text style={styles.headerSub}>{t('report.stepOf', { step, total: 4 })}</Text>
+          <Text style={styles.headerSub}>{t('report.stepOf', { step, total: TOTAL_STEPS })} · {stepLabel}</Text>
         </View>
-        <View style={{ width: 40 }} />
+        {step > 1 ? (
+          <TouchableOpacity style={styles.cancelBtn} onPress={onCancel} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <Icon name="close" size={20} color={COLORS.onSurfaceVariant} />
+          </TouchableOpacity>
+        ) : (
+          <View style={{ width: 40 }} />
+        )}
       </View>
 
-      {/* Progress Stepper Bar */}
       <View style={styles.progressBarBg}>
-        <View style={[styles.progressBarFill, { width: `${(step / 4) * 100}%` }]} />
+        <View style={[styles.progressBarFill, { width: `${((success ? 5 : step) / TOTAL_STEPS) * 100}%` }]} />
       </View>
 
       <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+        {/* Step 1 — Add Evidence */}
         {step === 1 && (
           <View style={styles.stepContainer}>
-            <Text style={styles.stepHeading}>{t('report.categoryStepTitle')}</Text>
-            <Text style={styles.stepSub}>{t('report.categoryStepSub')}</Text>
+            {media.length > 0 && (
+              <View style={styles.mediaGrid}>
+                {media.map((m, idx) => (
+                  <View key={`${m.uri}-${idx}`} style={styles.mediaTile}>
+                    {isVideoAsset(m) ? (
+                      <View style={styles.videoTileWrap}>
+                        <LocalVideoThumb uri={m.uri} />
+                        <View style={styles.playBadge} pointerEvents="none">
+                          <Icon name="play_arrow" size={16} color={COLORS.onError} />
+                        </View>
+                      </View>
+                    ) : (
+                      <Image source={{ uri: m.uri }} style={styles.mediaImage} resizeMode="cover" />
+                    )}
+                    <TouchableOpacity style={styles.mediaRemove} onPress={() => removeMedia(idx)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+                      <Icon name="close" size={14} color={COLORS.onError} />
+                    </TouchableOpacity>
+                  </View>
+                ))}
+              </View>
+            )}
+
+            <View style={styles.viewfinder}>
+              <View style={[styles.corner, styles.cornerTL]} />
+              <View style={[styles.corner, styles.cornerTR]} />
+              <View style={[styles.corner, styles.cornerBL]} />
+              <View style={[styles.corner, styles.cornerBR]} />
+              <Text style={styles.crosshair}>+</Text>
+              <Text style={styles.viewfinderHint}>{t('report.cameraCenterHint')}</Text>
+            </View>
+
+            <View style={styles.captureRow}>
+              <TouchableOpacity style={styles.captureSide} onPress={pickFromLibrary} activeOpacity={0.7}>
+                <Icon name="photo_library" size={22} color={COLORS.onSurfaceVariant} />
+                <Text style={styles.captureLabel}>{t('report.chooseFromLibrary')}</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.shutter} onPress={takePhoto} activeOpacity={0.85}>
+                <View style={styles.shutterInner} />
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.captureSide} onPress={recordVideo} activeOpacity={0.7}>
+                <Icon name="videocam" size={22} color={COLORS.onSurfaceVariant} />
+                <Text style={styles.captureLabel}>{t('report.takeVideo')}</Text>
+              </TouchableOpacity>
+            </View>
+          </View>
+        )}
+
+        {/* Step 2 — Select Category */}
+        {step === 2 && (
+          <View style={styles.stepContainer}>
+            {aiLabel ? (
+              <View style={styles.aiBanner}>
+                <View style={styles.aiBannerIcon}>
+                  <Icon name="auto_awesome" size={18} color={COLORS.primary} />
+                </View>
+                <Text style={styles.aiBannerText}>{t('report.aiSuggestion', { category: aiLabel })}</Text>
+              </View>
+            ) : null}
+            <Text style={styles.stepHeading}>{t('report.categoryQuestion')}</Text>
+            <Text style={styles.stepSub}>{t('report.categoryRouteSub')}</Text>
             <View style={styles.categoryGrid}>
               {CATEGORIES.map((cat) => {
-                const isSelected = category.id === cat.id;
+                const isSelected = category && category.id === cat.id;
                 return (
                   <TouchableOpacity
                     key={cat.id}
-                    style={[styles.catCard, isSelected && styles.catCardSelected]}
+                    style={[styles.catTile, isSelected && styles.catTileSelected]}
                     onPress={() => setCategory(cat)}
-                    activeOpacity={0.8}
+                    activeOpacity={0.75}
                   >
-                    <View style={[styles.catIconCircle, isSelected && styles.catIconCircleSelected]}>
-                      <Icon name={cat.icon} size={20} color={isSelected ? COLORS.onPrimary : COLORS.primary} />
-                    </View>
-                    <View style={styles.catTextContainer}>
-                      <Text style={[styles.catName, isSelected && styles.catNameSelected]}>{categoryLabel(t, cat.id)}</Text>
-                      <Text style={styles.catExamples} numberOfLines={1}>{cat.examples}</Text>
-                    </View>
-                    {isSelected && <Icon name="check_circle" size={20} color={COLORS.primary} />}
+                    {isSelected && (
+                      <View style={styles.catCheck}>
+                        <Icon name="check" size={12} color={COLORS.onPrimary} />
+                      </View>
+                    )}
+                    <Icon name={cat.icon} size={30} color={isSelected ? COLORS.primary : COLORS.onSurfaceVariant} />
+                    <Text style={[styles.catTileLabel, isSelected && styles.catTileLabelSelected]} numberOfLines={2}>
+                      {categoryLabel(t, cat.id)}
+                    </Text>
                   </TouchableOpacity>
                 );
               })}
@@ -303,148 +527,42 @@ export default function ReportIssueScreen({
           </View>
         )}
 
-        {step === 2 && (
-          <View style={styles.stepContainer}>
-            <Text style={styles.stepHeading}>{t('report.detailsStepTitle')}</Text>
-            <Text style={styles.stepSub}>{t('report.detailsStepSub')}</Text>
-
-            {/* Evidence uploader */}
-            <View style={styles.evidenceSection}>
-              <Text style={styles.evidenceHeading}>{t('report.addEvidence')}</Text>
-              <Text style={styles.evidenceSub}>{t('report.addEvidenceSub', { max: MAX_MEDIA })}</Text>
-
-              {media.length > 0 && (
-                <View style={styles.mediaGrid}>
-                  {media.map((m, idx) => (
-                    <View key={`${m.uri}-${idx}`} style={styles.mediaTile}>
-                      {isVideoAsset(m) ? (
-                        <View style={styles.videoTileWrap}>
-                          <LocalVideoThumb uri={m.uri} />
-                          <View style={styles.playBadge} pointerEvents="none">
-                            <Icon name="play_arrow" size={16} color={COLORS.onError} />
-                          </View>
-                        </View>
-                      ) : (
-                        <Image source={{ uri: m.uri }} style={styles.mediaImage} resizeMode="cover" />
-                      )}
-                      <TouchableOpacity style={styles.mediaRemove} onPress={() => removeMedia(idx)} hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}>
-                        <Icon name="close" size={14} color={COLORS.onError} />
-                      </TouchableOpacity>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              {media.length < MAX_MEDIA && (
-                <View style={styles.evidenceActions}>
-                  <TouchableOpacity style={styles.evidenceBtn} onPress={takePhoto} activeOpacity={0.8}>
-                    <Icon name="photo_camera" size={18} color={COLORS.primary} />
-                    <Text style={styles.evidenceBtnText}>{t('report.takePhoto')}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.evidenceBtn} onPress={recordVideo} activeOpacity={0.8}>
-                    <Icon name="videocam" size={18} color={COLORS.primary} />
-                    <Text style={styles.evidenceBtnText}>{t('report.takeVideo')}</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={styles.evidenceBtn} onPress={pickFromLibrary} activeOpacity={0.8}>
-                    <Icon name="photo_library" size={18} color={COLORS.primary} />
-                    <Text style={styles.evidenceBtnText}>{t('report.chooseFromLibrary')}</Text>
-                  </TouchableOpacity>
-                </View>
-              )}
-
-              {uploading && (
-                <View style={styles.uploadBox}>
-                  <ActivityIndicator size="small" color={COLORS.primary} />
-                  <Text style={styles.uploadText}>
-                    {t('report.uploadingMedia')} {t('report.uploadProgress', { done: uploadDone, total: uploadTotal })}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            {/* Form Fields */}
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>{t('report.titleLabel')}</Text>
-              <TextInput
-                style={[styles.input, errors.title && styles.inputError]}
-                placeholder={t('report.titlePlaceholder')}
-                placeholderTextColor={COLORS.outline}
-                value={title}
-                onChangeText={(v) => {
-                  setTitle(v);
-                  clearError('title');
-                }}
-                maxLength={120}
-              />
-              {errors.title ? <Text style={styles.errorText}>{errors.title}</Text> : null}
-            </View>
-
-            <View style={styles.fieldGroup}>
-              <Text style={styles.label}>{t('report.descriptionLabel')}</Text>
-              <TextInput
-                style={[styles.input, styles.textArea, errors.description && styles.inputError]}
-                placeholder={t('report.descriptionPlaceholder')}
-                placeholderTextColor={COLORS.outline}
-                multiline
-                numberOfLines={4}
-                value={description}
-                onChangeText={(v) => {
-                  setDescription(v);
-                  clearError('description');
-                }}
-              />
-              {errors.description ? <Text style={styles.errorText}>{errors.description}</Text> : null}
-            </View>
-
-            {/* Safety Hazard Toggle */}
-            <View style={[styles.hazardBox, isSafetyHazard && styles.hazardBoxActive]}>
-              <View style={{ flex: 1 }}>
-                <View style={styles.hazardHeader}>
-                  <Icon name="warning" size={18} color={isSafetyHazard ? COLORS.error : COLORS.onSurface} />
-                  <Text style={[styles.hazardTitle, isSafetyHazard && { color: COLORS.error }]}>
-                    {t('report.safetyHazard')}
-                  </Text>
-                </View>
-                <Text style={styles.hazardSub}>{t('report.safetyHazardSub')}</Text>
-              </View>
-              <Switch
-                value={isSafetyHazard}
-                onValueChange={setIsSafetyHazard}
-                trackColor={{ false: COLORS.outlineVariant, true: COLORS.errorContainer }}
-                thumbColor={isSafetyHazard ? COLORS.error : COLORS.surfaceContainerLowest}
-              />
-            </View>
-          </View>
-        )}
-
+        {/* Step 3 — Location & Details */}
         {step === 3 && (
           <View style={styles.stepContainer}>
-            <Text style={styles.stepHeading}>{t('report.locationStepTitle')}</Text>
-            <Text style={styles.stepSub}>{t('report.locationStepSub')}</Text>
-
-            <View style={styles.mapCard}>
-              <View style={styles.mapCardHeader}>
-                <Icon name="location_on" size={20} color={COLORS.primary} />
-                <Text style={styles.mapCardTitle}>{gpsStatusTitle}</Text>
-              </View>
-              {coordinates && (
-                <Text style={styles.gpsCoords}>
-                  {coordinates.latitude.toFixed(5)}, {coordinates.longitude.toFixed(5)}
-                </Text>
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>{t('report.exactLocationTitle')}</Text>
+              {coordinates && !IS_WEB ? (
+                <View style={styles.mapPreview}>
+                  <MapView
+                    key={`${coordinates.latitude}-${coordinates.longitude}`}
+                    style={styles.mapCanvas}
+                    initialRegion={{
+                      latitude: coordinates.latitude,
+                      longitude: coordinates.longitude,
+                      latitudeDelta: 0.008,
+                      longitudeDelta: 0.008,
+                    }}
+                  />
+                  <View style={styles.mapPinWrap} pointerEvents="none">
+                    <Icon name="location_on" size={30} color={COLORS.primary} />
+                  </View>
+                  <TouchableOpacity style={styles.mapRecenter} onPress={() => onDetectLocation && onDetectLocation()} activeOpacity={0.8}>
+                    <Icon name="my_location" size={18} color={COLORS.primary} />
+                  </TouchableOpacity>
+                </View>
+              ) : (
+                <View style={styles.mapEmpty}>
+                  <Icon name="maps_ar" size={30} color={COLORS.outline} />
+                  <Text style={styles.mapEmptyText}>{gpsStatusMessage}</Text>
+                  <TouchableOpacity style={styles.detectBtn} onPress={() => onDetectLocation && onDetectLocation()} activeOpacity={0.8}>
+                    <Icon name="gps_fixed" size={18} color={COLORS.primary} />
+                    <Text style={styles.detectBtnText}>{t('report.useCurrentLocation')}</Text>
+                  </TouchableOpacity>
+                </View>
               )}
-              <Text style={styles.gpsStatusMsg}>{gpsStatusMessage}</Text>
-              <TouchableOpacity
-                style={styles.detectBtn}
-                onPress={() => onDetectLocation && onDetectLocation()}
-                activeOpacity={0.8}
-              >
-                <Icon name="gps_fixed" size={18} color={COLORS.primary} />
-                <Text style={styles.detectBtnText}>
-                  {coordinates ? t('report.refreshLocation') : t('report.useCurrentLocation')}
-                </Text>
-              </TouchableOpacity>
               <View style={styles.fieldGroup}>
-                <Text style={styles.label}>{t('report.landmarkLabel')}</Text>
+                <Text style={styles.label}>{t('report.streetAddressLabel')}</Text>
                 <TextInput
                   style={[styles.input, errors.locationName && styles.inputError]}
                   value={locationName}
@@ -452,7 +570,15 @@ export default function ReportIssueScreen({
                     setLocationName(v);
                     clearError('locationName');
                   }}
+                  placeholder={t('report.streetAddressPlaceholder')}
+                  placeholderTextColor={COLORS.outline}
                 />
+                {coordinates ? (
+                  <View style={styles.autoNote}>
+                    <Icon name="gps_fixed" size={12} color={COLORS.secondary} />
+                    <Text style={styles.autoNoteText}>{t('report.addressDetected')}</Text>
+                  </View>
+                ) : null}
                 {errors.locationName ? <Text style={styles.errorText}>{errors.locationName}</Text> : null}
               </View>
               <View style={styles.fieldGroup}>
@@ -466,102 +592,186 @@ export default function ReportIssueScreen({
                   }}
                   keyboardType="numeric"
                   maxLength={6}
+                  placeholder={t('report.pincodeLabel')}
+                  placeholderTextColor={COLORS.outline}
                 />
                 {errors.pincode ? <Text style={styles.errorText}>{errors.pincode}</Text> : null}
+              </View>
+            </View>
+
+            <View style={styles.sectionCard}>
+              <Text style={styles.sectionTitle}>{t('report.issueDetailsTitle')}</Text>
+              <View style={styles.fieldGroup}>
+                <Text style={styles.label}>{t('report.shortDescriptionLabel')}</Text>
+                <TextInput
+                  style={[styles.input, styles.textArea, errors.description && styles.inputError]}
+                  placeholder={t('report.descriptionPlaceholder')}
+                  placeholderTextColor={COLORS.outline}
+                  multiline
+                  numberOfLines={4}
+                  value={description}
+                  onChangeText={(v) => {
+                    setDescription(v);
+                    clearError('description');
+                  }}
+                />
+                {errors.description ? <Text style={styles.errorText}>{errors.description}</Text> : null}
+              </View>
+
+              <View style={[styles.hazardBox, isSafetyHazard && styles.hazardBoxActive]}>
+                <View style={styles.hazardBody}>
+                  <View style={styles.hazardHeader}>
+                    <Icon name="warning" size={18} color={isSafetyHazard ? COLORS.error : COLORS.onSurface} />
+                    <Text style={[styles.hazardTitle, isSafetyHazard && { color: COLORS.error }]}>
+                      {t('report.emergencyTitle')}
+                    </Text>
+                  </View>
+                  <Text style={styles.hazardSub}>{t('report.emergencySub')}</Text>
+                </View>
+                <Switch
+                  value={isSafetyHazard}
+                  onValueChange={setIsSafetyHazard}
+                  trackColor={{ false: COLORS.outlineVariant, true: COLORS.errorContainer }}
+                  thumbColor={isSafetyHazard ? COLORS.error : COLORS.surfaceContainerLowest}
+                />
               </View>
             </View>
           </View>
         )}
 
+        {/* Step 4 — AI Duplicate Check */}
         {step === 4 && (
           <View style={styles.stepContainer}>
-            <Text style={styles.stepHeading}>{t('report.reviewStepTitle')}</Text>
-            <Text style={styles.stepSub}>{t('report.reviewStepSub')}</Text>
-
-            {mergedIssueId ? (
-              <View style={[styles.dupCard, styles.dupCardSuccess]}>
-                <Icon name="check_circle" size={22} color={COLORS.secondary} />
-                <View style={{ flex: 1, gap: 2 }}>
-                  <Text style={styles.dupSuccessTitle}>{t('report.upvoteAddedTitle')}</Text>
-                  <Text style={styles.dupSuccessText}>{t('report.upvoteAddedSub')}</Text>
-                </View>
+            <View style={styles.aiScanHead}>
+              <View style={styles.aiScanBadge}>
+                <PulseRing>
+                  <Icon name="magic_button" size={26} color={COLORS.onPrimary} />
+                </PulseRing>
               </View>
-            ) : duplicates.length > 0 ? (
-              <View style={styles.dupCard}>
-                <View style={styles.dupHeader}>
-                  <Icon name="warning" size={20} color={COLORS.error} />
-                  <View style={{ flex: 1 }}>
-                    <Text style={styles.dupTitle}>{t('report.similarFound')}</Text>
-                    <Text style={styles.dupSub}>{t('report.similarFoundSub')}</Text>
-                  </View>
-                </View>
+              <Text style={[styles.stepHeading, { textAlign: 'center' }]}>{t('report.aiScanningTitle')}</Text>
+              <Text style={[styles.stepSub, { textAlign: 'center' }]}>{t('report.aiScanningSub')}</Text>
+            </View>
 
-                {duplicates.slice(0, 3).map(({ issue: dup, distanceMeters }) => {
-                  const dupId = dup.ticketId || dup._id || dup.id;
-                  return (
-                    <TouchableOpacity
-                      key={dupId}
-                      style={styles.dupRow}
-                      onPress={() => handleUpvoteDuplicate(dup)}
-                      activeOpacity={0.8}
-                    >
-                      <View style={{ flex: 1, gap: 4 }}>
-                        <Text style={styles.dupRowTitle} numberOfLines={2}>
-                          {dup.title}
-                        </Text>
-                        <View style={styles.dupRowMeta}>
-                          <Text style={styles.dupRowDist}>
-                            {distanceMeters >= 1000
-                              ? `~${(distanceMeters / 1000).toFixed(1)} km`
-                              : `~${distanceMeters} m`}
-                          </Text>
-                          <Text style={styles.dupRowUpvotes}>
-                            {dup.upvotes || 1} {t('feed.peopleConfirmed')}
-                          </Text>
+            <View style={styles.aiInfoBanner}>
+              <Icon name="info" size={16} color={COLORS.primary} />
+              <Text style={styles.aiInfoText}>{t('report.aiDupInfo')}</Text>
+            </View>
+
+            {duplicates.slice(0, 3).map(({ issue: dup, distanceMeters }) => {
+              const dupId = dup.ticketId || dup._id || dup.id;
+              const thumb = dup.media && dup.media[0] ? dup.media[0].url || dup.media[0].uri : null;
+              const timeAgo = dup.reportedAt ? localizedTimeAgo(dup.reportedAt, t) : '';
+              return (
+                <View key={dupId} style={[styles.dupCard, SHADOWS.card]}>
+                  <View style={styles.dupTop}>
+                    {thumb ? (
+                      <Image source={{ uri: thumb }} style={styles.dupThumb} resizeMode="cover" />
+                    ) : (
+                      <View style={styles.dupThumb}>
+                        <Icon name="construction" size={28} color={COLORS.primary} />
+                      </View>
+                    )}
+                    <View style={styles.dupInfo}>
+                      <View style={styles.dupChips}>
+                        <StatusBadge status={dup.status || 'Reported'} />
+                        <View style={styles.distChip}>
+                          <Icon name="near_me" size={12} color={COLORS.onSurfaceVariant} />
+                          <Text style={styles.distText}>{formatDistance(distanceMeters)}</Text>
                         </View>
                       </View>
-                      <View style={styles.dupRowRight}>
-                        <StatusBadge status={dup.status || 'Reported'} />
-                        <Text style={styles.dupRowAction}>{t('feed.upvote')}</Text>
-                      </View>
-                    </TouchableOpacity>
-                  );
-                })}
-
-                <TouchableOpacity onPress={() => setDuplicates([])} activeOpacity={0.7} style={styles.dupAnywayBtn}>
-                  <Text style={styles.dupAnywayText}>{t('report.submitAnyway')}</Text>
-                </TouchableOpacity>
-              </View>
-            ) : null}
-
-            <View style={[styles.reviewCard, SHADOWS.card]}>
-              <View style={styles.reviewRow}>
-                <Text style={styles.reviewLabel}>{t('report.reviewCategory')}:</Text>
-                <Text style={styles.reviewVal}>{categoryLabel(t, category.id)}</Text>
-              </View>
-              <View style={styles.reviewRow}>
-                <Text style={styles.reviewLabel}>{t('report.reviewDepartment')}:</Text>
-                <Text style={styles.reviewVal}>{category.department}</Text>
-              </View>
-              <View style={styles.reviewRow}>
-                <Text style={styles.reviewLabel}>{t('report.reviewSla')}:</Text>
-                <Text style={styles.reviewVal}>{category.slaHours} h</Text>
-              </View>
-              <View style={styles.reviewRow}>
-                <Text style={styles.reviewLabel}>{t('report.reviewPriority')}:</Text>
-                <Text style={[styles.reviewVal, { color: COLORS.primary, fontWeight: '700' }]}>
-                  {calculatedScore} / 5.0 {isSafetyHazard && `(${t('report.critical')})`}
-                </Text>
-              </View>
-              <View style={styles.reviewRow}>
-                <Text style={styles.reviewLabel}>{t('report.reviewLocation')}:</Text>
-                <Text style={styles.reviewVal}>{locationName} ({pincode})</Text>
-              </View>
-              {media.length > 0 && (
-                <View style={styles.reviewRow}>
-                  <Text style={styles.reviewLabel}>{t('detail.evidence')}:</Text>
-                  <Text style={styles.reviewVal}>{media.length}</Text>
+                      <Text style={styles.dupTitle} numberOfLines={2}>{dup.title}</Text>
+                      <Text style={styles.dupTime}>{timeAgo ? t('report.reportedAgo', { time: timeAgo }) : ''}</Text>
+                    </View>
+                  </View>
+                  <TouchableOpacity style={styles.joinBtn} onPress={() => handleJoin(dup)} disabled={joiningId === dupId} activeOpacity={0.8}>
+                    {joiningId === dupId ? (
+                      <ActivityIndicator size="small" color={COLORS.onPrimary} />
+                    ) : (
+                      <>
+                        <Icon name="thumb_up" size={16} color={COLORS.onPrimary} />
+                        <Text style={styles.joinBtnText}>{t('report.joinThisIssue')}</Text>
+                      </>
+                    )}
+                  </TouchableOpacity>
                 </View>
+              );
+            })}
+          </View>
+        )}
+
+        {/* Step 5 — Review & Submit */}
+        {step === 5 && (
+          <View style={styles.stepContainer}>
+            <Text style={styles.stepHeading}>{t('report.reviewTitle')}</Text>
+            <Text style={styles.stepSub}>{t('report.reviewSub')}</Text>
+
+            <View style={styles.summaryCard}>
+              <View style={styles.summaryRow}>
+                <View style={styles.summaryIcon}>
+                  <Icon name={category.icon} size={18} color={COLORS.primary} />
+                </View>
+                <View style={styles.summaryBody}>
+                  <Text style={styles.summaryLabel}>{t('report.reviewCategory')}</Text>
+                  <Text style={styles.summaryValue}>{categoryLabel(t, category.id)}</Text>
+                </View>
+              </View>
+              <View style={styles.summaryDivider} />
+              <View style={styles.summaryRow}>
+                <View style={styles.summaryIcon}>
+                  <Icon name="location_on" size={18} color={COLORS.primary} />
+                </View>
+                <View style={styles.summaryBody}>
+                  <Text style={styles.summaryLabel}>{t('report.reviewLocation')}</Text>
+                  <Text style={styles.summaryValue}>{locationName}, {pincode}</Text>
+                </View>
+              </View>
+              <View style={styles.summaryDivider} />
+              <View style={styles.summaryRow}>
+                <View style={styles.summaryIcon}>
+                  <Icon name="chat_bubble" size={18} color={COLORS.primary} />
+                </View>
+                <View style={styles.summaryBody}>
+                  <Text style={styles.summaryLabel}>{t('report.reviewDescription')}</Text>
+                  <Text style={styles.summaryValue} numberOfLines={3}>{description}</Text>
+                </View>
+              </View>
+              {isSafetyHazard && (
+                <>
+                  <View style={styles.summaryDivider} />
+                  <View style={styles.emergencyFlag}>
+                    <Icon name="warning" size={16} color={COLORS.error} />
+                    <Text style={styles.emergencyFlagText}>{t('report.critical')} · {t('report.emergencyTitle')}</Text>
+                  </View>
+                </>
+              )}
+              {media.length > 0 && (
+                <>
+                  <View style={styles.summaryDivider} />
+                  <View style={styles.summaryRow}>
+                    <View style={styles.summaryIcon}>
+                      <Icon name="photo_library" size={18} color={COLORS.primary} />
+                    </View>
+                    <View style={styles.summaryBody}>
+                      <Text style={styles.summaryLabel}>{t('report.attachedMediaLabel')}</Text>
+                      <View style={styles.reviewMediaRow}>
+                        {media.slice(0, 4).map((m, idx) =>
+                          isVideoAsset(m) ? (
+                            <View key={idx} style={styles.reviewMediaThumb}>
+                              <Icon name="videocam" size={18} color={COLORS.primary} />
+                            </View>
+                          ) : (
+                            <Image key={idx} source={{ uri: m.uri }} style={styles.reviewMediaThumb} resizeMode="cover" />
+                          )
+                        )}
+                        {media.length > 4 && (
+                          <View style={styles.reviewMediaThumb}>
+                            <Text style={styles.reviewMediaMore}>+{media.length - 4}</Text>
+                          </View>
+                        )}
+                      </View>
+                    </View>
+                  </View>
+                </>
               )}
             </View>
 
@@ -569,45 +779,79 @@ export default function ReportIssueScreen({
               <Icon name="verified" size={20} color={COLORS.secondary} />
               <Text style={styles.rewardText}>{t('report.rewardEarned')}</Text>
             </View>
+
+            {uploading && (
+              <View style={styles.uploadBox}>
+                <ActivityIndicator size="small" color={COLORS.primary} />
+                <Text style={styles.uploadText}>
+                  {t('report.uploadingMedia')} {t('report.uploadProgress', { done: uploadDone, total: uploadTotal })}
+                </Text>
+              </View>
+            )}
           </View>
         )}
 
-        <View style={{ height: 40 }} />
+        <View style={{ height: 24 }} />
       </ScrollView>
 
-      {/* Footer Navigation Buttons */}
+      {/* Footer Navigation */}
       <View style={styles.bottomNav}>
-        {step > 1 ? (
-          <TouchableOpacity style={styles.prevBtn} onPress={() => setStep(step - 1)} disabled={uploading}>
-            <Text style={styles.prevBtnText}>{t('common.back')}</Text>
-          </TouchableOpacity>
-        ) : (
-          <TouchableOpacity style={styles.prevBtn} onPress={onCancel}>
-            <Text style={styles.prevBtnText}>{t('common.cancel')}</Text>
-          </TouchableOpacity>
+        {step === 1 && (
+          <>
+            <TouchableOpacity style={[styles.prevBtn, styles.ghostNavBtn]} onPress={() => setStep(2)} disabled={uploading}>
+              <Text style={styles.prevBtnText}>{t('report.evidenceSkip')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.nextBtn, media.length === 0 && styles.btnDisabled]}
+              disabled={media.length === 0}
+              onPress={() => setStep(2)}
+            >
+              <Text style={styles.nextBtnText}>{t('report.nextStep')}</Text>
+              <Icon name="arrow_forward" size={16} color={COLORS.onPrimary} />
+            </TouchableOpacity>
+          </>
         )}
-
-        {step < 4 ? (
-          <TouchableOpacity style={styles.nextBtn} onPress={handleNext}>
+        {step === 2 && (
+          <TouchableOpacity style={[styles.nextBtn, styles.fullBtn, !category && styles.btnDisabled]} disabled={!category} onPress={() => setStep(3)}>
             <Text style={styles.nextBtnText}>{t('report.nextStep')}</Text>
             <Icon name="arrow_forward" size={16} color={COLORS.onPrimary} />
           </TouchableOpacity>
-        ) : mergedIssueId ? (
-          <TouchableOpacity style={[styles.nextBtn, { backgroundColor: COLORS.secondary }]} onPress={onCancel}>
-            <Text style={styles.nextBtnText}>{t('common.done')}</Text>
-            <Icon name="check" size={16} color={COLORS.onPrimary} />
+        )}
+        {step === 3 && (
+          <>
+            <TouchableOpacity style={styles.prevBtn} onPress={() => setStep(2)} disabled={uploading}>
+              <Text style={styles.prevBtnText}>{t('common.back')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.nextBtn} onPress={handleNextFromLocation}>
+              <Text style={styles.nextBtnText}>{t('report.nextStep')}</Text>
+              <Icon name="arrow_forward" size={16} color={COLORS.onPrimary} />
+            </TouchableOpacity>
+          </>
+        )}
+        {step === 4 && (
+          <TouchableOpacity style={[styles.fullBtnOutline, styles.fullBtn]} onPress={() => setStep(5)}>
+            <Text style={styles.outlineBtnText}>{t('report.noneMatchCreateNew')}</Text>
           </TouchableOpacity>
-        ) : (
-          <TouchableOpacity style={[styles.nextBtn, { backgroundColor: COLORS.secondary }]} onPress={handleSubmit} disabled={uploading}>
-            {uploading ? (
-              <Text style={styles.nextBtnText}>{t('report.uploadingMedia')}</Text>
-            ) : (
-              <>
-                <Text style={styles.nextBtnText}>{t('report.submitIssue')}</Text>
-                <Icon name="check" size={16} color={COLORS.onPrimary} />
-              </>
-            )}
-          </TouchableOpacity>
+        )}
+        {step === 5 && (
+          <>
+            <TouchableOpacity style={[styles.prevBtn, styles.ghostNavBtn]} onPress={() => setStep(3)} disabled={submitting}>
+              <Text style={styles.prevBtnText}>{t('report.editDetails')}</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.nextBtn, { backgroundColor: COLORS.secondary }]} onPress={handleSubmit} disabled={submitting}>
+              {submitting ? (
+                <>
+                  <ActivityIndicator size="small" color={COLORS.onPrimary} />
+                  <Text style={styles.nextBtnText}>{t('report.processing')}</Text>
+                </>
+              ) : (
+                <>
+                  <Icon name="send" size={16} color={COLORS.onPrimary} />
+                  <Text style={styles.nextBtnText}>{t('report.submitReport')}</Text>
+                </>
+              )}
+            </TouchableOpacity>
+          </>
         )}
       </View>
     </View>
@@ -618,103 +862,134 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg },
   topHeader: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, backgroundColor: COLORS.surfaceContainerLowest, borderBottomWidth: 1, borderBottomColor: COLORS.outlineVariant },
   cancelBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
-  headerTitleContainer: { alignItems: 'center' },
+  headerTitleContainer: { alignItems: 'center', flexShrink: 1 },
   headerTitle: { ...FONTS.headlineSm, color: COLORS.onSurface },
   headerSub: { ...FONTS.labelSm, color: COLORS.outline },
 
   progressBarBg: { height: 4, backgroundColor: COLORS.surfaceContainerHigh },
   progressBarFill: { height: 4, backgroundColor: COLORS.primary },
 
-  content: { padding: 16 },
+  content: { padding: 16, paddingBottom: 8 },
   stepContainer: { gap: 16 },
   stepHeading: { ...FONTS.headlineSm, color: COLORS.onSurface },
-  stepSub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
+  stepSub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, lineHeight: 20 },
 
-  categoryGrid: { gap: 10, marginTop: 8 },
-  catCard: { flexDirection: 'row', alignItems: 'center', padding: 14, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, gap: 12 },
-  catCardSelected: { borderColor: COLORS.primary, backgroundColor: COLORS.primaryFixed + '30' },
-  catIconCircle: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center' },
-  catIconCircleSelected: { backgroundColor: COLORS.primary },
-  catTextContainer: { flex: 1, gap: 2 },
-  catName: { ...FONTS.labelLg, color: COLORS.onSurface },
-  catNameSelected: { color: COLORS.primary, fontWeight: '700' },
-  catExamples: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, fontSize: 12 },
-
-  evidenceSection: { backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl, padding: 14, gap: 10 },
-  evidenceHeading: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: '700' },
-  evidenceSub: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
+  // Step 1 — Evidence
   mediaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
   mediaTile: { width: 84, height: 84, borderRadius: RADIUS.lg, overflow: 'hidden', backgroundColor: COLORS.surfaceContainerLow },
   mediaImage: { width: '100%', height: '100%' },
   videoTile: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryFixed },
   videoTileWrap: { flex: 1 },
-  playBadge: {
-    position: 'absolute',
-    right: 4,
-    bottom: 4,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: 'rgba(0,0,0,0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  playBadge: { position: 'absolute', right: 4, bottom: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
   mediaRemove: { position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: 10, backgroundColor: COLORS.error, alignItems: 'center', justifyContent: 'center' },
-  evidenceActions: { flexDirection: 'row', gap: 8 },
-  evidenceBtn: { flex: 1, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 6, paddingVertical: 10, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.primary + '40', backgroundColor: COLORS.primaryFixed },
-  evidenceBtnText: { ...FONTS.labelSm, color: COLORS.primary, fontWeight: '600' },
-  uploadBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, backgroundColor: COLORS.surfaceContainerLow, borderRadius: RADIUS.lg },
-  uploadText: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, flex: 1 },
 
+  viewfinder: { width: '100%', aspectRatio: 0.72, borderRadius: 24, overflow: 'hidden', backgroundColor: '#1F2130', alignItems: 'center', justifyContent: 'center' },
+  corner: { position: 'absolute', width: 24, height: 24, borderColor: 'rgba(255,255,255,0.75)' },
+  cornerTL: { top: 14, left: 14, borderTopWidth: 2.5, borderLeftWidth: 2.5, borderTopLeftRadius: 6 },
+  cornerTR: { top: 14, right: 14, borderTopWidth: 2.5, borderRightWidth: 2.5, borderTopRightRadius: 6 },
+  cornerBL: { bottom: 14, left: 14, borderBottomWidth: 2.5, borderLeftWidth: 2.5, borderBottomLeftRadius: 6 },
+  cornerBR: { bottom: 14, right: 14, borderBottomWidth: 2.5, borderRightWidth: 2.5, borderBottomRightRadius: 6 },
+  crosshair: { color: 'rgba(255,255,255,0.5)', fontSize: 52, lineHeight: 60, textAlign: 'center' },
+  viewfinderHint: { position: 'absolute', bottom: 16, alignSelf: 'center', color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '600' },
+
+  captureRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 },
+  captureSide: { alignItems: 'center', gap: 4, flex: 1 },
+  captureLabel: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
+  shutter: { width: 76, height: 76, borderRadius: 38, borderWidth: 5, borderColor: COLORS.outline, backgroundColor: COLORS.surfaceContainerLowest, alignItems: 'center', justifyContent: 'center' },
+  shutterInner: { width: 52, height: 52, borderRadius: 26, backgroundColor: COLORS.primary },
+
+  // Step 2 — Category
+  aiBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, backgroundColor: COLORS.primaryFixed, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.primary + '40' },
+  aiBannerIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: COLORS.surfaceContainerLowest, alignItems: 'center', justifyContent: 'center' },
+  aiBannerText: { flex: 1, ...FONTS.labelLg, color: COLORS.onSurface },
+  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+  catTile: { width: '48%', minHeight: 104, padding: 12, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 2, borderColor: COLORS.outlineVariant },
+  catTileSelected: { borderColor: COLORS.primary, backgroundColor: COLORS.primaryFixed + '33' },
+  catTileLabel: { ...FONTS.labelMd, color: COLORS.onSurfaceVariant, textAlign: 'center', lineHeight: 18 },
+  catTileLabelSelected: { color: COLORS.primary, fontWeight: '700' },
+  catCheck: { position: 'absolute', top: 8, right: 8, width: 20, height: 20, borderRadius: 10, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
+
+  // Step 3 — Location & Details
+  sectionCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 16, gap: 14 },
+  sectionTitle: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: '700' },
+  mapPreview: { height: 170, borderRadius: RADIUS.lg, overflow: 'hidden', backgroundColor: COLORS.surfaceContainerLow, alignItems: 'center', justifyContent: 'center' },
+  mapCanvas: { ...StyleSheet.absoluteFillObject },
+  mapPinWrap: { position: 'absolute', top: '50%', left: '50%', marginLeft: -15, marginTop: -30 },
+  mapRecenter: { position: 'absolute', right: 10, bottom: 10, width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.surfaceContainerLowest, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
+  mapEmpty: { height: 150, borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceContainerLow, borderWidth: 1, borderColor: COLORS.outlineVariant, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 16 },
+  mapEmptyText: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, textAlign: 'center' },
+  detectBtn: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.primaryFixed, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.primary + '40', paddingHorizontal: 16 },
+  detectBtnText: { ...FONTS.labelLg, color: COLORS.primary },
+  autoNote: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  autoNoteText: { ...FONTS.labelSm, color: COLORS.secondary },
   fieldGroup: { gap: 6 },
   label: { ...FONTS.labelLg, color: COLORS.onSurface },
   input: { backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.lg, paddingHorizontal: 14, paddingVertical: 12, ...FONTS.bodyLg, color: COLORS.onSurface },
   inputError: { borderColor: COLORS.error },
   errorText: { ...FONTS.labelSm, color: COLORS.error },
   textArea: { minHeight: 90, textAlignVertical: 'top' },
-
-  hazardBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl },
+  hazardBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, backgroundColor: COLORS.errorContainer + '20', borderWidth: 1, borderColor: COLORS.error + '45', borderRadius: RADIUS.xl },
   hazardBoxActive: { borderColor: COLORS.error, backgroundColor: COLORS.errorContainer + '40' },
+  hazardBody: { flex: 1, marginRight: 12 },
   hazardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   hazardTitle: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: '700' },
   hazardSub: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, marginTop: 4 },
 
-  mapCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 16, gap: 16 },
-  mapCardHeader: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  mapCardTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
-  gpsCoords: { ...FONTS.labelMd, color: COLORS.primary },
-  gpsStatusMsg: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, marginTop: -8, lineHeight: 16 },
-  detectBtn: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.primaryFixed, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.primary + '40' },
-  detectBtnText: { ...FONTS.labelLg, color: COLORS.primary },
+  // Step 4 — Duplicate Check
+  aiScanHead: { alignItems: 'center', gap: 8, paddingHorizontal: 8 },
+  aiScanBadge: { width: 56, height: 56, borderRadius: 28, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+  aiInfoBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: COLORS.primaryFixed + '55', borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.primary + '30' },
+  aiInfoText: { flex: 1, ...FONTS.labelSm, color: COLORS.onSurfaceVariant, lineHeight: 18 },
+  dupCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 12, gap: 12 },
+  dupTop: { flexDirection: 'row', gap: 12 },
+  dupThumb: { width: 92, height: 100, borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceContainerLow, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  dupInfo: { flex: 1, gap: 6 },
+  dupChips: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+  distChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, backgroundColor: COLORS.surfaceContainerLow },
+  distText: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
+  dupTitle: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: '600' },
+  dupTime: { ...FONTS.labelSm, color: COLORS.outline },
+  joinBtn: { height: 44, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+  joinBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
 
-  reviewCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 16, gap: 12 },
-  reviewRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  reviewLabel: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
-  reviewVal: { ...FONTS.labelLg, color: COLORS.onSurface },
-
+  // Step 5 — Review
+  summaryCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 16, gap: 12 },
+  summaryRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+  summaryIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center' },
+  summaryBody: { flex: 1, gap: 2 },
+  summaryLabel: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
+  summaryValue: { ...FONTS.labelLg, color: COLORS.onSurface },
+  summaryDivider: { height: 1, backgroundColor: COLORS.outlineVariant },
+  emergencyFlag: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 10, borderRadius: RADIUS.lg, backgroundColor: COLORS.errorContainer + '30', borderWidth: 1, borderColor: COLORS.error + '40' },
+  emergencyFlagText: { ...FONTS.labelMd, color: COLORS.error, fontWeight: '700' },
+  reviewMediaRow: { flexDirection: 'row', gap: 6, marginTop: 6, flexWrap: 'wrap' },
+  reviewMediaThumb: { width: 64, height: 64, borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceContainerLow, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+  reviewMediaMore: { ...FONTS.labelLg, color: COLORS.primary, fontWeight: '700' },
   rewardBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, backgroundColor: COLORS.secondaryContainer + '50', borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.secondaryContainer },
   rewardText: { ...FONTS.labelLg, color: COLORS.onSecondaryContainer, flex: 1 },
+  uploadBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, backgroundColor: COLORS.surfaceContainerLow, borderRadius: RADIUS.lg },
+  uploadText: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, flex: 1 },
 
-  dupCard: { gap: 12, backgroundColor: COLORS.errorContainer + '20', borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.error + '60', padding: 14 },
-  dupCardSuccess: { backgroundColor: COLORS.secondaryContainer + '50', borderColor: COLORS.secondary, flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  dupHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: 10 },
-  dupTitle: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: '700' },
-  dupSub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginTop: 2 },
-  dupSuccessTitle: { ...FONTS.labelLg, color: COLORS.onSecondaryContainer, fontWeight: '700' },
-  dupSuccessText: { ...FONTS.bodyMd, color: COLORS.onSecondaryContainer },
-  dupRow: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.outlineVariant },
-  dupRowTitle: { ...FONTS.bodyLg, color: COLORS.onSurface, fontWeight: '600' },
-  dupRowMeta: { flexDirection: 'row', gap: 10, alignItems: 'center' },
-  dupRowDist: { ...FONTS.labelSm, color: COLORS.outline },
-  dupRowUpvotes: { ...FONTS.labelSm, color: COLORS.primary },
-  dupRowRight: { alignItems: 'flex-end', gap: 6 },
-  dupRowAction: { ...FONTS.labelSm, color: COLORS.primary, fontWeight: '700', textTransform: 'uppercase', letterSpacing: 1 },
-  dupAnywayBtn: { alignSelf: 'center', paddingVertical: 6, paddingHorizontal: 12 },
-  dupAnywayText: { ...FONTS.labelLg, color: COLORS.onSurfaceVariant, textDecorationLine: 'underline' },
+  // Success
+  successContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 8 },
+  successBadge: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+  successTitle: { ...FONTS.headlineLg, color: COLORS.onSurface, textAlign: 'center', marginTop: 12 },
+  successSub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, textAlign: 'center', lineHeight: 22, marginBottom: 12 },
+  trackingCard: { alignSelf: 'stretch', alignItems: 'center', gap: 4, padding: 16, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, marginBottom: 16 },
+  trackingLabel: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
+  trackingValue: { ...FONTS.headlineMd, color: COLORS.primary, fontWeight: '800', letterSpacing: 0.5 },
+  trackingHint: { ...FONTS.labelSm, color: COLORS.outline, textAlign: 'center' },
 
-  bottomNav: { height: 64, backgroundColor: COLORS.surfaceContainerLowest, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant, paddingHorizontal: 16, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  // Footer nav
+  bottomNav: { minHeight: 64, backgroundColor: COLORS.surfaceContainerLowest, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant, paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
   prevBtn: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: RADIUS.lg },
   prevBtnText: { ...FONTS.labelLg, color: COLORS.onSurfaceVariant },
-  nextBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.primary, paddingHorizontal: 24, paddingVertical: 12, borderRadius: RADIUS.xl },
+  ghostNavBtn: { borderWidth: 1, borderColor: COLORS.outlineVariant },
+  nextBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.primary, paddingHorizontal: 24, paddingVertical: 13, borderRadius: RADIUS.xl },
   nextBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
+  fullBtn: { flex: 1, justifyContent: 'center' },
+  btnDisabled: { opacity: 0.45 },
+  fullBtnOutline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: COLORS.primary, borderRadius: RADIUS.xl, paddingVertical: 13 },
+  outlineBtnText: { ...FONTS.labelLg, color: COLORS.primary, fontWeight: '700' },
+  successGhost: { alignSelf: 'stretch' },
 });

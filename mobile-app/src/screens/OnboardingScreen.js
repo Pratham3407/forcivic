@@ -37,6 +37,7 @@ export default function OnboardingScreen({
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState('');
   const [countdown, setCountdown] = useState(0);
+  const [otpExpiryMinutes, setOtpExpiryMinutes] = useState(5);
   const timerRef = useRef(null);
 
   // ---- Location step (signup) ----
@@ -163,13 +164,25 @@ export default function OnboardingScreen({
     try {
       const res = await api.requestOtp(phone);
       setDemoOtp(res?.otpDemo || ''); // demo mode: server exposes the code
+      if (Number(res?.expiresInMinutes) > 0) setOtpExpiryMinutes(Number(res.expiresInMinutes));
       const next = fromStep || (mode === 'signup' ? 3 : 2);
       setStep(next);
       const retryAfter = Number(res?.retryAfter) > 0 ? Number(res.retryAfter) : 30;
       startCountdown(retryAfter);
     } catch (err) {
       const retryAfter = Number(err?.retryAfter) > 0 ? Number(err.retryAfter) : 0;
-      setFormError(err.message || t('auth.requestFailed'));
+      // Prefer precise, localized guidance over a raw server message: tell the
+      // user exactly how long to wait (RATE_LIMITED/TOO_MANY_REQUESTS carry a
+      // retryAfter), or distinguish a network failure from a server response.
+      if (!err.status) {
+        setFormError(t('auth.serverUnreachable'));
+      } else if (err.code === 'RATE_LIMITED') {
+        setFormError(retryAfter > 0 ? t('auth.otpTooFast', { seconds: retryAfter }) : t('auth.otpTooFast', { seconds: 0 }));
+      } else if (err.code === 'TOO_MANY_REQUESTS') {
+        setFormError(retryAfter > 0 ? t('auth.otpTooMany', { seconds: retryAfter }) : t('auth.otpTooMany', { seconds: 0 }));
+      } else {
+        setFormError(err.message || t('auth.requestFailed'));
+      }
       if (retryAfter > 0) startCountdown(retryAfter);
     } finally {
       setBusy(false);
@@ -196,14 +209,21 @@ export default function OnboardingScreen({
         onAuthSuccess(res.token, res.user);
       }
     } catch (err) {
-      // Prefer the server's precise reason (expired / too many attempts / used)
-      // over a generic message — it tells the user exactly what to do next.
-      setFormError(err.message || t('auth.verifyFailed'));
-      if (err.message) {
-        setErrors({});
+      // Prefer precise, localized guidance over a generic message: surface how
+      // many attempts remain, or the exact terminal reason (expired / used /
+      // too many attempts) so the user knows what to do next.
+      if (err.code === 'INVALID_OTP' && Number(err.attemptsLeft) >= 0) {
+        setFormError(t('auth.otpIncorrectAttempts', { attempts: err.attemptsLeft }));
+      } else if (err.code === 'OTP_EXPIRED') {
+        setFormError(t('auth.otpExpired'));
+      } else if (err.code === 'ATTEMPTS_EXCEEDED') {
+        setFormError(t('auth.otpAttemptsExceeded'));
+      } else if (err.code === 'OTP_USED') {
+        setFormError(t('auth.otpUsed'));
       } else {
-        setErrors({ otp: t('auth.otpIncorrect') });
+        setFormError(err.message || t('auth.verifyFailed'));
       }
+      setErrors({});
     } finally {
       setBusy(false);
     }
@@ -255,6 +275,11 @@ export default function OnboardingScreen({
     setState('');
     setCity('');
     setCityOptions([]);
+    // The request countdown/expiry belong to the previous mode's number — clear
+    // them when switching so a login rate-limit can never disable signup.
+    setCountdown(0);
+    setOtpExpiryMinutes(5);
+    clearInterval(timerRef.current);
   };
 
   const goBackToLocation = () => {
@@ -320,12 +345,23 @@ export default function OnboardingScreen({
             ))}
           </View>
 
+          {step === 1 && (
+            <View style={styles.cardHeading}>
+              <Text style={styles.cardHeadingTitle}>
+                {mode === 'login' ? t('auth.welcomeBack') : t('auth.newAccount')}
+              </Text>
+              <Text style={styles.cardHeadingSub}>
+                {mode === 'login' ? t('auth.welcomeBackSub') : t('auth.newAccountSub')}
+              </Text>
+            </View>
+          )}
+
           {step > 1 && (
             <View style={styles.stepHeader}>
               <TouchableOpacity
                 style={styles.backBtn}
                 onPress={handleStepBack}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                 activeOpacity={0.7}
               >
                 <Icon name="arrow_back" size={18} color={COLORS.primary} />
@@ -381,15 +417,21 @@ export default function OnboardingScreen({
               {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
               <TouchableOpacity
-                style={[styles.primaryBtn, busy && styles.btnDisabled]}
+                style={[styles.primaryBtn, (busy || countdown > 0) && styles.btnDisabled]}
                 onPress={() => (mode === 'signup' ? setStep(2) : handleRequestOtp({ fromStep: 2 }))}
-                disabled={busy}
+                disabled={busy || countdown > 0}
                 activeOpacity={0.85}
               >
                 <Text style={styles.primaryBtnText}>
-                  {mode === 'signup' ? t('common.next') : busy ? t('auth.sending') : t('auth.requestOtp')}
+                  {mode === 'signup'
+                    ? t('common.next')
+                    : countdown > 0
+                    ? t('auth.resendIn', { seconds: countdown })
+                    : busy
+                    ? t('auth.sending')
+                    : t('auth.requestOtp')}
                 </Text>
-                {!busy && <Icon name="arrow_forward" size={18} color={COLORS.onPrimary} />}
+                {!busy && countdown === 0 && <Icon name="arrow_forward" size={18} color={COLORS.onPrimary} />}
               </TouchableOpacity>
 
               {mode === 'signup' ? (
@@ -427,7 +469,7 @@ export default function OnboardingScreen({
                           {[locResult.city, locResult.state].filter(Boolean).join(', ')}
                           {locResult.pincode ? ` · ${locResult.pincode}` : ''}
                         </Text>
-                        <TouchableOpacity onPress={redetect} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                        <TouchableOpacity onPress={redetect} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
                           <Text style={styles.locationAction}>{t('auth.detectAgain')}</Text>
                         </TouchableOpacity>
                       </View>
@@ -461,12 +503,12 @@ export default function OnboardingScreen({
                         <Text style={styles.locationBoxText}>{t('auth.locationDeniedHint')}</Text>
                         <View style={styles.locationBoxActions}>
                           {onRetryLocation && (
-                            <TouchableOpacity onPress={onRetryLocation} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                            <TouchableOpacity onPress={onRetryLocation} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
                               <Text style={styles.locationAction}>{t('common.retry')}</Text>
                             </TouchableOpacity>
                           )}
                           {locationStatus === 'permanently_denied' && onOpenSettings && (
-                            <TouchableOpacity onPress={onOpenSettings} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+                            <TouchableOpacity onPress={onOpenSettings} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
                               <Text style={styles.locationAction}>{t('auth.openSettings')}</Text>
                             </TouchableOpacity>
                           )}
@@ -596,11 +638,13 @@ export default function OnboardingScreen({
             </>
           )}
 
-          {step === 3 && (
+          {(step === 3 || (step === 2 && mode === 'login')) && (
             <>
               <Text style={styles.otpTitle}>
                 {t('auth.otpSentTo')} +91 {phone}
               </Text>
+
+              <Text style={styles.otpInfo}>{t('auth.otpExpiresIn', { minutes: otpExpiryMinutes })}</Text>
 
               <View style={styles.fieldGroup}>
                 <Text style={styles.fieldLabel}>OTP</Text>
@@ -632,9 +676,9 @@ export default function OnboardingScreen({
               {formError ? <Text style={styles.formError}>{formError}</Text> : null}
 
               <TouchableOpacity
-                style={[styles.primaryBtn, busy && styles.btnDisabled]}
+                style={[styles.primaryBtn, (busy || otp.trim().length !== 6) && styles.btnDisabled]}
                 onPress={handleVerifyOtp}
-                disabled={busy}
+                disabled={busy || otp.trim().length !== 6}
                 activeOpacity={0.85}
               >
                 <Text style={styles.primaryBtnText}>{busy ? t('auth.verifying') : t('auth.verifyOtp')}</Text>
@@ -643,7 +687,7 @@ export default function OnboardingScreen({
 
               <View style={styles.resendRow}>
                 {countdown > 0 ? (
-                  <Text style={styles.resendHint}>Resend in {countdown}s</Text>
+                  <Text style={styles.resendHint}>{t('auth.resendIn', { seconds: countdown })}</Text>
                 ) : (
                   <TouchableOpacity onPress={() => handleRequestOtp({ fromStep: step })} disabled={busy}>
                     <Text style={styles.resendBtn}>{t('auth.resendOtp')}</Text>
@@ -759,6 +803,9 @@ const styles = StyleSheet.create({
   modeTabActive: { backgroundColor: COLORS.primary },
   modeTabText: { ...FONTS.labelLg, color: COLORS.onSurfaceVariant },
   modeTabTextActive: { color: COLORS.onPrimary },
+  cardHeading: { alignItems: 'center', gap: 2, paddingTop: 2 },
+  cardHeadingTitle: { ...FONTS.headlineMd, color: COLORS.onSurface, textAlign: 'center' },
+  cardHeadingSub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, textAlign: 'center', maxWidth: 300 },
   fieldGroup: { gap: 6 },
   fieldLabel: { ...FONTS.labelLg, color: COLORS.onSurface, paddingLeft: 4 },
   phoneRow: {

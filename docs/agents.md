@@ -119,6 +119,7 @@ consumers in the same commit — don't let JS and Python drift.
 - [x] Public map view of open issues
 ### Differentiators
 - [x] AI-based duplicate merging (cluster by location + category + time window; confirm via text/image similarity; merge into one thread)
+- [ ] AI photo→category recommendation (real model to be wired into the dormant `aiCategorySuggestion` banner on the report Category step — see §13, [2026-08-31 00:45]; rule-based `findDuplicateIssues` currently fronts the "AI" duplicate-check step)
 - [x] Upvote/confirm system (feeds priority score)
 - [x] Pincode filter + area search (opt-in civilian location access)
 - [x] SLA breach alerts (auto-escalate on category time budget overrun)
@@ -240,6 +241,101 @@ OTP_REQUEST_WINDOW_MINUTES=10
 ---
  
 ## 13. Context Log (append-only — newest entry on top)
+
+### [2026-08-31 02:20] — opencode — Map→issue-detail continuity fixed: map overlays bleeding through the detail page (z-index stacking-context bug), Android hardware-back now closes overlays, map returns to the issue's bottom sheet; SafeAreaView + ImagePicker.MediaTypeOptions deprecation warnings cleared
+
+**User-reported:** tapping an issue on the Map tab → View Details → "the filters and all the overlays on the map also keeps sticking on the details page, and there is no back button too, so the continuity is broken at that point." Plus two Expo warnings: `SafeAreaView` deprecated (use `react-native-safe-area-context`), `ImagePicker.MediaTypeOptions` deprecated (use `ImagePicker.MediaType`).
+
+**Root cause (the overlay bleed is a React Native z-index stacking-context bug, not a rendering bug):** `App.js`'s detail overlay (`styles.detailOverlay` = `absoluteFill` + `zIndex: 10`) is a sibling of `MapScreen` whose root (`styles.root: { flex:1 }`) had **no zIndex → no own stacking context** → MapScreen's absolute children filter chips (`zIndex:35`), zoom controls (`20`), bottom sheet (`50`), status cards (`30`) painted in AppShell's stacking context and **above** the `zIndex:10` detail overlay. Result: filter chips/location cards/"View Details" sheet visibly stuck on top of the detail page, covering the detail's top bar — the back button existed (`IssueDetailScreen.js:212`) but was hidden under the map's filter layer.
+
+**Fixed (`mobile-app/App.js` + `src/screens/MapScreen.js`):**
+1. **Stacking:** `MapScreen` `styles.root` gets `zIndex: 0` (own stacking context, so its internal overlays can never escape above the detail screen again) and `App.js` `detailOverlay` raised to `zIndex: 1000, elevation: 1000` (belt-and-suspenders; the notifications overlay shares the same style).
+2. **Back on Android:** new `BackHandler` effect in `AppShell` — while `selectedIssue`/`notificationsOpen` is set, the hardware back closes the top overlay instead of exiting the app (previously Android back = app exit).
+3. **Continuity (user-approved):** App keeps a small `mapResumeIssue` state — set only when "View Details" is tapped while `activeTab === 'map'` (`openIssueDetail`), cleared by `handleTabSelect` when leaving the map and consumed by the map after re-opening. `MapScreen` gained `resumeIssue` + `onConsumeResume` props → a `useEffect` finds the issue by `getIssueId` (so a refresh can't stale it) and re-selects it, so **closing the detail returns you to the same issue's bottom sheet**. `BottomNav`/tab CTAs now route through `handleTabSelect`; Report screen's `onCancel`/`onDone` go through it too.
+4. **Explicit close on the map sheet:** bottom sheet now has a ✕ close button (top-right of the handle row) in addition to the drag handle.
+5. **SafeAreaView deprecation:** `App.js` drops `SafeAreaView` from `react-native` and imports it from `react-native-safe-area-context` (already installed `~5.6.0`, `SafeAreaProvider` wraps `AppShell`); removed the now-redundant manual `paddingTop: insets.top` and the unused `useSafeAreaInsets().` All four render roots (boot/language/auth/app) get insets automatically on both platforms.
+6. **MediaTypeOptions deprecation:** `ReportIssueScreen.js` `ImagePicker.MediaTypeOptions.{All,Images,Videos}` → `ImagePicker.MediaType.{All,Images,Videos}` (expo-image-picker `~17.0.11`).
+
+**Verification (all green):** babel-parser syntax check on `App.js`/`MapScreen.js`/`ReportIssueScreen.js`; `expo export --platform web` clean (**351 modules**, includes the new BackHandler/MediaType paths), `--platform android` clean (**670 modules, 2.2 MB hbc** — BackHandler is a real module on native); `git status` shows only the 3 intended files changed on top of the pre-existing dirty tree. `react-native-web` exports `BackHandler` (no-op shim) so the effect is web-safe. `dist-verify*` dirs removed. Device-level visual pass (sheet reopen, hardware back) still not exercisable from this machine.
+
+**Decisions:** detail/notification overlays stay inside `bodyContainer` below the App header (consistent with the feed flow — not full-screen modals). Android hardware back semantics = close detail → close notifications → (default system behavior). Reopening the map sheet on return reuses the already-fetched issue object but re-resolves by id in the map so a 15s poll refresh can't desync it.
+
+**Open issues / blockers:** unchanged — admin portal live wiring / Socket.io live notifications; AI photo→category recommendation (see [2026-08-31 00:45]).
+
+**Next suggested step:** unchanged — wire the AI photo→category recommendation into the dormant `aiCategorySuggestion` banner, then admin portal live wiring / Socket.io live notes.
+
+### [2026-08-31 00:45] — opencode — Report-an-issue flow redesigned to the new 5-step Stitch/Tailwind mockups (new design-system folders) with back/previous + close (cancel) on every step
+
+**Requested:** rebuild the mobile report flow UI/UX to match the six newly added design reference folders at repo root: `forcivic_mobile_design_system/DESIGN.md` (design tokens — Trust Blue `#003d9b`, surfaces `#f9f9ff`/`#e7eeff`/`#d8e3fb`, secondary green `#006d41`, radii) and one `code.html` per screen — `forcivic_report_add_evidence`, `forcivic_report_select_category`, `forcivic_report_location_details`, `forcivic_report_ai_duplicate_check`, `forcivic_report_confirmation` (code.html is the authoritative spec; the `screen.png` files can't be read by the agent). Also keep **a back/previous option during the steps** (to change/edit) and **a cancel/cross button** (top-left or top-right) as in the design.
+
+**Decisions recorded (by user):**
+1. **Category grid shows ALL 13 canonical categories** (bento grid), not 6 + "Other" — routing/dedupe/SLA depend on the full taxonomy.
+2. **Camera stays the OS camera** via the already-installed `expo-image-picker` (`launchCameraAsync`/`launchImageLibraryAsync`); only the step's visuals are restyled. No expo-camera/permission changes.
+3. **Keep the "AI" UI for now — the real photo→category recommendation model is added later.** The duplicate-check step's "AI" copy is fronted by the existing rule-based `findDuplicateIssues` (category+pincode+≤150m+7d, §10.4 rule-based-first). The category step's "AI Suggestion" banner is a **dormant shell**: `ReportIssueScreen` reads a new `aiCategorySuggestion` prop (id or label) and renders the banner only when a value is supplied — default `null` → hidden until the model is wired in. This decision is the open item at the bottom of this entry.
+
+**New flow (replaces the old Category → Details+Evidence → Location → Review, 4 steps):**
+- **Step 1 — Add Evidence** (Media): dark 3:4 viewfinder card (corner brackets + center crosshair + "Center the issue in the frame."), big circular shutter (OS camera), Gallery, Video; attached-media grid with remove/LocalVideoThumb (unchanged); bottom bar **Skip** (ghost) + **Next** (disabled until ≥1 asset).
+- **Step 2 — Select Category**: optional AI Suggestion banner (shell, hidden unless `aiCategorySuggestion`), headline + routing subtext, **2-col bento grid of all 13 categories** (icon + wrapping label, primary ring + check badge when selected, no default → Next disabled), full-width Next.
+- **Step 3 — Location & Details**: "Exact Location" card with real embedded `MapView` (via `MapViewShim`, guarded `!Platform.isWeb`) + center pin + recenter; **street-address auto-fill** once from `api.reverseGeocode` (built from `res.address` road/suburb/city/state + sets pincode when blank and 6-digit — never stomps manual input); pincode field kept below (dedupe/routing needs it); "Issue Details" = **Short Description \*** (title input dropped — server derives title; mobile sends `"<Category> Issue"`); **Emergency?** red toggle (`isSafetyHazard`).
+- **Step 4 — Duplicate Check** (shown only when matches exist; auto-skips to Review when none): pulsing "AI found similar reports nearby" header (`magic_button` badge, Animated loop), info banner, dup cards (photo/placeholder, StatusBadge, distance chip, title, "Reported {time ago}") each with **Join This Issue** (→ `onUpvoteIssue(id,{asDuplicate:true})` → joined-success screen), sticky footer **"None of these match, Create New"**.
+- **Step 5 — Review & Submit** + **in-screen Success** (no auto-navigation on submit anymore): summary card (category/location/description/media, emergency flag), **Submit Report** (spinner "Processing…" while media upload + `createIssue`) + **Edit Details** (→ step 3). Success: animated green check, "Report Submitted!", **Tracking ID** card (`#{ticketId}`), **Track Progress** (opens the existing issue-detail overlay via new `onViewIssue`) + **Return to Home** (`onDone`). Joined-success (thumb_up, "+{points} Civic Points") reuses the same layout.
+
+**Header per user request:** step 1 shows ✕ (cancel) top-left; steps 2–5 show **← (back to previous/edit) top-left + ✕ (cancel) top-right**; success screens keep a top-right ✕ → Home. Progress header is now "Step N of 5 · <label>" and the report `stepOf` locale keys were changed from `/ 4` to the `{total}` param (already how the auth block worked).
+
+**Files changed:** `mobile-app/src/screens/ReportIssueScreen.js` (full rewrite, ~1039-line diff), `mobile-app/App.js` (`handleSubmitReport` now returns the saved issue and no longer force-navigates to `my_issues`/pre-opens the detail overlay; report tab passes new `onViewIssue={setSelectedIssue}` + `onDone`), `mobile-app/src/components/Icon.js` (+`lightbulb`, `plumbing`, `health_and_safety`, `more_horiz`, `auto_awesome`, `magic_button`, `maps_ar`, `progress_activity`, `shutter_camera`, and the **lucide glyphs the 13 CATEGORIES icons reference** — Construction, Trash2, Droplets, Waves, Zap, AlertTriangle, Car, HeartPulse, Trees, CloudRain, Building2, Bath, ShieldAlert — so category tiles render real glyphs everywhere), `mobile-app/src/i18n/locales/{en,hi,gu}.js` (**+40 report.\* keys ×3**, e.g. `evidenceStepLabel`, `cameraCenterHint`, `evidenceSkip`, `categoryQuestion`/`categoryRouteSub`, `aiSuggestion` `{category}`, `exactLocationTitle`, `streetAddressLabel`/`streetAddressPlaceholder`/`addressDetected`, `issueDetailsTitle`, `shortDescriptionLabel`, `emergencyTitle`/`emergencySub`, `duplicateStepLabel`, `aiScanningTitle`/`aiScanningSub`/`aiDupInfo`, `joinThisIssue`, `noneMatchCreateNew`, `reportedAgo` `{time}`, `reviewTitle`/`reviewSub`, `attachedMediaLabel`, `reviewDescription`, `submitReport`, `editDetails`, `processing`, `submittedTitle`/`submittedSub`, `trackingId`/`trackingHint`, `trackProgress`, `returnHome`, `joinedTitle`/`joinedSub` `{points}`), `docs/agents.md` (this entry).
+
+**Backend untouched** — `createIssue` already accepts every field (media array, lat/lng, `isSafetyHazard`, department/SLA); `title` auto-derives (mobile now sends `"<Category> Issue"`). No API-contract change; no backend restart needed (the :5000 instance from the 22:06 entry is still running detached).
+
+**Verification (all green):**
+- Locale parity check: **346 keys ×3 (en/hi/gu), en===hi===gu**, and a param-token cross-check confirms every `{...}` interpolation set matches across all three locales (no missing args from the new hi/gu rows).
+- Babel-parser syntax check: `ReportIssueScreen.js`, `App.js`, `Icon.js`, all 3 locales — clean.
+- `expo export --platform android` clean (**670 modules, 2.2 MB hbc**) and `--platform web` clean (**351 modules, 0 react-native-maps refs**; `MapView` stays behind the `IS_WEB` guard + `MapViewShim`). `dist-verify*` dirs removed.
+- `git status`/`diff` sanity: only the intended mobile files changed on top of the pre-existing dirty tree (prior tasks' backend/admin/mobile work); the six `forcivic_*` design folders remain untracked reference material.
+
+**Open issues / blockers (this task):**
+- **AI photo→category recommendation model not wired** (user's explicit "later"): the `aiCategorySuggestion` banner shell on Step 2 waits for the model; the duplicate step keeps using rule-based `findDuplicateIssues` behind the design's "AI" copy.
+- The evidence step's "selected category" chip from the add-evidence mockup is intentionally omitted (it contradicts the step order where category comes after evidence).
+- Device-level visuals (camera sheet, map preview, animations) not exercised on hardware from this machine — logic + bundles verified.
+
+**Next suggested step:** unchanged overall priorities — wire the AI photo→category recommendation into `aiCategorySuggestion`, then admin portal live wiring / Socket.io live notes.
+
+### [2026-08-30 22:06] — opencode — Login OTP flow fixed (OTP UI never rendered on login) + localized rate-limit/attempt messaging + expiresInMinutes/attemptsLeft on the API contract
+
+**User-reported:** on login, after entering the number the OTP box never appeared, and the screen had no way to proceed ("Please wait before requesting another OTP." spammed with no indication of the wait). Requested: fix the flow and improve the auth UX/messages.
+
+**Root causes found:**
+1. **Login OTP UI never rendered:** the OTP block only rendered inside `{step === 3 && ...}`. Login is a **2-step** flow, so `handleRequestOtp({ fromStep: 2 })` → `step = 2` → no JSX matched → the card went blank with no resend/verify affordance. (Signup, at step 3, was unaffected.)
+2. **No feedback on throttled requests:** the backend 429 message didn't say how long to wait, and the mobile catch used `err.message || t('auth.requestFailed')` — during the per-contact resend cooldown the user only ever saw the raw "Please wait before requesting another OTP." with no countdown, cause, or resend timer.
+3. **No localized handling of the other OTP edge states:** expired code, attempt cap, used/replayed code, and remaining-attempts count surfaced raw backend text instead of localized keys.
+
+**Fixed (mobile — `mobile-app/src/screens/OnboardingScreen.js`, `services/api.js`):**
+- OTP block now renders for `step === 3 || (step === 2 && mode === 'login')`.
+- `handleRequestOtp` maps errors: `!err.status` → `auth.serverUnreachable`; `RATE_LIMITED` → `auth.otpTooFast`; `TOO_MANY_REQUESTS` → `auth.otpTooMany` (each with `{seconds: retryAfter}`); otherwise the server's message. Captures `res.expiresInMinutes` into new `otpExpiryMinutes` (default 5) for the "This OTP expires in {minutes} minute(s)." hint. Step-1 button is disabled while a resend countdown runs and shows `auth.resendIn` ("Resend in {seconds}s"). `switchMode` resets countdown/`otpExpiryMinutes` so a login rate-limit never leaks into signup and vice-versa.
+- `handleVerifyOtp` maps other 4xx codes to localized keys: `INVALID_OTP`+`attemptsLeft` → `auth.otpIncorrectAttempts` ("Incorrect OTP. {attempts} attempts remaining."), `OTP_EXPIRED` → `auth.otpExpired`, `ATTEMPTS_EXCEEDED` → `auth.otpAttemptsExceeded`, `OTP_USED` → `auth.otpUsed`. Verify button enabled only once the code is 6 digits.
+- Step-1 heading/sub-heading now use the previously-unused `auth.welcomeBack`/`newAccount` + new subs (`welcomeBackSub`/`newAccountSub`).
+- **10 new locale keys ×3** (en/hi/gu, parity kept): `otpTooFast`, `otpTooMany`, `resendIn`, `otpIncorrectAttempts`, `otpExpiresIn`, `welcomeBackSub`, `newAccountSub`, `otpExpired`, `otpAttemptsExceeded`, `otpUsed`.
+- `api.js` `request()` surfaces `json.error.attemptsLeft` onto the error.
+
+**Fixed (backend — `backend-api/controllers/authController.js`, `middleware/errorMiddleware.js`, `utils/validation.js`):**
+- 429 messages now include the wait (`Please wait 30s before requesting another OTP.` / `Too many OTP requests for this number. Please wait 60s and retry.`), alongside structured `retryAfter` (was already present).
+- `request-otp` 200 payload adds `expiresInMinutes` (`OTP_TTL_MS / 60000`; otp.js already exported `OTP_TTL_MS`).
+- `INVALID_OTP` and the other verify-otp errors carry `attemptsLeft` (already computed server-side) via `validation.js::fail(res, status, code, message, extras)` + `errorMiddleware` forwarding `err.attemptsLeft`. Error text is unchanged; only the structured payload grew.
+
+**Docs:** `docs/api-contracts.md` request-otp 200 payload now lists `expiresInMinutes`; 429 wording updated; verify-otp error section notes `attemptsLeft`. OTP section of §13 prior entries (02:10) already listed the codes/`retryAfter` — this entry adds `expiresInMinutes` + `attemptsLeft`.
+
+**Verification (all green):**
+- Locale parity check: **307 keys ×3 (en/hi/gu), en===hi===gu, all 10 new keys resolve with correct `{}` params**.
+- Babel-parser syntax check on `OnboardingScreen.js` + `api.js`; `node --check` on the 3 backend files.
+- `expo export --platform android` clean (**670 modules, 2.18 MB hbc**; `dist-check` dir removed — gitignored).
+- Backend restarted detached on `:5000` (WMI detach pattern, Atlas cloudinary mode). **verify-suite phase 1: 51/51; phase 2 (after a real restart): 5/5 — 56/56 total.** Suite untouched — new fields are additive, no assertion changes needed.
+- Live smoke on :5000: `request-otp` → `otpDemo` + **`expiresInMinutes: 5`**; immediate repeat → **429 `RATE_LIMITED` `retryAfter:30` message "Please wait 30s before requesting another OTP."**; wrong-code verify ×3 → `INVALID_OTP` with `attemptsLeft` **2 → 1 → 0**, then 4th → `ATTEMPTS_EXCEEDED` (no attemptsLeft).
+- Backend left running detached on :5000. Device-level visuals of the countdown/rate-limit UI not exercised from this machine (logic + bundle verified).
+
+**Decisions:** the backend remains the message authority, but the app maps structured error fields (`retryAfter`, `attemptsLeft`) to user-facing localized copy instead of passing raw text. `expiresInMinutes` is an additive contract field (mobile falls back to default 5 if it's ever absent/non-numeric). Login now intentionally reuses the same OTP block as signup via the mode check rather than a separate screen.
+
+**Open issues / blockers:** unchanged — admin portal wiring / Socket.io live push; physical-device pass of the new resend countdown + rate-limit messaging.
+
+**Next suggested step:** unchanged — admin portal wiring to the live API, or Socket.io live notifications.
 
 ### [2026-08-15 20:15] — opencode — Signup location-step UX fix: silent detection states now always render feedback + back navigation on every step
 

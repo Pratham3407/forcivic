@@ -60,8 +60,8 @@ const requestOtp = async (req, res, next) => {
     if (!requested.ok) {
       const err = new Error(
         requested.code === 'TOO_MANY_REQUESTS'
-          ? 'Too many OTP requests for this number. Please wait and try again.'
-          : 'Please wait before requesting another OTP.'
+          ? `Too many OTP requests for this number. Please wait ${requested.retryAfter}s and try again.`
+          : `Please wait ${requested.retryAfter}s before requesting another OTP.`
       );
       err.code = requested.code;
       err.retryAfter = requested.retryAfter;
@@ -82,6 +82,7 @@ const requestOtp = async (req, res, next) => {
       message: delivery && delivery.demo ? 'OTP generated (demo mode - check server console)' : 'OTP sent successfully',
       contact,
       isNewUser: !existing,
+      expiresInMinutes: otp.OTP_TTL_MS / 60000,
     };
     if (delivery && delivery.demo && sms.SMS_DEMO_MODE) {
       payload.otpDemo = requested.code;
@@ -107,7 +108,15 @@ const verifyOtp = async (req, res, next) => {
 
     const result = otp.verifyOtp(contact, submittedOtp);
     if (!result.ok) {
-      return fail(res, 401, result.code, result.message);
+      // INVALID_OTP carries attemptsLeft so the client can say "X attempts
+      // remaining" instead of a generic incorrect-code message.
+      return fail(
+        res,
+        401,
+        result.code,
+        result.message,
+        result.attemptsLeft !== undefined ? { attemptsLeft: result.attemptsLeft } : undefined
+      );
     }
 
     let user = await User.findOne({ contact });

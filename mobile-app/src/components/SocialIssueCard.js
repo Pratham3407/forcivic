@@ -124,7 +124,7 @@ const SocialIssueCard = React.memo(function SocialIssueCard({
           style={styles.actionBtn}
           onPress={onUpvote}
           activeOpacity={0.7}
-          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
           <Icon name="thumb_up" size={18} color={upvoted ? COLORS.primary : COLORS.onSurfaceVariant} />
           <Text style={[styles.actionText, upvoted && { color: COLORS.primary, fontWeight: '700' }]}>
@@ -136,7 +136,7 @@ const SocialIssueCard = React.memo(function SocialIssueCard({
           style={styles.actionBtn}
           onPress={onPress}
           activeOpacity={0.7}
-          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
           <Icon name="chat_bubble" size={17} color={COLORS.onSurfaceVariant} />
           <Text style={styles.actionText}>{commentCount} {t('feed.comments')}</Text>
@@ -146,7 +146,7 @@ const SocialIssueCard = React.memo(function SocialIssueCard({
           style={styles.actionBtn}
           onPress={onFlag}
           activeOpacity={0.7}
-          hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+          hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
           <Icon name="flag" size={17} color={COLORS.onSurfaceVariant} />
           <Text style={styles.actionText}>{t('feed.flag')}</Text>

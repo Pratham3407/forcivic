@@ -143,6 +143,8 @@ export default function MapScreen({
   onFiltersChange = () => {},
   onSelectIssue = () => {},
   userLocation = {},
+  resumeIssue = null,
+  onConsumeResume = () => {},
 }) {
   const { t } = useI18n();
   const { coordinates, status, error, refreshLocation, retry, openSettings } = userLocation;
@@ -210,6 +212,17 @@ export default function MapScreen({
 
   const handleMarkerPress = (issue) => setSelectedIssue(issue);
   const dismissSheet = () => setSelectedIssue(null);
+
+  // Continuity: when a popped issue detail is closed, the App tells us which
+  // issue to bring the bottom sheet back for. Re-select it (by id so a refresh
+  // can't give us a stale object) and tell the App the resume is handled.
+  useEffect(() => {
+    if (!resumeIssue) return;
+    const resumeId = getIssueId(resumeIssue);
+    const found = issues.find((iss) => getIssueId(iss) === resumeId);
+    setSelectedIssue(found || resumeIssue);
+    onConsumeResume();
+  }, [resumeIssue, issues, onConsumeResume]);
 
   // Toggle one filter group. Tapping the active option clears it back to 'all'.
   // Groups combine with AND (single value per group, all groups applied).
@@ -505,9 +518,14 @@ export default function MapScreen({
       {/* Bottom Sheet */}
       {selectedIssue && (
         <View style={styles.bottomSheet}>
-          <TouchableOpacity style={styles.sheetHandle} onPress={dismissSheet}>
-            <View style={styles.sheetHandleBar} />
-          </TouchableOpacity>
+          <View style={styles.sheetHandleArea}>
+            <TouchableOpacity style={styles.sheetHandle} onPress={dismissSheet} hitSlop={{ top: 8, bottom: 8, left: 24, right: 24 }}>
+              <View style={styles.sheetHandleBar} />
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.sheetCloseBtn} onPress={dismissSheet} activeOpacity={0.7} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+              <Icon name="close" size={22} color={COLORS.onSurfaceVariant} />
+            </TouchableOpacity>
+          </View>
 
           <View style={styles.sheetContent}>
             <View style={styles.sheetRow}>
@@ -533,7 +551,7 @@ export default function MapScreen({
                     <View style={styles.sheetTags}>
                       <StatusBadge status={selectedIssue.status} />
                       {selectedIssue.category ? (
-                        <Text style={styles.sheetCategory} numberOfLines={1}>{categoryLabel(selectedIssue.category)}</Text>
+                        <Text style={styles.sheetCategory} numberOfLines={1}>{categoryLabel(t, selectedIssue.category)}</Text>
                       ) : null}
                     </View>
                   </View>
@@ -585,7 +603,7 @@ export default function MapScreen({
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
+  root: { flex: 1, backgroundColor: COLORS.bg, zIndex: 0 },
 
   // Map
   mapContainer: { flex: 1, position: 'relative' },
@@ -647,7 +665,9 @@ const styles = StyleSheet.create({
 
   // Bottom Sheet
   bottomSheet: { position: 'absolute', bottom: 0, left: 0, right: 0, zIndex: 50, backgroundColor: COLORS.surfaceContainerLowest, borderTopLeftRadius: 24, borderTopRightRadius: 24, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant },
+  sheetHandleArea: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', paddingTop: 8, paddingHorizontal: 8 },
   sheetHandle: { alignItems: 'center', paddingVertical: 8 },
+  sheetCloseBtn: { position: 'absolute', right: 8, top: 8, width: 36, height: 36, borderRadius: 18, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surfaceContainer },
   sheetHandleBar: { width: 40, height: 4, borderRadius: 2, backgroundColor: COLORS.outlineVariant },
   sheetContent: { paddingHorizontal: 16, paddingBottom: 24, paddingTop: 8 },
   sheetRow: { flexDirection: 'row', gap: 16 },

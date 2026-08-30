@@ -24,6 +24,7 @@ const errorHandler = (err, req, res, next) => {
       code: errorCode,
       message: err.message || 'An unexpected error occurred.',
       ...(err.retryAfter ? { retryAfter: err.retryAfter } : {}),
+      ...(err.attemptsLeft !== undefined ? { attemptsLeft: err.attemptsLeft } : {}),
     },
   });
 };

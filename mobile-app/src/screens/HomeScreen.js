@@ -103,7 +103,7 @@ export default function HomeScreen({
           returnKeyType="search"
         />
         {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch('')} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+          <TouchableOpacity onPress={() => setSearch('')} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
             <Icon name="close" size={18} color={COLORS.outline} />
           </TouchableOpacity>
         )}
@@ -138,7 +138,7 @@ export default function HomeScreen({
             style={styles.filterRowClear}
             onPress={onClearFilters}
             activeOpacity={0.7}
-            hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
           >
             <Text style={styles.filterRowLink}>{t('map.clear')}</Text>
           </TouchableOpacity>
