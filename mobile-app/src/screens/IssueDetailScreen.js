@@ -7,7 +7,7 @@ import StatusBadge from '../components/StatusBadge';
 import CommentItem from '../components/CommentItem';
 import FlagModal from '../components/FlagModal';
 import { STATUS_LIFECYCLE } from '../shared/constants';
-import { api } from '../services/api';
+import { api, resolveMediaUrl } from '../services/api';
 import { formatDuration } from '../utils/mediaFormat';
 import { useI18n } from '../i18n/LanguageContext';
 
@@ -343,18 +343,18 @@ export default function IssueDetailScreen({
                     <VideoEvidence key={`ev-${i}`} item={m} />
                   ) : (
                     <View key={`ev-${i}`} style={[styles.fieldPhoto, SHADOWS.card]}>
-                      <Image source={{ uri: m.url }} style={styles.fieldPhotoImg} />
+                      <Image source={{ uri: resolveMediaUrl(m.url) }} style={styles.fieldPhotoImg} />
                     </View>
                   )
                 )}
                 {mediaItems.length === 0 && issue.photoUrl && (
                   <View style={[styles.fieldPhoto, SHADOWS.card]}>
-                    <Image source={{ uri: issue.photoUrl }} style={styles.fieldPhotoImg} />
+                    <Image source={{ uri: resolveMediaUrl(issue.photoUrl) }} style={styles.fieldPhotoImg} />
                   </View>
                 )}
                 {issue.resolutionPhotoUrl && (
                   <View style={[styles.fieldPhoto, SHADOWS.card]}>
-                    <Image source={{ uri: issue.resolutionPhotoUrl }} style={styles.fieldPhotoImg} />
+                    <Image source={{ uri: resolveMediaUrl(issue.resolutionPhotoUrl) }} style={styles.fieldPhotoImg} />
                   </View>
                 )}
               </ScrollView>

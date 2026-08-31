@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { View, Text, FlatList, TouchableOpacity, TextInput, ActivityIndicator, StyleSheet } from 'react-native';
+import React, { useMemo, useState, useEffect, useRef } from 'react';
+import { View, Text, FlatList, TouchableOpacity, TextInput, ActivityIndicator, StyleSheet, Animated } from 'react-native';
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import SocialIssueCard from '../components/SocialIssueCard';
@@ -8,6 +8,24 @@ import { getIssueId } from '../utils/issueFilters';
 import { DEFAULT_ISSUE_FILTERS } from '../utils/issueFilters';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
+
+// One-shot fade + rise for feed cards on first load (staggered by position).
+// Keyed by issue id, so periodic polls that keep the same keys do NOT re-fire
+// the animation — only genuinely new cards animate in.
+function AnimatedCard({ index, children }) {
+  const opacity = useRef(new Animated.Value(0)).current;
+  const translateY = useRef(new Animated.Value(12)).current;
+
+  useEffect(() => {
+    const delay = Math.min(index, 8) * 45;
+    Animated.parallel([
+      Animated.timing(opacity, { toValue: 1, duration: 260, delay, useNativeDriver: true }),
+      Animated.timing(translateY, { toValue: 0, duration: 260, delay, useNativeDriver: true }),
+    ]).start();
+  }, [opacity, translateY, index]);
+
+  return <Animated.View style={{ opacity, transform: [{ translateY }] }}>{children}</Animated.View>;
+}
 
 // Social feed — the ONLY consumer of the pre-ordered, pre-filtered issue
 // dataset (computed once in App.js). Local search is a thin client-side filter
@@ -193,14 +211,16 @@ export default function HomeScreen({
       <FlatList
         data={visibleIssues}
         keyExtractor={(item, index) => getIssueId(item) || `feed-${index}`}
-        renderItem={({ item }) => (
-          <SocialIssueCard
-            issue={item}
-            userPoint={userPoint}
-            onPress={() => onSelectIssue(item)}
-            onUpvote={() => onUpvoteIssue(getIssueId(item))}
-            onFlag={() => setFlagTarget(item)}
-          />
+        renderItem={({ item, index }) => (
+          <AnimatedCard index={index}>
+            <SocialIssueCard
+              issue={item}
+              userPoint={userPoint}
+              onPress={() => onSelectIssue(item)}
+              onUpvote={() => onUpvoteIssue(getIssueId(item))}
+              onFlag={() => setFlagTarget(item)}
+            />
+          </AnimatedCard>
         )}
         ListHeaderComponent={renderHeader}
         ListEmptyComponent={renderEmpty}

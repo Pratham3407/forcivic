@@ -30,7 +30,25 @@ function enrichIssueMedia(issue) {
   return issue;
 }
 
-// Explainable Priority Score Formula per Section 8 of AGENTS.md
+// Read-time healing for legacy timestamps: very old rows stored reportedAt as a
+// player-localized string (e.g. "8/31/2026, 12:59:00 AM"), which React Native's
+// Hermes cannot reliably reparse, so the mobile app fell back to showing the
+// raw text plus "ago". Rewrite anything that isn't a strict ISO 8601 timestamp
+// to the issue's createdAt instant — clients always receive a machine-readable
+// value, and the data stays readable on disk.
+function healReportedAt(issue) {
+  if (!issue || typeof issue.reportedAt !== 'string') return issue;
+  const isIso = /^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}/.test(issue.reportedAt.trim());
+  if (isIso) return issue;
+  const fallback =
+    issue.createdAt instanceof Date
+      ? issue.createdAt.toISOString()
+      : typeof issue.createdAt === 'string'
+        ? issue.createdAt
+        : null;
+  if (fallback) issue.reportedAt = fallback;
+  return issue;
+}
 function calculatePriorityScore({ categorySeverity = 3.0, upvotes = 1, duplicateReports = 1, isSafetyHazard = false }) {
   if (isSafetyHazard) return 5.0; // Safety flag forces Critical (5.0)
 
@@ -99,6 +117,7 @@ const getIssues = async (req, res, next) => {
     const issues = await Issue.find(query).sort({ priorityScore: -1, createdAt: -1 }).lean();
     const identity = req.user ? String(req.user.id) : null;
     for (const issue of issues) {
+      healReportedAt(issue);
       enrichIssueMedia(issue);
       if (identity) {
         issue.hasUpvoted = (issue.upvotedBy || []).includes(identity);
@@ -126,6 +145,7 @@ const getIssueById = async (req, res, next) => {
       return fail(res, 404, 'NOT_FOUND', 'Issue not found');
     }
 
+    healReportedAt(issue);
     enrichIssueMedia(issue);
 
     if (req.user) {
@@ -222,7 +242,7 @@ const createIssue = async (req, res, next) => {
       duplicateReports: 1,
       slaHoursTotal: slaHours,
       slaHoursRemaining: slaHours,
-      reportedAt: new Date().toLocaleString(),
+      reportedAt: new Date().toISOString(),
       timeline: [
         { status: 'Reported', time: new Date().toLocaleString(), note: `Issue reported by ${user.name}.` },
       ],

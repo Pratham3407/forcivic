@@ -1,5 +1,5 @@
-import React, { useState, useEffect, useMemo, useCallback } from 'react';
-import { StyleSheet, View, Text, ActivityIndicator, StatusBar, BackHandler } from 'react-native';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
+import { StyleSheet, View, Text, ActivityIndicator, StatusBar, BackHandler, Animated } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import Header from './src/components/Header';
 import BottomNav from './src/components/BottomNav';
@@ -42,6 +42,16 @@ export default function App() {
 // Boot states: 'booting' (restoring session) → 'language' (first run, pick a
 // language) → 'auth' (login/OTP) → 'app' (main tabs). Identity ALWAYS comes
 // from the server (JWT) — never constructed or hardcoded on the device.
+// Full-screen overlay (issue detail / notifications) that fades in on mount so
+// opening a popped page never hard-pops. Native-driver — free animation.
+function Overlay({ children }) {
+  const fade = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: true }).start();
+  }, [fade]);
+  return <Animated.View style={[styles.detailOverlay, { opacity: fade }]}>{children}</Animated.View>;
+}
+
 function AppShell() {
   const location = useUserLocation();
   const { setLanguage } = useI18n();
@@ -538,7 +548,7 @@ function AppShell() {
         )}
 
         {detailIssue && (
-          <View style={styles.detailOverlay}>
+          <Overlay>
             <IssueDetailScreen
               issue={detailIssue}
               userName={user?.name}
@@ -549,16 +559,16 @@ function AppShell() {
               onAddComment={handleAddComment}
               onFlagIssue={handleFlagIssue}
             />
-          </View>
+          </Overlay>
         )}
 
         {notificationsOpen && (
-          <View style={styles.detailOverlay}>
+          <Overlay>
             <NotificationsScreen
               onClose={() => setNotificationsOpen(false)}
               onOpenIssue={handleOpenNotificationIssue}
             />
-          </View>
+          </Overlay>
         )}
       </View>
 

@@ -13,16 +13,20 @@ import { Marker } from './MapViewShim';
 // delay so the marker stops re-rendering every frame (which would eat CPU).
 const TRACK_VIEWS_CHANGE_TIMEOUT_MS = 600;
 
-export default function IssueMarker({ coordinate, onPress, children }) {
+export default function IssueMarker({ coordinate, onPress, anchor, alwaysTrack = false, children }) {
   const [tracking, setTracking] = useState(true);
 
   useEffect(() => {
+    if (alwaysTrack) {
+      setTracking(true);
+      return undefined;
+    }
     const timer = setTimeout(() => setTracking(false), TRACK_VIEWS_CHANGE_TIMEOUT_MS);
     return () => clearTimeout(timer);
-  }, []);
+  }, [alwaysTrack]);
 
   return (
-    <Marker coordinate={coordinate} onPress={onPress} tracksViewChanges={tracking}>
+    <Marker coordinate={coordinate} onPress={onPress} anchor={anchor} tracksViewChanges={tracking}>
       {children}
     </Marker>
   );

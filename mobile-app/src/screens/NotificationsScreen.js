@@ -4,21 +4,13 @@ import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import { api } from '../services/api';
 import { useI18n } from '../i18n/LanguageContext';
+import { localizedTimeAgo } from '../utils/feedUtils';
 
 const TYPE_META = {
   acknowledged: { icon: 'check_circle', color: COLORS.secondary },
   status_update: { icon: 'sync', color: COLORS.primary },
   duplicate_merge: { icon: 'group', color: COLORS.tertiary },
 };
-
-function timeAgo(iso, t) {
-  if (!iso) return '';
-  const diff = Date.now() - new Date(iso).getTime();
-  if (diff < 60 * 1000) return t('feed.justNow');
-  if (diff < 60 * 60 * 1000) return t('feed.minutesAgo', { n: Math.floor(diff / 60000) });
-  if (diff < 24 * 60 * 60 * 1000) return t('feed.hoursAgo', { n: Math.floor(diff / 3600000) });
-  return t('feed.daysAgo', { n: Math.floor(diff / 86400000) });
-}
 
 export default function NotificationsScreen({ onClose, onOpenIssue }) {
   const { t } = useI18n();
@@ -113,7 +105,7 @@ export default function NotificationsScreen({ onClose, onOpenIssue }) {
                 <Text style={[styles.notifText, !item.read && styles.notifTextUnread]} numberOfLines={3}>
                   {item.message}
                 </Text>
-                <Text style={styles.notifTime}>{timeAgo(item.createdAt, t)}</Text>
+                <Text style={styles.notifTime}>{localizedTimeAgo(item.createdAt, t)}</Text>
               </View>
               {!item.read && <View style={styles.unreadDot} />}
             </TouchableOpacity>

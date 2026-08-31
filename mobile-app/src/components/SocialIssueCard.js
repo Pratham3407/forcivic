@@ -6,19 +6,11 @@ import StatusBadge from './StatusBadge';
 import PriorityChip from './PriorityChip';
 import { getPriorityLevel } from '../utils/issueFilters';
 import { PRIORITY_VISUALS } from '../theme/priority';
-import { issueDistanceLabel } from '../utils/feedUtils';
+import { issueDistanceLabel, localizedTimeAgo } from '../utils/feedUtils';
+import { resolveMediaUrl } from '../services/api';
 import { formatDuration } from '../utils/mediaFormat';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
-
-function localizedTimeAgo(iso, t) {
-  if (!iso) return '';
-  const diff = Date.now() - new Date(iso).getTime();
-  if (diff < 60 * 1000) return t('feed.justNow');
-  if (diff < 60 * 60 * 1000) return t('feed.minutesAgo', { n: Math.floor(diff / 60000) });
-  if (diff < 24 * 60 * 60 * 1000) return t('feed.hoursAgo', { n: Math.floor(diff / 3600000) });
-  return t('feed.daysAgo', { n: Math.floor(diff / 86400000) });
-}
 
 // Social-media style feed card for a civic issue. Memoized so FlatList
 // re-renders only the cards whose data actually changed.
@@ -52,7 +44,7 @@ const SocialIssueCard = React.memo(function SocialIssueCard({
         {issue.photoUrl && !photoFailed ? (
           <View>
             <Image
-              source={{ uri: issue.photoUrl }}
+              source={{ uri: resolveMediaUrl(issue.photoUrl) }}
               style={styles.photo}
               resizeMode="cover"
               onError={() => setPhotoFailed(true)}

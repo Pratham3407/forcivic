@@ -27,7 +27,7 @@ const seedIssues = [
     officerInCharge: { name: 'Er. A. K. Verma (District Executive Engineer)', contact: '+91 94311 00100' },
     slaHoursTotal: 48,
     slaHoursRemaining: 14,
-    reportedAt: '2026-08-05 09:30 AM',
+    reportedAt: '2026-08-05T09:30:00.000Z',
     timeline: [
       { status: 'Reported', time: 'Aug 5, 09:30 AM', note: 'Issue reported by Rahul Sharma + 3 nearby citizens.' },
       { status: 'Acknowledged', time: 'Aug 5, 11:15 AM', note: 'Acknowledged by Ranchi District Admin Portal.' },
@@ -56,7 +56,7 @@ const seedIssues = [
     officerInCharge: { name: 'Er. S. N. Roy (Assistant Electrical Engineer)', contact: '+91 94311 55001' },
     slaHoursTotal: 6,
     slaHoursRemaining: 2,
-    reportedAt: '2026-08-06 01:15 PM',
+    reportedAt: '2026-08-06T01:15:00.000Z',
     timeline: [
       { status: 'Reported', time: 'Aug 6, 01:15 PM', note: 'Critical Safety Hazard flagged. Priority set to 5.0.' },
       { status: 'Acknowledged', time: 'Aug 6, 01:22 PM', note: 'Auto-acknowledged due to Critical Safety override.' },
@@ -84,7 +84,7 @@ const seedIssues = [
     officerInCharge: { name: 'M. K. Singh (Sanitation Officer)', contact: '+91 94313 11000' },
     slaHoursTotal: 24,
     slaHoursRemaining: 0,
-    reportedAt: '2026-08-04 10:00 AM',
+    reportedAt: '2026-08-04T10:00:00.000Z',
     resolutionPhotoUrl: 'https://images.unsplash.com/photo-1532996122724-e3c354a0b15b?auto=format&fit=crop&w=800&q=80',
     timeline: [
       { status: 'Reported', time: 'Aug 4, 10:00 AM', note: 'Reported by Amit Kumar.' },

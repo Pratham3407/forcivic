@@ -38,6 +38,17 @@ export const PRIORITY_MARKER_ICONS = {
   low: 'construction',
 };
 
+// Saturated pin palette for map markers. Map pins need stronger contrast
+// against the map background than the pale PRIORITY_VISUALS used on cards, so
+// each tier gets a solid fill + white-ish glyph (mockup: critical = error red,
+// high/medium = amber/trust-blue, low = muted neutral).
+export const PIN_VISUALS = {
+  critical: { bg: COLORS.error, fg: COLORS.onError, ring: COLORS.error },
+  high: { bg: COLORS.tertiaryFixedDim, fg: COLORS.onSurface, ring: COLORS.tertiary },
+  medium: { bg: COLORS.primaryContainer, fg: COLORS.onPrimary, ring: COLORS.primary },
+  low: { bg: COLORS.surfaceContainerHighest, fg: COLORS.onSurfaceVariant, ring: COLORS.outline },
+};
+
 // Small non-color badge text shown on the marker (accessibility cue).
 export function priorityBadgeText(key) {
   if (key === 'critical') return '!';

@@ -10,6 +10,45 @@ const API_BASE_URL = Platform.select({
   default: `http://${LOCAL_IP}:5000/api/v1`,
 });
 
+// Scheme present on image URLs that must be passed through untouched.
+const INLINE_SCHEMES = /^(data:|blob:|file:|content:)/;
+
+// Loopback + private network hosts. Local-mode uploads store absolute URLs built
+// from the server's view of the request host (req.get('host')), which may not be
+// reachable from the device at render time. These are rebased onto the same
+// origin the API already works on (see resolveMediaUrl below).
+const NON_PUBLIC_HOST = /^(localhost|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2})$/;
+
+// Builds the API origin once (e.g. "http://192.168.29.127:5000").
+const API_ORIGIN = (() => {
+  try {
+    return new URL(API_BASE_URL).origin;
+  } catch {
+    return null;
+  }
+})();
+
+// Media URLs are often stored as absolute backend paths (local uploads) whose
+// host may be unreachable from the device/emulator, while absolute public URLs
+// (e.g. Cloudinary, Unsplash seed data) are fine as-is. Returns a URL that the
+// running app can actually load: root-relative and non-public-host URLs are
+// rebased onto API_ORIGIN; everything else passes through unchanged.
+export function resolveMediaUrl(url) {
+  if (!url || typeof url !== 'string') return url;
+  if (INLINE_SCHEMES.test(url)) return url;
+  if (url.startsWith('/')) return API_ORIGIN ? `${API_ORIGIN}${url}` : url;
+  let parsed;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return url;
+  }
+  if (NON_PUBLIC_HOST.test(parsed.hostname) && parsed.protocol !== 'https:' && API_ORIGIN) {
+    return `${API_ORIGIN}${parsed.pathname}${parsed.search}`;
+  }
+  return url;
+}
+
 let authToken = null;
 let onUnauthorized = null;
 

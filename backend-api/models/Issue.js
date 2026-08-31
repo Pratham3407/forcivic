@@ -72,7 +72,7 @@ const IssueSchema = new mongoose.Schema(
     },
     slaHoursTotal: { type: Number, default: 48 },
     slaHoursRemaining: { type: Number, default: 48 },
-    reportedAt: { type: String, default: () => new Date().toLocaleString() },
+    reportedAt: { type: String, default: () => new Date().toISOString() },
     timeline: [TimelineSchema],
   },
   { timestamps: true }

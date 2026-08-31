@@ -2,15 +2,7 @@ import React from 'react';
 import { View, Text, StyleSheet } from 'react-native';
 import { COLORS, FONTS, RADIUS } from '../theme/colors';
 import { useI18n } from '../i18n/LanguageContext';
-
-function localizedTimeAgo(iso, t) {
-  if (!iso) return '';
-  const diff = Date.now() - new Date(iso).getTime();
-  if (diff < 60 * 1000) return t('feed.justNow');
-  if (diff < 60 * 60 * 1000) return t('feed.minutesAgo', { n: Math.floor(diff / 60000) });
-  if (diff < 24 * 60 * 60 * 1000) return t('feed.hoursAgo', { n: Math.floor(diff / 3600000) });
-  return t('feed.daysAgo', { n: Math.floor(diff / 86400000) });
-}
+import { localizedTimeAgo } from '../utils/feedUtils';
 
 export default function CommentItem({ comment }) {
   const { t } = useI18n();

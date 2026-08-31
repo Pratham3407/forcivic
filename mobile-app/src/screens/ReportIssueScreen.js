@@ -12,6 +12,7 @@ import { findDuplicateIssues } from '../utils/duplicateDetection';
 import { api } from '../services/api';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
+import { localizedTimeAgo } from '../utils/feedUtils';
 
 const MAX_MEDIA = MEDIA_LIMITS?.MAX_FILES || 6;
 const TOTAL_STEPS = 5;
@@ -65,15 +66,6 @@ function LocalVideoThumb({ uri, fallbackIcon = 'video_library' }) {
       <ActivityIndicator size="small" color={COLORS.primary} />
     </View>
   );
-}
-
-function localizedTimeAgo(iso, t) {
-  if (!iso) return '';
-  const diff = Date.now() - new Date(iso).getTime();
-  if (diff < 60 * 1000) return t('feed.justNow');
-  if (diff < 60 * 60 * 1000) return t('feed.minutesAgo', { n: Math.floor(diff / 60000) });
-  if (diff < 24 * 60 * 60 * 1000) return t('feed.hoursAgo', { n: Math.floor(diff / 3600000) });
-  return t('feed.daysAgo', { n: Math.floor(diff / 86400000) });
 }
 
 const formatDistance = (meters) =>
@@ -345,7 +337,7 @@ export default function ReportIssueScreen({
       department: category.department,
       slaHoursTotal: category.slaHours,
       slaHoursRemaining: category.slaHours,
-      reportedAt: 'Just now',
+      reportedAt: new Date().toISOString(),
     };
 
     try {
@@ -680,7 +672,7 @@ export default function ReportIssueScreen({
                         </View>
                       </View>
                       <Text style={styles.dupTitle} numberOfLines={2}>{dup.title}</Text>
-                      <Text style={styles.dupTime}>{timeAgo ? t('report.reportedAgo', { time: timeAgo }) : ''}</Text>
+                      <Text style={styles.dupTime}>{timeAgo}</Text>
                     </View>
                   </View>
                   <TouchableOpacity style={styles.joinBtn} onPress={() => handleJoin(dup)} disabled={joiningId === dupId} activeOpacity={0.8}>
