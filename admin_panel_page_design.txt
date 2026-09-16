@@ -1,0 +1,124 @@
+================================================================================
+WEB-APP & MOBILE APP MODULE/PAGE DESIGN BY ROLE (5-PAGE DETAIL SPEC)
+================================================================================
+
+This document outlines the detailed page-by-page structure and functionalities for the three core roles: Super Admin (City Admin), Taluka Admin (Area Admin), and Worker. 
+
+--------------------------------------------------------------------------------
+PART 1: SUPER ADMIN (CITY ADMIN) PORTAL
+--------------------------------------------------------------------------------
+The Super Admin has absolute control over the entire city. They can override any action taken by lower levels and have full visibility into all data.
+
+Page 1.1: Super Admin Dashboard (The Command Center)
+- Purpose: A high-level overview of the city's civic health.
+- Components:
+  - KPI Cards: Total active issues, total resolved this month, average resolution me, total active workers.
+  - Interactive City Map: A heatmap showing where the highest concentration of issues is occurring across all Talukas.
+  - Critical Alerts Panel: Flashing alerts for SLA Breaches (e.g., issues unresolved for 48+ hours) and escalated issues (regenerated 3+ times by users).
+- Actions: Quick-click to jump into a breached SLA ticket to intervene.
+
+Page 1.2: Taluka Admin Management
+- Purpose: Creating and managing the middle-management layer.
+- Components:
+  - Datatable listing all current Taluka Admins, their assigned zones, and their performance (average resolution time for their zone).
+- Actions:
+  - "Create New Taluka Admin": Form to input name, email, password, and assign them to a specific geographic zone/polygon on a map.
+  - "Edit/Suspend": Temporarily revoke access if a Taluka admin is underperforming.
+
+Page 1.3: Global Worker Management
+- Purpose: While Taluka admins manage their own workers, the Super Admin has a global view.
+- Components:
+  - Master list of all workers across all Talukas.
+  - "Worker Rating" column (calculated by successful fixes vs. rejections).
+- Actions:
+  - Ability to globally re-assign a worker from one Taluka to another if there is a crisis (e.g., severe flooding in one specific zone).
+  - Create/Edit/Delete any worker profile.
+
+Page 1.4: Global Issue Tracker
+- Purpose: A master table of every single issue in the city.
+- Components:
+  - Advanced filtering: Filter by Taluka, by Status, by Category (Roads, Water, etc.), or by Date.
+- Actions:
+  - Super Admin Override: The Super Admin can click on any issue, re-assign it, change its status, or delete it, overriding the Taluka Admin.
+
+Page 1.5: System Settings & Configurations (Pro Feature)
+- Purpose: Manage the rules of the system.
+- Actions:
+  - Define SLA limits (e.g., "Water issues must be fixed in 24 hours, Road issues in 72 hours").
+  - Define escalation thresholds (e.g., "Escalate to Super Admin after 3 user regenerations").
+
+--------------------------------------------------------------------------------
+PART 2: TALUKA ADMIN (AREA ADMIN) PORTAL
+--------------------------------------------------------------------------------
+The Taluka Admin is restricted to their assigned geographic zone. They are the operational managers ensuring work gets done on the ground.
+
+Page 2.1: Area Dashboard
+- Purpose: Focused view on their specific zone.
+- Components:
+  - KPI Cards: New unassigned issues, workers currently on duty, pending verifications.
+  - Area Map: Showing only the pins of issues within their jurisdiction.
+
+Page 2.2: Issue Management & Dispatch (The Core Page)
+- Purpose: Where the Taluka Admin analyzes issues and dispatches workers.
+- Components:
+  - Two split panels: "Queued / Under Analysis" and "In Progress".
+- Actions for Queued Issues:
+  - Click to open issue details (User photos, GPS location, category).
+  - "Assign Worker" button: Opens a smart modal.
+  - *Smart Assignment Modal (Pro Feature)*: Lists workers currently clocked in, sorted by who is geographically closest to the issue and who has the fewest current tasks.
+- Actions for In Progress Issues:
+  - Track which worker is handling it. Re-assign if the worker is absent.
+
+Page 2.3: Verification & Approval Queue
+- Purpose: Reviewing proof of work submitted by workers.
+- Components:
+  - A feed of issues marked "Pending Verification" by workers.
+- Actions:
+  - Compare "Before" (user's photo) and "After" (worker's photo).
+  - "Approve": Updates status to Fixed and notifies the citizen.
+  - "Reject (Rework)": Sends it back to the worker with a mandatory note (e.g., "You missed the second pothole").
+
+Page 2.4: Local Worker Management
+- Purpose: Managing the ground staff for this specific Taluka.
+- Components: List of local workers, their current status (Active, On Leave), and their active task count.
+- Actions: Create new worker profiles, update contact info, mark them as on/off duty.
+
+Page 2.5: Rework / Citizen Escalation Inbox
+- Purpose: A high-priority inbox for issues that a citizen has "Regenerated" (marked as not fixed).
+- Actions: Admin must explicitly review these, usually by calling the citizen directly or assigning a senior worker to inspect.
+
+--------------------------------------------------------------------------------
+PART 3: WORKER PROFILE (MOBILE OR SIMPLIFIED WEB APP)
+--------------------------------------------------------------------------------
+Workers are usually on the move. They need a simplified interface, ideally a mobile-friendly PWA (Progressive Web App) or basic app.
+
+Page 3.1: Worker Task List (Home Screen)
+- Purpose: Knowing what to do today.
+- Components:
+  - A simple list of assigned tasks, ordered by priority and SLA deadline.
+  - Status indicators: "New Task", "Rework Required".
+- Actions:
+  - Tap a task to view details.
+
+Page 3.2: Task Execution Page
+- Purpose: The view when working on a specific issue.
+- Components:
+  - Exact map directions to the GPS coordinates.
+  - The original complaint description and photo.
+- Actions:
+  - "Start Work" button: Logs the time the worker began fixing it.
+
+Page 3.3: Proof Submission (Completion Form)
+- Purpose: Submitting the work for verification.
+- Components:
+  - Mandatory Camera Input: The worker MUST take a live photo of the fixed issue (cannot upload old photos from gallery to prevent cheating).
+  - Optional notes field (e.g., "Used 2 bags of cement").
+- Actions:
+  - "Submit for Verification": Moves the task off their active list and into the Taluka Admin's Verification Queue.
+
+Page 3.4: Profile & Performance
+- Purpose: Worker transparency.
+- Components:
+  - Total tasks completed successfully.
+  - Rework percentage (how often the Taluka Admin rejected their work).
+  - Gamification (Pro Feature): "Worker of the Month" badge for the zone to boost morale.

@@ -1,5 +1,5 @@
 {
-  "savedAt": "2026-08-15T13:36:50.692Z",
+  "savedAt": "2026-09-16T07:53:36.240Z",
   "pincodes": {
     "380006": {
       "pincode": "380006",
@@ -21,6 +21,13 @@
       "city": "Ahmedabad",
       "district": "Ahmedabad",
       "checkedAt": "2026-08-15T13:36:50.691Z"
+    },
+    "390001": {
+      "pincode": "390001",
+      "state": "Gujarat",
+      "city": "Vadodara",
+      "district": "Vadodara",
+      "checkedAt": "2026-09-16T07:53:36.240Z"
     },
     "831001": {
       "pincode": "831001",

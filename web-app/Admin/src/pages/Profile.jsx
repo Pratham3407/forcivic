@@ -1,0 +1,179 @@
+import { useState, useEffect } from 'react';
+import Layout from '../components/Layout';
+import { api, AdminApiError } from '../services/api';
+import './Profile.css';
+
+export default function Profile() {
+  const [profile, setProfile] = useState(null);
+  const [pendingRequest, setPendingRequest] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [successMsg, setSuccessMsg] = useState(null);
+
+  const [formData, setFormData] = useState({
+    name: '',
+    phone: '',
+    address: '',
+    aadharNumber: '',
+    designation: '',
+  });
+
+  const currentUser = api.getAdmin();
+  const isSuperAdmin = currentUser?.role === 'city_admin';
+
+  useEffect(() => {
+    fetchProfile();
+  }, []);
+
+  const fetchProfile = async () => {
+    try {
+      const res = await api.getProfile();
+      setProfile(res.data);
+      setPendingRequest(res.pendingRequest);
+      
+      setFormData({
+        name: res.data.name || '',
+        phone: res.data.phone || res.data.contact || '', // Contact is for worker, phone is for admin
+        address: res.data.address || '',
+        aadharNumber: res.data.aadharNumber || '',
+        designation: res.data.designation || res.data.department || '',
+      });
+    } catch (err) {
+      setError('Failed to load profile data.');
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const handleChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    setError(null);
+    setSuccessMsg(null);
+    try {
+      const res = await api.updateProfile(formData);
+      setSuccessMsg(res.message);
+      if (res.pendingRequest) {
+        setPendingRequest(res.pendingRequest);
+      } else if (res.data) {
+        setProfile(res.data);
+      }
+    } catch (err) {
+      setError(err instanceof AdminApiError ? err.message : 'Failed to update profile');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <Layout>
+        <div className="profile-container loading">Loading Profile...</div>
+      </Layout>
+    );
+  }
+
+  return (
+    <Layout>
+      <div className="profile-container">
+        <div className="profile-header">
+          <div className="profile-title-group">
+            <span className="material-symbols-outlined header-icon">badge</span>
+            <h2>Official Profile Management</h2>
+          </div>
+          <span className="profile-badge">
+            {profile?.role === 'city_admin' ? 'Super Admin' : 
+             profile?.role === 'district_admin' ? 'Area Admin' : 'Worker'}
+          </span>
+        </div>
+
+        <div className="profile-content">
+          {error && <div className="alert alert-error">{error}</div>}
+          {successMsg && <div className="alert alert-success">{successMsg}</div>}
+          
+          {pendingRequest && !isSuperAdmin && (
+            <div className="alert alert-warning">
+              <strong><span className="material-symbols-outlined">pending_actions</span> Pending Approval:</strong> 
+              You have a profile update request pending approval from a Super Admin.
+              <ul className="pending-changes-list">
+                {Object.keys(pendingRequest).map(key => (
+                  <li key={key}>{key}: <i>{pendingRequest[key]}</i></li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <form className="profile-form" onSubmit={handleSubmit}>
+            <div className="form-section">
+              <h3>Mandatory Fields (Read-only)</h3>
+              <div className="form-grid">
+                <div className="form-group">
+                  <label>Official ID</label>
+                  <input type="text" value={profile?.adminId || profile?.workerId || ''} disabled className="readonly-input" />
+                </div>
+                {profile?.email && (
+                  <div className="form-group">
+                    <label>Email Address</label>
+                    <input type="text" value={profile.email} disabled className="readonly-input" />
+                  </div>
+                )}
+                <div className="form-group">
+                  <label>Department / Area</label>
+                  <input type="text" value={profile?.department || profile?.assignedArea || ''} disabled className="readonly-input" />
+                </div>
+              </div>
+            </div>
+
+            <div className="form-section">
+              <h3>Personal Details (Govt Portal)</h3>
+              <p className="section-desc">
+                {isSuperAdmin 
+                  ? "As a Super Admin, your changes will apply instantly." 
+                  : "Changes to these fields will be sent to a Super Admin for approval."}
+              </p>
+              
+              <div className="form-grid">
+                <div className="form-group">
+                  <label>Full Name</label>
+                  <input type="text" name="name" value={formData.name} onChange={handleChange} required />
+                </div>
+                
+                <div className="form-group">
+                  <label>Phone Number</label>
+                  <input type="tel" name="phone" value={formData.phone} onChange={handleChange} required />
+                </div>
+
+                <div className="form-group">
+                  <label>Aadhar Number (Optional)</label>
+                  <input type="text" name="aadharNumber" value={formData.aadharNumber} onChange={handleChange} placeholder="XXXX-XXXX-XXXX" />
+                </div>
+
+                <div className="form-group">
+                  <label>Designation</label>
+                  <input type="text" name="designation" value={formData.designation} onChange={handleChange} />
+                </div>
+
+                <div className="form-group full-width">
+                  <label>Residential Address (Optional)</label>
+                  <textarea name="address" value={formData.address} onChange={handleChange} rows="3" />
+                </div>
+              </div>
+            </div>
+
+            <div className="form-actions">
+              <button type="submit" className="btn-primary" disabled={saving}>
+                {saving ? 'Processing...' : (isSuperAdmin ? 'Update Profile' : 'Request Update')}
+              </button>
+            </div>
+          </form>
+        </div>
+      </div>
+    </Layout>
+  );
+}

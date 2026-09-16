@@ -150,13 +150,20 @@ class AdminApiService {
   }
 
   async getIssueById(id) {
-    return this.request(`/issues/${id}`);
+    return this.request(`/issues/${encodeURIComponent(id)}`);
   }
 
   async updateIssueStatus(id, status, note) {
-    return this.request(`/issues/${id}/status`, {
+    return this.request(`/issues/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
       body: { status, note },
+    });
+  }
+
+  async assignWorkerToIssue(id, workerData) {
+    return this.request(`/issues/${encodeURIComponent(id)}/assign`, {
+      method: 'PATCH',
+      body: workerData,
     });
   }
 
@@ -202,6 +209,42 @@ class AdminApiService {
 
   async getWorkerStats() {
     return this.request('/workers/stats');
+  }
+
+  // Admins
+  async getAdmins(params = {}) {
+    const query = new URLSearchParams();
+    Object.entries(params).forEach(([key, value]) => {
+      if (value !== undefined && value !== null && value !== '') {
+        query.append(key, value);
+      }
+    });
+    const queryString = query.toString();
+    return this.request(`/admins${queryString ? `?${queryString}` : ''}`);
+  }
+
+  async getAdminById(id) {
+    return this.request(`/admins/${id}`);
+  }
+
+  async createAdmin(adminData) {
+    return this.request('/admins', {
+      method: 'POST',
+      body: adminData,
+    });
+  }
+
+  async updateAdmin(id, adminData) {
+    return this.request(`/admins/${id}`, {
+      method: 'PATCH',
+      body: adminData,
+    });
+  }
+
+  async deleteAdmin(id) {
+    return this.request(`/admins/${id}`, {
+      method: 'DELETE',
+    });
   }
 
   // Departments
@@ -306,6 +349,29 @@ class AdminApiService {
 
   async getCities(state) {
     return this.request(`/location/cities?state=${encodeURIComponent(state)}`);
+  }
+
+  // Profile Management
+  async getProfile() {
+    return this.request('/profile');
+  }
+
+  async updateProfile(data) {
+    return this.request('/profile', {
+      method: 'PUT',
+      body: data,
+    });
+  }
+
+  async getPendingProfileRequests() {
+    return this.request('/profile/requests');
+  }
+
+  async reviewProfileRequest(id, action) {
+    return this.request(`/profile/requests/${id}`, {
+      method: 'PUT',
+      body: { action },
+    });
   }
 
   // Health check

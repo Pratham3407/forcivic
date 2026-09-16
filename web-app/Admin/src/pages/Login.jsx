@@ -2,11 +2,55 @@ import { useState } from 'react';
 import './Login.css';
 
 export default function Login() {
+  const [loginType, setLoginType] = useState('admin');
+  const [userId, setUserId] = useState('');
+  const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState(null);
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    // Login logic goes here
+    setError(null);
+    setLoading(true);
+
+    try {
+      const endpoint = loginType === 'admin' 
+        ? '/api/v1/auth/admin-login' 
+        : '/api/v1/auth/worker-login';
+      
+      const payload = loginType === 'admin' 
+        ? { adminId: userId, password } 
+        : { workerId: userId, password };
+
+      // Make API call assuming backend runs on same domain or proxy is set in Vite
+      const response = await fetch(`http://localhost:5000${endpoint}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json'
+        },
+        body: JSON.stringify(payload)
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.message || 'Login failed');
+      }
+
+      // Save token to localStorage (matching what api.js expects)
+      localStorage.setItem('admin_token', data.token);
+      localStorage.setItem('admin_data', JSON.stringify(data.admin || data.worker));
+
+      // Force a reload so AuthContext picks up the new localStorage items
+      // (Alternatively, we could wire this up through the context properly)
+      window.location.href = '/';
+      
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
 
   return (
@@ -43,16 +87,34 @@ export default function Login() {
             <span className="text">Institutional Security Enabled</span>
           </div>
 
+          <div className="role-tabs">
+            <button 
+              className={`role-tab ${loginType === 'admin' ? 'active' : ''}`}
+              onClick={() => setLoginType('admin')}
+            >
+              Admin Login
+            </button>
+            <button 
+              className={`role-tab ${loginType === 'worker' ? 'active' : ''}`}
+              onClick={() => setLoginType('worker')}
+            >
+              Worker Login
+            </button>
+          </div>
+
           <form className="login-form" onSubmit={handleSubmit}>
             <div className="form-group">
-              <label htmlFor="email">
-                <span className="material-symbols-outlined icon">mail</span> Email Address
+              <label htmlFor="userId">
+                <span className="material-symbols-outlined icon">badge</span> {loginType === 'admin' ? 'Admin ID' : 'Worker ID'}
               </label>
               <input 
                 className="form-control" 
-                id="email" 
-                placeholder="admin@city.gov" 
-                type="email" 
+                id="userId" 
+                placeholder={loginType === 'admin' ? 'e.g. CITY-ADMIN-01' : 'e.g. WORKER-01'} 
+                type="text" 
+                value={userId}
+                onChange={(e) => setUserId(e.target.value)}
+                required
               />
             </div>
 
@@ -66,6 +128,9 @@ export default function Login() {
                   id="password" 
                   placeholder="••••••••" 
                   type={showPassword ? 'text' : 'password'} 
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
                 />
                 <button 
                   className="toggle-password" 
@@ -79,6 +144,8 @@ export default function Login() {
               </div>
             </div>
 
+            {error && <div className="error-message">{error}</div>}
+
             <div className="form-actions">
               <label className="remember-me">
                 <input type="checkbox" />
@@ -87,8 +154,8 @@ export default function Login() {
               <a className="forgot-password" href="#forgot">Forgot Password?</a>
             </div>
 
-            <button className="submit-btn" type="submit">
-              Login to Portal
+            <button className="submit-btn" type="submit" disabled={loading}>
+              {loading ? 'Logging in...' : 'Login to Portal'}
             </button>
           </form>
 

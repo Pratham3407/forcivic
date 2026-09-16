@@ -1,0 +1,67 @@
+================================================================================
+FORLOK / FORCIVIC - SYSTEM DESIGN AND PROJECT ANALYSIS
+================================================================================
+
+1. PROJECT OVERVIEW
+--------------------------------------------------------------------------------
+The "ForLok" project (in the forcivic repository) aims to bridge the gap between citizens and city governments for reporting and resolving civic issues. It focuses on the theme of "Clean & Green Technology". 
+
+The core problem it solves is turning unstructured civic complaints (like potholes, broken streetlights, overflowing bins) into a prioritized, accountable, and trackable workflow. 
+- Civilians can report issues easily and track their resolution.
+- Government Admins get a dashboard to manage, route, and monitor these issues, with SLAs (Service Level Agreements) to ensure accountability.
+
+2. SYSTEM ARCHITECTURE & TECH STACK
+--------------------------------------------------------------------------------
+The project uses a modern JavaScript-centric architecture based on the MERN stack with React Native for the mobile side.
+
+- Mobile App (Civilian Surface): Built with React Native. It provides a single codebase for Android/iOS, allowing citizens to report issues with geo-tags and media, upvote others, and get notifications.
+- Web Portal (Admin Surface): Built with React.js (via Vite). Serves as a dashboard for District and City Admins to manage issues, assign workers, and track SLAs.
+- Backend API: Built with Node.js & Express. Serves as the central nervous system, handling REST API requests from both the mobile app and the web portal.
+- Database: MongoDB is used to store data, utilizing geospatial indexes (2dsphere) for location-based querying (e.g., finding issues near a user's pincode).
+
+3. DIRECTORY STRUCTURE & COMPONENTS
+--------------------------------------------------------------------------------
+The repository is modularized into several key directories:
+
+A. backend-api/
+   This is the Node.js Express server. 
+   - /models: Contains Mongoose schemas defining the data structure:
+     * User.js: Civilians using the app (points, verified reports).
+     * Admin.js: Government officials (roles: district/city).
+     * Worker.js: Field workers assigned to resolve issues.
+     * Issue.js: The core entity representing a civic problem (category, location, media, priority_score, timeline, status).
+     * Comment.js, Flag.js, Notification.js: Supporting models for interactions and alerts.
+   - /routes: API endpoints for the frontend to consume:
+     * authRoutes.js (Authentication and authorization)
+     * issueRoutes.js (CRUD for issues, upvoting, status updates)
+     * locationRoutes.js (Geospatial queries)
+     * mediaRoutes.js (Handling photo/video uploads)
+     * notificationRoutes.js & userRoutes.js (User management and alerts)
+
+B. web-app/Admin/
+   This is the React-based admin portal. 
+   - Built using Vite (vite.config.js).
+   - Contains views like dashboard, issues, and workers (as seen by html entry points and src folder components).
+   - Allows admins to oversee issues in their district, assign them to workers, and escalate if SLAs are breached.
+
+C. mobile-app/
+   The React Native civilian application.
+   - /src/screens: The UI pages (e.g., Report Issue, Map View, Profile).
+   - /src/components: Reusable UI elements.
+   - /src/services: API client functions to communicate with the backend-api.
+   - /src/hooks, /utils, /theme: Standard React Native utility folders for state management, styling, and helper functions.
+
+D. shared/
+   Contains code shared between different parts of the system, such as `constants.js` which likely holds category lists, status enums, and API route definitions to keep the frontend and backend in sync.
+
+4. CORE WORKFLOWS & LOGIC
+--------------------------------------------------------------------------------
+- Reporting Flow: A civilian opens the mobile app, takes a photo of an issue (e.g., a pothole), and submits it. The backend stores the geo-tag, calculates a base priority, and clusters it with nearby similar reports.
+- Prioritization & AI: The system calculates a priority score based on base severity, upvotes (duplicate reports), time unresolved, and safety flags.
+- Admin Management: The issue appears on the District Admin's web dashboard. The admin assigns it to a Worker. 
+- Resolution & SLAs: As the worker progresses, the status updates (Assigned -> In Progress -> Resolved). If the SLA deadline is breached, it auto-escalates to the City Admin. Civilians are notified at every step.
+- Gamification: Civilians earn points/civic score for verified reports, encouraging community participation.
+
+5. SUMMARY
+--------------------------------------------------------------------------------
+The system is designed to be a comprehensive, end-to-end civic grievance redressal platform. It heavily leverages location-based services, role-based access control, and automated prioritization to ensure city issues are handled efficiently and transparently.

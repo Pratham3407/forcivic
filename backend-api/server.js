@@ -43,6 +43,10 @@ app.use('/api/v1/users', require('./routes/userRoutes'));
 app.use('/api/v1/location', require('./routes/locationRoutes'));
 app.use('/api/v1/notifications', require('./routes/notificationRoutes'));
 app.use('/api/v1/media', require('./routes/mediaRoutes'));
+app.use('/api/v1/workers', require('./routes/workerRoutes'));
+app.use('/api/v1/admins', require('./routes/adminRoutes'));
+app.use('/api/v1/analytics', require('./routes/analyticsRoutes'));
+app.use('/api/v1/profile', require('./routes/profileRoutes'));
 
 // Health check endpoint
 app.get('/health', (req, res) => {
@@ -79,6 +83,10 @@ const PORT = process.env.PORT || 5000;
 // data only. `npm run seed` is the explicit, manual opt-in for demo data.
 const startServer = async () => {
   await connectDB();
+  
+  // Start background jobs
+  const { startSlaChecker } = require('./cron/slaChecker');
+  startSlaChecker(io);
 
   server.listen(PORT, () => {
     console.log(`=======================================================`);

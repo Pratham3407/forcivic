@@ -1,7 +1,10 @@
-import { useEffect, useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import Layout from '../components/Layout';
 import { api, AdminApiError } from '../services/api';
+import { useJsApiLoader, GoogleMap, MarkerF, InfoWindowF, OverlayViewF } from '@react-google-maps/api';
 import './Dashboard.css';
+
+// No extra libraries needed since HeatmapLayer was removed (deprecated in Maps API v3.65)
 
 export default function Dashboard() {
   const canvasRefs = [useRef(null), useRef(null), useRef(null), useRef(null)];
@@ -17,6 +20,24 @@ export default function Dashboard() {
   const [recentIssues, setRecentIssues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [selectedMarker, setSelectedMarker] = useState(null);
+
+  const { isLoaded } = useJsApiLoader({
+    id: 'google-map-script',
+    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '',
+    version: '3.64',
+    // No extra libraries needed
+  });
+
+  const defaultCenter = useMemo(() => {
+    if (mapMarkers.length > 0) {
+      const sumLat = mapMarkers.reduce((sum, m) => sum + m.lat, 0);
+      const sumLng = mapMarkers.reduce((sum, m) => sum + m.lng, 0);
+      return { lat: sumLat / mapMarkers.length, lng: sumLng / mapMarkers.length };
+    }
+    // Default fallback to India approx center if no issues
+    return { lat: 20.5937, lng: 78.9629 };
+  }, [mapMarkers]);
 
   // Draw sparkline on canvas
   const drawSparkline = useCallback((canvas, color, points) => {
@@ -153,16 +174,18 @@ export default function Dashboard() {
 
       setPriorityQueue(queue);
 
-      // Map markers from issues with coordinates
+      // Map markers from open/in-progress issues with coordinates
       const markers = issues
-        .filter(i => i.location?.coordinates)
-        .slice(0, 20)
+        .filter(i => i.location?.coordinates && i.status !== 'Resolved' && i.status !== 'Verified/Closed')
+        .slice(0, 50)
         .map(issue => ({
           id: issue.ticketId || issue._id,
           lat: issue.location.coordinates[1],
           lng: issue.location.coordinates[0],
           priority: issue.priorityScore >= 4.5 ? 'critical' : issue.priorityScore >= 3.5 ? 'high' : 'medium',
           title: issue.title,
+          status: issue.status,
+          department: issue.department
         }));
 
       setMapMarkers(markers);
@@ -366,39 +389,98 @@ export default function Dashboard() {
                 <button className="map-filter-btn inactive">Roads</button>
               </div>
             </div>
-            <div className="map-container">
-              <div className="map-bg"></div>
-
-              {mapMarkers.map(marker => (
-                <div
-                  key={marker.id}
-                  className="map-marker"
-                  style={{
-                    top: `${20 + (marker.lat % 1) * 60}%`,
-                    left: `${20 + (marker.lng % 1) * 60}%`,
+            <div className="map-container" style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', borderRadius: '12px' }}>
+              {isLoaded ? (
+                <GoogleMap
+                  mapContainerStyle={{ width: '100%', height: '100%' }}
+                  center={defaultCenter}
+                  zoom={12}
+                  options={{
+                    disableDefaultUI: true,
+                    zoomControl: true,
+                    styles: [
+                      { elementType: "geometry", stylers: [{ color: "#f5f5f5" }] },
+                      { elementType: "labels.icon", stylers: [{ visibility: "off" }] },
+                      { elementType: "labels.text.fill", stylers: [{ color: "#616161" }] },
+                      { elementType: "labels.text.stroke", stylers: [{ color: "#f5f5f5" }] },
+                      { featureType: "administrative.land_parcel", elementType: "labels.text.fill", stylers: [{ color: "#bdbdbd" }] },
+                      { featureType: "poi", elementType: "geometry", stylers: [{ color: "#eeeeee" }] },
+                      { featureType: "poi", elementType: "labels.text.fill", stylers: [{ color: "#757575" }] },
+                      { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#e5e5e5" }] },
+                      { featureType: "poi.park", elementType: "labels.text.fill", stylers: [{ color: "#9e9e9e" }] },
+                      { featureType: "road", elementType: "geometry", stylers: [{ color: "#ffffff" }] },
+                      { featureType: "road.arterial", elementType: "labels.text.fill", stylers: [{ color: "#757575" }] },
+                      { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#dadada" }] },
+                      { featureType: "road.highway", elementType: "labels.text.fill", stylers: [{ color: "#616161" }] },
+                      { featureType: "road.local", elementType: "labels.text.fill", stylers: [{ color: "#9e9e9e" }] },
+                      { featureType: "transit.line", elementType: "geometry", stylers: [{ color: "#e5e5e5" }] },
+                      { featureType: "transit.station", elementType: "geometry", stylers: [{ color: "#eeeeee" }] },
+                      { featureType: "water", elementType: "geometry", stylers: [{ color: "#c9c9c9" }] },
+                      { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#9e9e9e" }] }
+                    ]
                   }}
                 >
-                  <div className={`marker-inner ${marker.priority === 'critical' ? 'marker-pulse' : ''}`} style={{
-                    width: marker.priority === 'critical' ? '32px' : marker.priority === 'high' ? '28px' : '24px',
-                    height: marker.priority === 'critical' ? '32px' : marker.priority === 'high' ? '28px' : '24px',
-                    backgroundColor: marker.priority === 'critical' ? 'rgba(186, 26, 26, 0.2)' :
-                                     marker.priority === 'high' ? 'rgba(0, 61, 155, 0.2)' :
-                                     'rgba(0, 109, 65, 0.2)',
-                  }}>
-                    <div className="marker-dot" style={{
-                      width: marker.priority === 'critical' ? '12px' : marker.priority === 'high' ? '10px' : '8px',
-                      height: marker.priority === 'critical' ? '12px' : marker.priority === 'high' ? '10px' : '8px',
-                      backgroundColor: marker.priority === 'critical' ? 'var(--color-error)' :
-                                       marker.priority === 'high' ? 'var(--color-primary)' :
-                                       'var(--color-secondary)',
-                    }}></div>
-                  </div>
-                  <div className="marker-tooltip">{marker.title}</div>
+
+                  {mapMarkers.map(marker => (
+                    <OverlayViewF
+                      key={marker.id}
+                      position={{ lat: marker.lat, lng: marker.lng }}
+                      mapPaneName={OverlayViewF.OVERLAY_MOUSE_TARGET}
+                    >
+                      <div 
+                        className="map-marker" 
+                        onClick={() => setSelectedMarker(marker)}
+                        style={{ transform: 'translate(-50%, -50%)', position: 'absolute' }}
+                      >
+                        <div className={`marker-inner ${marker.priority === 'critical' ? 'marker-pulse' : ''}`} style={{
+                          width: marker.priority === 'critical' ? '32px' : marker.priority === 'high' ? '28px' : '24px',
+                          height: marker.priority === 'critical' ? '32px' : marker.priority === 'high' ? '28px' : '24px',
+                          backgroundColor: marker.priority === 'critical' ? 'rgba(186, 26, 26, 0.2)' :
+                                           marker.priority === 'high' ? 'rgba(0, 61, 155, 0.2)' :
+                                           'rgba(0, 109, 65, 0.2)',
+                        }}>
+                          <div className="marker-dot" style={{
+                            width: marker.priority === 'critical' ? '12px' : marker.priority === 'high' ? '10px' : '8px',
+                            height: marker.priority === 'critical' ? '12px' : marker.priority === 'high' ? '10px' : '8px',
+                            backgroundColor: marker.priority === 'critical' ? 'var(--color-error)' :
+                                             marker.priority === 'high' ? 'var(--color-primary)' :
+                                             'var(--color-secondary)',
+                          }}></div>
+                        </div>
+                      </div>
+                    </OverlayViewF>
+                  ))}
+                  
+                  {selectedMarker && (
+                    <InfoWindowF
+                      position={{ lat: selectedMarker.lat, lng: selectedMarker.lng }}
+                      onCloseClick={() => setSelectedMarker(null)}
+                    >
+                      <div style={{ padding: '4px', maxWidth: '200px' }}>
+                        <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#1a1a1a' }}>{selectedMarker.title}</h4>
+                        <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                          <span className={`status-badge ${getStatusClass(selectedMarker.status)}`} style={{ padding: '2px 6px', fontSize: '10px' }}>
+                            {selectedMarker.status}
+                          </span>
+                          <span className={`priority-badge ${getPriorityClass(selectedMarker.priority.toUpperCase())}`} style={{ padding: '2px 6px', fontSize: '10px' }}>
+                            {selectedMarker.priority.toUpperCase()}
+                          </span>
+                        </div>
+                        <p style={{ margin: 0, fontSize: '12px', color: '#666' }}>
+                          Dept: {selectedMarker.department || 'Unassigned'}
+                        </p>
+                      </div>
+                    </InfoWindowF>
+                  )}
+                </GoogleMap>
+              ) : (
+                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', backgroundColor: '#f0f0f0' }}>
+                  Loading map...
                 </div>
-              ))}
+              )}
 
               {/* Map HUD */}
-              <div className="map-hud">
+              <div className="map-hud" style={{ position: 'absolute', bottom: '20px', left: '20px', zIndex: 10 }}>
                 <div className="hud-item">
                   <div className="marker-dot" style={{width: '8px', height: '8px', backgroundColor: 'var(--color-error)'}}></div>
                   <span>High Priority ({mapMarkers.filter(m => m.priority === 'critical' || m.priority === 'high').length})</span>

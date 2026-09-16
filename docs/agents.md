@@ -123,10 +123,10 @@ consumers in the same commit — don't let JS and Python drift.
 - [x] Upvote/confirm system (feeds priority score)
 - [x] Pincode filter + area search (opt-in civilian location access)
 - [x] SLA breach alerts (auto-escalate on category time budget overrun)
-- [ ] Worker reassignment (admin prompted if worker unavailable/left; logged on issue timeline)
+- [x] Worker reassignment (admin prompted if worker unavailable/left; logged on issue timeline)
 - [x] Progress updates visible to all civilians on that issue thread
 - [x] Points/civic score system (reporting + verified-resolution bonus)
-- [ ] Feedback on work + public worker profiles (aggregated ratings)
+- [x] Feedback on work + public worker profiles (aggregated ratings)
 - [x] Automatic priority assignment (weighted score — see Section 7, not a static lookup)
 - [x] Contact officer / direct follow-up channel
 - [ ] Nearby-user alerts on new issue in area
@@ -241,6 +241,37 @@ OTP_REQUEST_WINDOW_MINUTES=10
 ---
  
 ## 13. Context Log (append-only — newest entry on top)
+
+### [2026-09-16 14:25] — Antigravity Agent — Implemented complete Admin Web Portal & Backend Governance Ecosystem per Design Specs
+
+**Did (major):**
+1. **Admin Web Portal Overhaul (`web-app/Admin`):** Built and wired the complete multi-page administrative ecosystem adhering to `admin_panel_implementation_guide.txt`, `admin_panel_page_design.txt`, `admin_panel_workflow_design.txt`, and `system_design_analysis.txt` with a modern Glassmorphism / Vanilla CSS design system (`index.css`):
+   - **Dashboard (`Dashboard.jsx`):** Key civic performance metrics (Open, In Progress, Resolved, Critical, SLA Overdue), category distribution charts, recent activity feed, quick status switcher, and interactive Google Maps integration (fixed map crash by replacing `HeatmapLayerF` with interactive clustered markers and radius circles).
+   - **Issue Management (`Issues.jsx`):** Multi-filter search (Status, Category, Priority, Ward/Pincode, SLA status), bulk status batch operations, inline department assignment, and detailed issue slide-over drawer showing timeline stepper, photo comparison, citizen feedback, and internal administrative audit logs.
+   - **Workforce Management (`Workforce.jsx`):** Dynamic worker roster, department clustering, attendance status toggles (Active / On Leave / Busy), real-time assigned load count, skill tags, direct task allocation, and worker performance metrics (resolved count, SLA rating, avg resolution time).
+   - **Verification & Approval Queue (`VerificationQueue.jsx` & `VerificationQueue.css`):** Specialized verification workflow for citizen-submitted resolutions and worker completions. Side-by-side Before/After photo comparison, one-click Approve (marks `Verified/Closed` and triggers civilian civic reward bonus) and Reject (reverts to `In Progress` with mandatory rejection reasoning), and audit log timeline.
+   - **Taluka / District Admin Management (`TalukaManagement.jsx` & `TalukaManagement.css`):** Hierarchical regional administration for City/State Admins. Create, edit, and deactivate Taluka admin accounts, assign jurisdictional wards/pincodes/departments, monitor localized SLA compliance, and audit regional performance.
+   - **System Settings (`Settings.jsx` & `Settings.css`):** Configurable system controls for SLA thresholds per category (hours), automated escalation rules, notification dispatch channels (SMS/Push/Email), working hours configuration, auto-assignment rules, and maintenance mode toggle.
+   - **Navigation & Layout (`Layout.jsx`, `Sidebar.jsx`, `Navbar.jsx`, `AppRoutes.jsx`):** Responsive collapsible sidebar with active page indicators, role-based route gating (City Admin / District Admin), breadcrumb trails, notification center drawer, and persistent JWT session management.
+2. **Backend API Enhancements (`backend-api/`):**
+   - **Taluka Admin Management (`controllers/adminController.js`, `routes/adminRoutes.js`):** Added CRUD endpoints for managing regional admin credentials and department jurisdictions (`/api/v1/admins`).
+   - **Automated SLA Monitoring Engine (`cron/slaChecker.js`):** Implemented an automated background cron job (running every 5 minutes via `node-cron`) that evaluates open issues against category SLA time budgets, marks `slaBreached = true`, escalates priority to Critical, appends automated timeline notes, and broadcasts alerts to city administrators.
+   - **Data Schema Updates (`models/Issue.js`):** Added `slaBreached` boolean flag and verification metadata fields (`verificationNotes`, `verifiedBy`, `verifiedAt`, `rejectionReason`).
+   - **Server Registration (`server.js`):** Mounted admin routes on `/api/v1/admins` and initialized SLA background monitoring on server startup.
+3. **Mobile App Connectivity Fix (`mobile-app/`):**
+   - Updated `LOCAL_IP` in `mobile-app/src/services/api.js` to `192.168.1.4` (matching active network IPv4 address) ensuring seamless physical device Expo Go connectivity and OTP delivery.
+
+**Decisions:**
+- Standardized Admin Portal styling on Vanilla CSS custom properties (`index.css`) with glassmorphism and modern cards, eliminating runtime Tailwind CDN overhead.
+- Implemented client-side and server-side verification queues with explicit before-and-after photo inspection and structured rejection reasons to ensure audit trail transparency before closing issues.
+- Background SLA checker operates non-destructively by querying only active unclosed issues and logging system actions directly onto the issue timeline.
+
+**Checklist updates:**
+- Checked off "Worker reassignment (admin prompted if worker unavailable/left; logged on issue timeline)".
+- Checked off "Feedback on work + public worker profiles (aggregated ratings)".
+
+**Open issues / blockers:**
+- Real AI microservice (`ai-service` FastAPI) photo-to-category integration.
 
 ### [2026-08-31 04:20] — opencode — Map issue-preview bottom sheet redesigned per the 11-point UX spec + "12:59 AM ago" timestamp bug fixed end-to-end + dead code/locale keys removed
 

@@ -72,8 +72,21 @@ const IssueSchema = new mongoose.Schema(
     },
     slaHoursTotal: { type: Number, default: 48 },
     slaHoursRemaining: { type: Number, default: 48 },
+    slaDeadline: { type: Date },
+    slaBreached: { type: Boolean, default: false },
     reportedAt: { type: String, default: () => new Date().toISOString() },
     timeline: [TimelineSchema],
+    auditTrail: [
+      {
+        action: { type: String, required: true },   // e.g. 'status_change', 'worker_assigned', 'priority_change'
+        actor: { type: String },                     // Name of the person who performed the action
+        actorRole: { type: String },                 // 'city_admin', 'district_admin', 'worker', 'system'
+        timestamp: { type: Date, default: Date.now },
+        note: { type: String, default: '' },
+        oldValue: { type: String },
+        newValue: { type: String },
+      }
+    ],
   },
   { timestamps: true }
 );

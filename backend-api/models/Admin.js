@@ -3,6 +3,7 @@ const bcrypt = require('bcryptjs');
 
 const AdminSchema = new mongoose.Schema(
   {
+    adminId: { type: String, required: true, unique: true, trim: true },
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true },
     password: { type: String, required: true },
@@ -13,6 +14,10 @@ const AdminSchema = new mongoose.Schema(
     },
     assignedArea: { type: String, default: 'Ranchi District' },
     department: { type: String, default: 'Municipal Corporation' },
+    phone: { type: String, trim: true },
+    address: { type: String, trim: true },
+    aadharNumber: { type: String, trim: true },
+    designation: { type: String, trim: true },
   },
   { timestamps: true }
 );

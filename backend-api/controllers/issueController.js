@@ -390,12 +390,24 @@ const updateIssueStatus = async (req, res, next) => {
       }
     }
 
+    const oldStatus = issue.status;
     const wasVerified = issue.status === 'Verified/Closed';
     issue.status = status;
     issue.timeline.push({
       status,
       time: new Date().toLocaleString(),
       note: note || `Status updated to ${status}.`,
+    });
+
+    // Push audit trail entry
+    issue.auditTrail.push({
+      action: 'status_change',
+      actor: req.user.name || req.user.email || 'Unknown',
+      actorRole: role,
+      timestamp: new Date(),
+      note: note || `Status changed from "${oldStatus}" to "${status}"`,
+      oldValue: oldStatus,
+      newValue: status,
     });
 
     await issue.save();
@@ -425,12 +437,103 @@ const updateIssueStatus = async (req, res, next) => {
   }
 };
 
+// @desc    Assign a worker to an issue
+// @route   PATCH /api/v1/issues/:id/assign
+// @access  Protected (admin only)
+const assignWorker = async (req, res, next) => {
+  try {
+    const { workerId, workerName, workerContact } = req.body;
+
+    if (!workerId && !workerName) {
+      return fail(res, 400, 'MISSING_WORKER', 'Worker ID or name is required');
+    }
+
+    const query = buildIssueIdQuery(req.params.id);
+    if (!query) {
+      return fail(res, 400, 'INVALID_ISSUE_ID', 'Invalid issue ID provided');
+    }
+
+    const issue = await Issue.findOne(query);
+    if (!issue) {
+      return fail(res, 404, 'NOT_FOUND', 'Issue not found');
+    }
+
+    // If workerId is a valid ObjectId, look up the worker
+    let worker = null;
+    if (workerId && mongoose.Types.ObjectId.isValid(workerId)) {
+      const Worker = require('../models/Worker');
+      worker = await Worker.findById(workerId);
+    }
+
+    const previousWorker = issue.assignedWorker?.name || 'Unassigned';
+
+    issue.assignedWorker = {
+      name: worker ? worker.name : workerName,
+      contact: worker ? worker.contact : (workerContact || ''),
+      workerId: worker ? worker._id : workerId,
+    };
+
+    // Update status to 'Assigned' if currently 'Reported' or 'Acknowledged'
+    const autoTransition = ['Reported', 'Acknowledged'];
+    if (autoTransition.includes(issue.status)) {
+      const oldStatus = issue.status;
+      issue.status = 'Assigned';
+      issue.timeline.push({
+        status: 'Assigned',
+        time: new Date().toLocaleString(),
+        note: `Assigned to ${issue.assignedWorker.name}`,
+      });
+      issue.auditTrail.push({
+        action: 'status_change',
+        actor: req.user.name || req.user.email || 'Admin',
+        actorRole: req.user.role,
+        timestamp: new Date(),
+        note: `Auto-transitioned from "${oldStatus}" to "Assigned"`,
+        oldValue: oldStatus,
+        newValue: 'Assigned',
+      });
+    }
+
+    // Push audit trail for assignment
+    issue.auditTrail.push({
+      action: 'worker_assigned',
+      actor: req.user.name || req.user.email || 'Admin',
+      actorRole: req.user.role,
+      timestamp: new Date(),
+      note: `Worker changed from "${previousWorker}" to "${issue.assignedWorker.name}"`,
+      oldValue: previousWorker,
+      newValue: issue.assignedWorker.name,
+    });
+
+    await issue.save();
+
+    // Notify the reporter
+    await notifyUser(
+      issue.reportedBy?.userId,
+      issue,
+      'worker_assigned',
+      `A worker (${issue.assignedWorker.name}) has been assigned to your issue ${issue.ticketId}.`,
+      req.app
+    );
+
+    const io = req.app.get('socketio');
+    if (io) {
+      io.emit('issue_status_updated', issue);
+    }
+
+    res.json(issue);
+  } catch (error) {
+    next(error);
+  }
+};
+
 module.exports = {
   getIssues,
   getIssueById,
   createIssue,
   upvoteIssue,
   updateIssueStatus,
+  assignWorker,
   buildIssueIdQuery,
   calculatePriorityScore,
   POINTS,

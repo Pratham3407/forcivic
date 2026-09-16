@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 // API base URL: Use your computer's local IP address when testing on a physical
 // device with Expo Go. There is NO mock fallback anymore — the backend is the
 // single source of truth; failures surface as an error state in the UI.
-const LOCAL_IP = '192.168.29.127'; // From your Metro bundler logs
+const LOCAL_IP = '192.168.1.4'; // Updated to current computer IP
 const API_BASE_URL = Platform.select({
   web: 'http://localhost:5000/api/v1',
   android: `http://${LOCAL_IP}:5000/api/v1`,

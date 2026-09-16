@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Layout from '../components/Layout';
+import IssueDetailPanel from '../components/IssueDetailPanel';
 import { api, AdminApiError } from '../services/api';
 import './IssueManagementAudit.css';
 
@@ -9,13 +10,13 @@ export default function IssueManagementAudit() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [totalCount, setTotalCount] = useState(0);
+  const [selectedIssueId, setSelectedIssueId] = useState(null);
 
   // Filters
   const [filters, setFilters] = useState({
-    department: 'All Departments',
-    status: 'All Statuses',
-    priority: 'All Priorities',
-    ward: 'All Wards',
+    department: '',
+    status: '',
+    priority: '',
     search: '',
   });
 
@@ -23,71 +24,51 @@ export default function IssueManagementAudit() {
   const [page, setPage] = useState(1);
   const [rowsPerPage, setRowsPerPage] = useState(10);
 
-  // Fetch issues from API
+  // ─── Fetch issues from backend ───
   const fetchIssues = useCallback(async () => {
     setLoading(true);
     setError(null);
-
     try {
-      const params = {
-        limit: 100, // Fetch more for client-side filtering
-        ...(filters.department !== 'All Departments' && { department: filters.department }),
-        ...(filters.status !== 'All Statuses' && { status: filters.status }),
-        ...(filters.priority !== 'All Priorities' && { priority: filters.priority }),
-        ...(filters.ward !== 'All Wards' && { ward: filters.ward }),
-      };
-
+      const params = { limit: 200 };
+      if (filters.status) params.status = filters.status;
       const data = await api.getIssues(params);
-      const issuesData = data || [];
-
-      setIssues(issuesData);
-      setTotalCount(issuesData.length);
-      setPage(1); // Reset to first page on filter change
+      // Backend returns a flat array
+      setIssues(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Fetch issues error:', err);
-      setError(err instanceof AdminApiError ? err.message : 'Failed to load issues');
+      setError(err instanceof AdminApiError ? err.message : 'Failed to load issues. Make sure the backend is running.');
     } finally {
       setLoading(false);
     }
-  }, [filters]);
+  }, [filters.status]);
 
-  // Apply filters client-side (for instant feedback)
+  // ─── Client-side filtering ───
   useEffect(() => {
     let result = [...issues];
 
     if (filters.search) {
-      const search = filters.search.toLowerCase();
+      const s = filters.search.toLowerCase();
       result = result.filter(issue =>
-        (issue.ticketId || '').toLowerCase().includes(search) ||
-        (issue.title || '').toLowerCase().includes(search) ||
-        (issue.category || '').toLowerCase().includes(search) ||
-        (issue.locationName || '').toLowerCase().includes(search)
+        (issue.ticketId || '').toLowerCase().includes(s) ||
+        (issue.title || '').toLowerCase().includes(s) ||
+        (issue.category || '').toLowerCase().includes(s) ||
+        (issue.locationName || '').toLowerCase().includes(s)
       );
     }
 
-    if (filters.department !== 'All Departments') {
+    if (filters.department) {
       result = result.filter(issue => issue.department === filters.department);
     }
 
-    if (filters.status !== 'All Statuses') {
-      result = result.filter(issue => issue.status === filters.status);
-    }
-
-    if (filters.priority !== 'All Priorities') {
+    if (filters.priority) {
       result = result.filter(issue => {
-        const priorityScore = issue.priorityScore || 0;
-        if (filters.priority === 'Critical') return priorityScore >= 4.5;
-        if (filters.priority === 'High') return priorityScore >= 3.5 && priorityScore < 4.5;
-        if (filters.priority === 'Medium') return priorityScore >= 2.5 && priorityScore < 3.5;
-        if (filters.priority === 'Low') return priorityScore < 2.5;
+        const score = issue.priorityScore || 0;
+        if (filters.priority === 'Critical') return score >= 4.5;
+        if (filters.priority === 'High') return score >= 3.5 && score < 4.5;
+        if (filters.priority === 'Medium') return score >= 2.5 && score < 3.5;
+        if (filters.priority === 'Low') return score < 2.5;
         return true;
       });
-    }
-
-    if (filters.ward !== 'All Wards') {
-      // Ward filtering would need ward data from backend
-      // For now, using pincode as proxy
-      result = result.filter(issue => issue.pincode === filters.ward);
     }
 
     setFilteredIssues(result);
@@ -95,7 +76,7 @@ export default function IssueManagementAudit() {
     setPage(1);
   }, [issues, filters]);
 
-  // Pagination
+  // ─── Pagination ───
   const paginatedIssues = useMemo(() => {
     const start = (page - 1) * rowsPerPage;
     return filteredIssues.slice(start, start + rowsPerPage);
@@ -103,112 +84,44 @@ export default function IssueManagementAudit() {
 
   const totalPages = Math.ceil(totalCount / rowsPerPage) || 1;
 
-  // Fetch on mount and filter changes
-  useEffect(() => {
-    fetchIssues();
-  }, [fetchIssues]);
+  useEffect(() => { fetchIssues(); }, [fetchIssues]);
 
-  // Handle filter changes
-  const handleFilterChange = (key, value) => {
-    setFilters(prev => ({ ...prev, [key]: value }));
+  // ─── Filter helpers ───
+  const handleFilterChange = (key, value) => setFilters(prev => ({ ...prev, [key]: value }));
+  const clearFilters = () => setFilters({ department: '', status: '', priority: '', search: '' });
+  const handlePageChange = (p) => { if (p >= 1 && p <= totalPages) setPage(p); };
+
+  // ─── Open the detail panel ───
+  const openIssuePanel = (issueId) => {
+    console.log('Opening issue panel for:', issueId);
+    setSelectedIssueId(issueId);
   };
 
-  const handleSearchChange = (e) => {
-    handleFilterChange('search', e.target.value);
+  // ─── Utility functions ───
+  const getPriorityInfo = (score) => {
+    if (score >= 4.5) return { label: 'Critical', className: 'priority-critical' };
+    if (score >= 3.5) return { label: 'High', className: 'priority-high' };
+    if (score >= 2.5) return { label: 'Medium', className: 'priority-medium' };
+    return { label: 'Low', className: 'priority-low' };
   };
 
-  const clearFilters = () => {
-    setFilters({
-      department: 'All Departments',
-      status: 'All Statuses',
-      priority: 'All Priorities',
-      ward: 'All Wards',
-      search: '',
-    });
-  };
+  const getStatusColor = (status) => ({
+    'Reported': '#0c56d0',
+    'Acknowledged': '#6750a4',
+    'Assigned': '#006d41',
+    'In Progress': '#0c56d0',
+    'Resolved': '#006d41',
+    'Verified/Closed': '#6750a4',
+  }[status] || '#666');
 
-  const handlePageChange = (newPage) => {
-    if (newPage >= 1 && newPage <= totalPages) {
-      setPage(newPage);
-    }
-  };
-
-  // Handle issue actions
-  const handleViewIssue = async (issueId) => {
-    try {
-      const issue = await api.getIssueById(issueId);
-      // Could open a modal or navigate to detail view
-      console.log('View issue:', issue);
-      alert(`Viewing issue ${issue.ticketId || issue._id}`);
-    } catch (err) {
-      console.error('View issue error:', err);
-    }
-  };
-
-  const handleEditIssue = async (issueId) => {
-    try {
-      const issue = await api.getIssueById(issueId);
-      console.log('Edit issue:', issue);
-      alert(`Editing issue ${issue.ticketId || issue._id}`);
-    } catch (err) {
-      console.error('Edit issue error:', err);
-    }
-  };
-
-  const handleStatusChange = async (issueId, newStatus) => {
-    try {
-      await api.updateIssueStatus(issueId, newStatus, `Status updated via admin portal`);
-      await fetchIssues(); // Refresh
-    } catch (err) {
-      console.error('Status change error:', err);
-      alert('Failed to update status');
-    }
-  };
-
-  // Format date for display
-  const formatDate = (dateString) => {
-    if (!dateString) return '-';
-    const date = new Date(dateString);
-    return date.toLocaleDateString('en-IN', {
-      day: '2-digit',
-      month: 'short',
-      year: 'numeric',
-      hour: '2-digit',
-      minute: '2-digit',
-    });
-  };
-
-  // Format SLA time
   const formatSLA = (hours) => {
-    if (!hours && hours !== 0) return '-';
+    if (hours === undefined || hours === null) return '-';
     if (hours <= 0) return 'OVERDUE';
     const h = Math.floor(hours);
     const m = Math.round((hours - h) * 60);
     return `${h}h ${m}m`;
   };
 
-  // Get priority label and class
-  const getPriorityInfo = (priorityScore) => {
-    if (priorityScore >= 4.5) return { label: 'Critical', className: 'priority-critical' };
-    if (priorityScore >= 3.5) return { label: 'High', className: 'priority-high' };
-    if (priorityScore >= 2.5) return { label: 'Medium', className: 'priority-medium' };
-    return { label: 'Low', className: 'priority-low' };
-  };
-
-  // Get status dot color
-  const getStatusColor = (status) => {
-    const colors = {
-      'Reported': 'var(--color-primary)',
-      'Acknowledged': 'var(--color-tertiary)',
-      'Assigned': 'var(--color-secondary)',
-      'In Progress': 'var(--color-primary)',
-      'Resolved': 'var(--color-secondary)',
-      'Verified/Closed': 'var(--color-tertiary)',
-    };
-    return colors[status] || 'var(--color-outline)';
-  };
-
-  // Get SLA class
   const getSlaClass = (issue) => {
     if (issue.status === 'Resolved' || issue.status === 'Verified/Closed') return 'sla-done';
     if (!issue.slaHoursRemaining || issue.slaHoursRemaining <= 0) return 'sla-critical';
@@ -217,62 +130,29 @@ export default function IssueManagementAudit() {
     return 'sla-normal';
   };
 
-  // Get unique values for filter dropdowns
-  const departments = useMemo(() => {
-    const depts = [...new Set(issues.map(i => i.department).filter(Boolean))].sort();
-    return ['All Departments', ...depts];
-  }, [issues]);
+  // ─── Dropdown options from data ───
+  const departments = useMemo(() =>
+    [...new Set(issues.map(i => i.department).filter(Boolean))].sort()
+  , [issues]);
 
-  const statuses = useMemo(() => {
-    return ['All Statuses', 'Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed'];
-  }, []);
+  const STATUSES = ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed'];
+  const PRIORITIES = ['Critical', 'High', 'Medium', 'Low'];
 
-  const priorities = useMemo(() => {
-    return ['All Priorities', 'Critical', 'High', 'Medium', 'Low'];
-  }, []);
-
-  const wards = useMemo(() => {
-    const wardList = [...new Set(issues.map(i => i.pincode).filter(Boolean))].sort();
-    return ['All Wards', ...wardList.map(w => `Ward ${w.slice(-2)}`)];
-  }, [issues]);
-
+  // ─── Loading state ───
   if (loading && issues.length === 0) {
     return (
       <Layout>
-        <div className="issues-page loading">
+        <div className="issues-page">
           <div className="issues-header">
-            <div className="skeleton-text medium" style={{width: '300px'}}></div>
-          </div>
-          <div className="filters-panel skeleton">
-            <div className="skeleton-text short"></div>
+            <div>
+              <h1 className="page-title">Issue Management</h1>
+              <p className="page-subtitle">Loading issues from server...</p>
+            </div>
           </div>
           <div className="data-grid-wrapper">
-            <div className="data-grid-scroll">
-              <table className="data-grid">
-                <thead>
-                  <tr>
-                    <th></th><th>ID</th><th>Thumbnail</th><th>Category</th><th>Location</th>
-                    <th>Ward</th><th>Priority</th><th>Status</th><th>Assigned</th><th>SLA</th><th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {[...Array(5)].map((_, i) => (
-                    <tr key={i} className="data-row skeleton-row">
-                      <td><div className="skeleton-checkbox"></div></td>
-                      <td><div className="skeleton-text short"></div></td>
-                      <td><div className="skeleton-thumb"></div></td>
-                      <td><div className="skeleton-text short"></div></td>
-                      <td><div className="skeleton-text medium"></div></td>
-                      <td><div className="skeleton-text short"></div></td>
-                      <td><div className="skeleton-badge"></div></td>
-                      <td><div className="skeleton-badge"></div></td>
-                      <td><div className="skeleton-assignee"></div></td>
-                      <td><div className="skeleton-text short"></div></td>
-                      <td><div className="skeleton-actions"></div></td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
+            <div style={{ padding: '60px', textAlign: 'center', color: 'var(--color-on-surface-variant)' }}>
+              <span className="material-symbols-outlined" style={{ fontSize: '48px', animation: 'spin 1s linear infinite' }}>progress_activity</span>
+              <p>Loading issues...</p>
             </div>
           </div>
         </div>
@@ -283,28 +163,21 @@ export default function IssueManagementAudit() {
   return (
     <Layout>
       <div className="issues-page">
-        {/* Page Header */}
+        {/* ── Page Header ── */}
         <div className="issues-header">
           <div>
             <h1 className="page-title">Issue Management</h1>
-            <p className="page-subtitle">Manage and monitor city infrastructure requests and alerts across all wards.</p>
+            <p className="page-subtitle">Manage and monitor city infrastructure requests across all wards.</p>
           </div>
           <div className="header-actions">
-            <button className="btn-outline" onClick={() => fetchIssues()}>
+            <button className="btn-outline" onClick={fetchIssues}>
               <span className="material-symbols-outlined">refresh</span>
               <span className="btn-text">Refresh</span>
-            </button>
-            <button className="btn-outline">
-              <span className="material-symbols-outlined">upload</span>
-              <span className="btn-text">Export CSV</span>
-            </button>
-            <button className="btn-outline">
-              <span className="material-symbols-outlined">picture_as_pdf</span>
-              <span className="btn-text">Export PDF</span>
             </button>
           </div>
         </div>
 
+        {/* ── Error Banner ── */}
         {error && (
           <div className="error-banner">
             <span className="material-symbols-outlined">error</span>
@@ -313,7 +186,7 @@ export default function IssueManagementAudit() {
           </div>
         )}
 
-        {/* Filters */}
+        {/* ── Filters ── */}
         <div className="filters-panel">
           <div className="filters-grid">
             <div className="filter-group search-group">
@@ -322,35 +195,32 @@ export default function IssueManagementAudit() {
                 <span className="material-symbols-outlined search-icon">search</span>
                 <input
                   className="filter-search"
-                  placeholder="Search by ID, title, category, location..."
+                  placeholder="Search by ID, title, category..."
                   type="text"
                   value={filters.search}
-                  onChange={handleSearchChange}
+                  onChange={(e) => handleFilterChange('search', e.target.value)}
                 />
               </div>
             </div>
             <div className="filter-group">
               <label className="filter-label">Department</label>
               <select className="filter-select" value={filters.department} onChange={(e) => handleFilterChange('department', e.target.value)}>
+                <option value="">All Departments</option>
                 {departments.map(d => <option key={d} value={d}>{d}</option>)}
               </select>
             </div>
             <div className="filter-group">
               <label className="filter-label">Status</label>
               <select className="filter-select" value={filters.status} onChange={(e) => handleFilterChange('status', e.target.value)}>
-                {statuses.map(s => <option key={s} value={s}>{s}</option>)}
+                <option value="">All Statuses</option>
+                {STATUSES.map(s => <option key={s} value={s}>{s}</option>)}
               </select>
             </div>
             <div className="filter-group">
               <label className="filter-label">Priority</label>
               <select className="filter-select" value={filters.priority} onChange={(e) => handleFilterChange('priority', e.target.value)}>
-                {priorities.map(p => <option key={p} value={p}>{p}</option>)}
-              </select>
-            </div>
-            <div className="filter-group">
-              <label className="filter-label">Ward</label>
-              <select className="filter-select" value={filters.ward} onChange={(e) => handleFilterChange('ward', e.target.value)}>
-                {wards.map(w => <option key={w} value={w}>{w}</option>)}
+                <option value="">All Priorities</option>
+                {PRIORITIES.map(p => <option key={p} value={p}>{p}</option>)}
               </select>
             </div>
           </div>
@@ -359,21 +229,19 @@ export default function IssueManagementAudit() {
           </div>
         </div>
 
-        {/* Data Grid */}
+        {/* ── Data Grid ── */}
         <div className="data-grid-wrapper">
           <div className="data-grid-scroll">
             <table className="data-grid">
               <thead>
                 <tr>
-                  <th className="col-checkbox"><input type="checkbox" /></th>
                   <th>ID</th>
-                  <th className="col-thumb">Thumbnail</th>
-                  <th>Category</th>
+                  <th className="col-thumb">Photo</th>
+                  <th>Title / Category</th>
                   <th>Location</th>
-                  <th>Ward</th>
                   <th>Priority</th>
                   <th>Status</th>
-                  <th>Assigned</th>
+                  <th>Assigned To</th>
                   <th>SLA</th>
                   <th className="col-actions">Actions</th>
                 </tr>
@@ -383,14 +251,16 @@ export default function IssueManagementAudit() {
                   const priorityInfo = getPriorityInfo(issue.priorityScore);
                   const statusColor = getStatusColor(issue.status);
                   const slaClass = getSlaClass(issue);
-                  const slaText = issue.status === 'Resolved' || issue.status === 'Verified/Closed'
-                    ? 'Completed'
-                    : formatSLA(issue.slaHoursRemaining);
+                  const slaText = (issue.status === 'Resolved' || issue.status === 'Verified/Closed')
+                    ? 'Completed' : formatSLA(issue.slaHoursRemaining);
 
                   return (
-                    <tr key={issue._id || issue.ticketId} className="data-row">
-                      <td><input type="checkbox" /></td>
-                      <td className="cell-id">{issue.ticketId || issue._id}</td>
+                    <tr
+                      key={issue._id}
+                      className="data-row"
+                      onClick={() => openIssuePanel(issue._id)}
+                    >
+                      <td className="cell-id">{issue.ticketId || issue._id?.slice(-8)}</td>
                       <td>
                         {issue.photoUrl ? (
                           <img className="issue-thumb" src={issue.photoUrl} alt={issue.category} />
@@ -400,46 +270,38 @@ export default function IssueManagementAudit() {
                           </div>
                         )}
                       </td>
-                      <td>{issue.category}</td>
-                      <td>{issue.locationName}</td>
-                      <td className="cell-ward">{issue.pincode ? `Ward ${issue.pincode.slice(-2)}` : '-'}</td>
+                      <td>
+                        <div className="cell-title-group">
+                          <span className="cell-title">{issue.title}</span>
+                          <span className="cell-category">{issue.category}</span>
+                        </div>
+                      </td>
+                      <td>{issue.locationName || '-'}</td>
                       <td><span className={`issue-priority ${priorityInfo.className}`}>{priorityInfo.label}</span></td>
                       <td>
                         <span className="status-indicator">
-                          <span className="status-dot" style={{backgroundColor: statusColor}}></span>
+                          <span className="status-dot" style={{ backgroundColor: statusColor }}></span>
                           {issue.status}
                         </span>
                       </td>
                       <td>
-                        {issue.assignedWorker ? (
+                        {issue.assignedWorker?.name ? (
                           <div className="assignee-info">
-                            <div className="assignee-avatar">
-                              {issue.assignedWorker.avatarUrl ? (
-                                <img src={issue.assignedWorker.avatarUrl} alt={issue.assignedWorker.name} />
-                              ) : (
-                                issue.assignedWorker.name?.charAt(0)
-                              )}
-                            </div>
+                            <div className="assignee-avatar">{issue.assignedWorker.name?.charAt(0) || '?'}</div>
                             <span>{issue.assignedWorker.name}</span>
                           </div>
                         ) : (
-                          <div className="assignee-info">
-                            <span className="unassigned-badge">UN</span>
-                            <span className="unassigned-text">Unassigned</span>
-                          </div>
+                          <span className="unassigned-text">Unassigned</span>
                         )}
                       </td>
                       <td className={slaClass}>{slaText}</td>
-                      <td className="col-actions">
+                      <td className="col-actions" onClick={(e) => e.stopPropagation()}>
                         <div className="action-btns">
-                          <button className="action-btn" onClick={() => handleViewIssue(issue._id || issue.ticketId)} title="View">
+                          <button className="action-btn" onClick={() => openIssuePanel(issue._id)} title="View Details">
                             <span className="material-symbols-outlined">visibility</span>
                           </button>
-                          <button className="action-btn" onClick={() => handleEditIssue(issue._id || issue.ticketId)} title="Edit">
+                          <button className="action-btn" onClick={() => openIssuePanel(issue._id)} title="Edit Issue">
                             <span className="material-symbols-outlined">edit</span>
-                          </button>
-                          <button className="action-btn" title="More">
-                            <span className="material-symbols-outlined">more_vert</span>
                           </button>
                         </div>
                       </td>
@@ -447,9 +309,9 @@ export default function IssueManagementAudit() {
                   );
                 }) : (
                   <tr>
-                    <td colSpan="11" className="no-data">
+                    <td colSpan="9" className="no-data">
                       <span className="material-symbols-outlined">inbox</span>
-                      <p>No issues found matching your filters</p>
+                      <p>No issues found{filters.search || filters.department || filters.status || filters.priority ? ' matching your filters' : ''}</p>
                     </td>
                   </tr>
                 )}
@@ -457,7 +319,7 @@ export default function IssueManagementAudit() {
             </table>
           </div>
 
-          {/* Pagination */}
+          {/* ── Pagination ── */}
           <div className="pagination-bar">
             <div className="pagination-info">
               Showing <strong>{totalCount > 0 ? (page - 1) * rowsPerPage + 1 : 0}</strong> - <strong>{Math.min(page * rowsPerPage, totalCount)}</strong> of <strong>{totalCount}</strong> issues
@@ -465,7 +327,7 @@ export default function IssueManagementAudit() {
             <div className="pagination-controls">
               <div className="rows-per-page">
                 <span>Rows per page:</span>
-                <select className="pagination-select" value={rowsPerPage} onChange={(e) => setRowsPerPage(Number(e.target.value))}>
+                <select className="pagination-select" value={rowsPerPage} onChange={(e) => { setRowsPerPage(Number(e.target.value)); setPage(1); }}>
                   <option value={10}>10</option>
                   <option value={20}>20</option>
                   <option value={50}>50</option>
@@ -475,17 +337,14 @@ export default function IssueManagementAudit() {
                 <button className="page-btn" disabled={page === 1} onClick={() => handlePageChange(page - 1)}>
                   <span className="material-symbols-outlined">chevron_left</span>
                 </button>
-                <span className="current-page">
-                  {Array.from({ length: totalPages }, (_, i) => i + 1).map(p => (
-                    <button
-                      key={p}
-                      className={`page-number ${page === p ? 'active' : ''}`}
-                      onClick={() => handlePageChange(p)}
-                    >
+                {Array.from({ length: Math.min(totalPages, 5) }, (_, i) => {
+                  const p = i + 1;
+                  return (
+                    <button key={p} className={`page-number ${page === p ? 'active' : ''}`} onClick={() => handlePageChange(p)}>
                       {p}
                     </button>
-                  ))}
-                </span>
+                  );
+                })}
                 <button className="page-btn" disabled={page === totalPages} onClick={() => handlePageChange(page + 1)}>
                   <span className="material-symbols-outlined">chevron_right</span>
                 </button>
@@ -493,6 +352,15 @@ export default function IssueManagementAudit() {
             </div>
           </div>
         </div>
+
+        {/* ── Slide-out Issue Detail Panel ── */}
+        {selectedIssueId && (
+          <IssueDetailPanel
+            issueId={selectedIssueId}
+            onClose={() => setSelectedIssueId(null)}
+            onUpdated={fetchIssues}
+          />
+        )}
       </div>
     </Layout>
   );

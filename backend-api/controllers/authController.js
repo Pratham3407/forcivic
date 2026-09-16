@@ -2,6 +2,7 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Admin = require('../models/Admin');
+const Worker = require('../models/Worker');
 const { JWT_SECRET } = require('../middleware/authMiddleware');
 const otp = require('../utils/otp');
 const sms = require('../utils/smsProvider');
@@ -213,8 +214,8 @@ const verifyOtp = async (req, res, next) => {
         district: resolved
           ? resolved.district
           : district !== undefined
-          ? district
-          : cleanCity || districtFromPincode(pincode),
+            ? district
+            : cleanCity || districtFromPincode(pincode),
         state: resolved ? resolved.state : state !== undefined ? state : 'Jharkhand',
         city: resolved ? resolved.city : cleanCity,
         latitude: hasLat ? Number(latitude) : null,
@@ -237,11 +238,13 @@ const verifyOtp = async (req, res, next) => {
 // @access  Public
 const adminLogin = async (req, res, next) => {
   try {
-    const { email, password } = req.body;
+    const { adminId, email, password } = req.body;
 
-    const admin = await Admin.findOne({ email: String(email || '').toLowerCase().trim() });
+    const searchParam = adminId ? { adminId: String(adminId).trim() } : { email: String(email || '').toLowerCase().trim() };
+    const admin = await Admin.findOne(searchParam);
+
     if (!admin || !admin.password) {
-      return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+      return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid Admin ID/Email or password');
     }
 
     const passwordOk = await bcrypt.compare(String(password || ''), admin.password);
@@ -271,4 +274,42 @@ const adminLogin = async (req, res, next) => {
   }
 };
 
-module.exports = { requestOtp, verifyOtp, adminLogin, sanitizeUser, signCivilianToken };
+// @desc    Worker login for field app/portal
+// @route   POST /api/v1/auth/worker-login
+// @access  Public
+const workerLogin = async (req, res, next) => {
+  try {
+    const { workerId, password } = req.body;
+
+    const worker = await Worker.findOne({ workerId: String(workerId || '').trim() });
+    if (!worker || !worker.password) {
+      return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid Worker ID or password');
+    }
+
+    const passwordOk = await bcrypt.compare(String(password || ''), worker.password);
+    if (!passwordOk) {
+      return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid Worker ID or password');
+    }
+
+    const token = jwt.sign(
+      { id: worker._id, workerId: worker.workerId, role: 'worker', department: worker.department },
+      JWT_SECRET,
+      { expiresIn: '7d' }
+    );
+
+    res.json({
+      token,
+      worker: {
+        id: worker._id,
+        name: worker.name,
+        workerId: worker.workerId,
+        role: 'worker',
+        department: worker.department,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = { requestOtp, verifyOtp, adminLogin, workerLogin, sanitizeUser, signCivilianToken };
