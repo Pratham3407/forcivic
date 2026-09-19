@@ -1,0 +1,252 @@
+import { useState, useEffect } from 'react';
+import { useNavigate, useParams } from 'react-router-dom';
+import Layout from '../components/Layout';
+import { api, AdminApiError } from '../services/api';
+import './WorkerForm.css';
+
+export default function WorkerForm() {
+  const navigate = useNavigate();
+  const { id } = useParams();
+  const isEditMode = Boolean(id);
+
+  const [loading, setLoading] = useState(isEditMode);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState(null);
+  const [showPassword, setShowPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+
+  const [formData, setFormData] = useState(() => {
+    const defaultPassword = isEditMode ? '' : Math.random().toString(36).slice(-8) + '!';
+    return {
+      workerId: 'WRK-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000),
+      name: '',
+      contact: '',
+      department: 'Sanitation',
+      address: '',
+      aadharNumber: '',
+      password: defaultPassword,
+      confirmPassword: defaultPassword,
+      assignedArea: '',
+      photoUrl: '',
+      status: 'active',
+    };
+  });
+
+  const copyToClipboard = (text) => {
+    navigator.clipboard.writeText(text);
+    alert('Copied to clipboard!');
+  };
+
+  useEffect(() => {
+    const fetchInitialData = async () => {
+      try {
+        const allWorkers = await api.getWorkers();
+
+        if (isEditMode) {
+          const worker = allWorkers.find(w => w._id === id) || await api.getWorkerById(id);
+          if (!worker) throw new Error("Worker not found");
+          
+          setFormData({
+            workerId: worker.workerId || '',
+            name: worker.name || '',
+            contact: worker.contact || '',
+            department: worker.department || 'Sanitation',
+            address: worker.address || '',
+            aadharNumber: worker.aadharNumber || '',
+            password: '',
+            confirmPassword: '',
+            assignedArea: worker.assignedArea || '',
+            photoUrl: worker.photoUrl || '',
+            status: worker.status || 'active',
+          });
+        }
+      } catch (err) {
+        setError(err instanceof AdminApiError ? err.message : 'Failed to load data');
+      } finally {
+        setLoading(false);
+      }
+    };
+
+    fetchInitialData();
+  }, [id, isEditMode]);
+
+  const handleInputChange = (e) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handleSave = async (e) => {
+    e.preventDefault();
+    if (formData.password && formData.password !== formData.confirmPassword) {
+      alert("Passwords do not match!");
+      return;
+    }
+    setSaving(true);
+    try {
+      const payload = { ...formData };
+      
+      if (isEditMode && !formData.password) {
+        delete payload.password;
+        delete payload.confirmPassword;
+      }
+
+      if (isEditMode) {
+        await api.updateWorker(id, payload);
+      } else {
+        await api.createWorker(payload);
+      }
+      navigate('/workforce');
+    } catch (err) {
+      alert(err instanceof AdminApiError ? err.message : `Failed to ${isEditMode ? 'update' : 'create'} Worker`);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  if (loading) {
+    return (
+      <Layout>
+        <div className="form-page loading">
+          <span className="material-symbols-outlined spinner">progress_activity</span>
+          <p>Loading Profile Data...</p>
+        </div>
+      </Layout>
+    );
+  }
+
+  return (
+    <Layout>
+      <div className="form-page">
+        <header className="page-header">
+          <div>
+            <h1 className="page-title">{isEditMode ? 'Edit Worker Profile' : 'Create New Worker'}</h1>
+            <p className="page-subtitle">Configure worker credentials and define their geographic sub-zone.</p>
+          </div>
+          <div className="header-actions">
+            <button className="btn-cancel-header" onClick={() => navigate('/workforce')}>
+              Cancel
+            </button>
+          </div>
+        </header>
+
+        {error && (
+          <div className="error-banner">
+            <span className="material-symbols-outlined">error</span>
+            <span>{error}</span>
+          </div>
+        )}
+
+        <form onSubmit={handleSave} className="worker-form-layout">
+          {/* Left Column: Details */}
+          <div className="form-section details-section">
+            <h2 className="section-title">Worker Credentials</h2>
+            
+            <div className="form-group photo-upload">
+              <label>Profile Photo</label>
+              <div className="photo-input-wrapper">
+                <div className="photo-preview">
+                  {formData.photoUrl ? (
+                    <img src={formData.photoUrl} alt="Profile" />
+                  ) : (
+                    <span className="material-symbols-outlined">person</span>
+                  )}
+                </div>
+                <input type="file" id="photo-upload-input" accept="image/*" onChange={(e) => {
+                  if (e.target.files && e.target.files[0]) {
+                    const url = URL.createObjectURL(e.target.files[0]);
+                    setFormData(prev => ({ ...prev, photoUrl: url }));
+                  }
+                }} style={{ display: 'none' }} />
+                <label htmlFor="photo-upload-input" className="btn-upload-photo">
+                  <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>upload</span> Upload Photo
+                </label>
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label>Worker ID (Auto-Generated)</label>
+              <div className="password-wrapper">
+                <input type="text" name="workerId" value={formData.workerId} readOnly className="readonly-input" style={{ paddingRight: '44px' }} />
+                <span className="material-symbols-outlined toggle-icon" onClick={() => copyToClipboard(formData.workerId)} title="Copy ID">
+                  content_copy
+                </span>
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label>Full Name *</label>
+              <input required type="text" name="name" value={formData.name} onChange={handleInputChange} placeholder="e.g. Sanjay Kumar" />
+            </div>
+            
+            <div className="form-group">
+              <label>Contact Number *</label>
+              <input required type="text" name="contact" value={formData.contact} onChange={handleInputChange} placeholder="+91 98765 43210" />
+            </div>
+            
+            <div className="form-group">
+              <label>Department *</label>
+              <select required name="department" value={formData.department} onChange={handleInputChange} className="form-select">
+                <option value="Sanitation">Sanitation</option>
+                <option value="Roads & Maintenance">Roads & Maintenance</option>
+                <option value="Water Supply">Water Supply</option>
+                <option value="Electrical">Electrical</option>
+                <option value="Public Health">Public Health</option>
+              </select>
+            </div>
+
+            <div className="form-group">
+              <label>Aadhar Number</label>
+              <input type="text" name="aadharNumber" value={formData.aadharNumber} onChange={handleInputChange} placeholder="XXXX XXXX XXXX" />
+            </div>
+
+            <div className="form-group">
+              <label>{isEditMode ? 'New Password (Optional)' : 'Auto-Generated Password *'}</label>
+              <div className="password-wrapper">
+                <input required={!isEditMode} type={showPassword ? 'text' : 'password'} name="password" value={formData.password} onChange={(e) => {
+                  handleInputChange(e);
+                  if (!isEditMode) setFormData(prev => ({...prev, confirmPassword: e.target.value}));
+                }} placeholder="••••••••" minLength="6" style={{ paddingRight: '80px' }} />
+                <div style={{ position: 'absolute', right: '12px', display: 'flex', gap: '8px' }}>
+                  <span className="material-symbols-outlined toggle-icon" style={{ position: 'relative', right: 0 }} onClick={() => setShowPassword(!showPassword)} title="Toggle Visibility">
+                    {showPassword ? 'visibility_off' : 'visibility'}
+                  </span>
+                  <span className="material-symbols-outlined toggle-icon" style={{ position: 'relative', right: 0 }} onClick={() => copyToClipboard(formData.password)} title="Copy Password">
+                    content_copy
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label>{isEditMode ? 'Confirm New Password' : 'Confirm Password *'}</label>
+              <div className="password-wrapper">
+                <input required={!isEditMode && !!formData.password} type={showConfirmPassword ? 'text' : 'password'} name="confirmPassword" value={formData.confirmPassword} onChange={handleInputChange} placeholder="••••••••" minLength="6" />
+                <span className="material-symbols-outlined toggle-icon" onClick={() => setShowConfirmPassword(!showConfirmPassword)}>
+                  {showConfirmPassword ? 'visibility_off' : 'visibility'}
+                </span>
+              </div>
+            </div>
+
+            {isEditMode && (
+              <div className="form-group">
+                <label>Status</label>
+                <select name="status" value={formData.status} onChange={handleInputChange} className="form-select">
+                  <option value="active">Active</option>
+                  <option value="on_leave">On Leave</option>
+                  <option value="left">Left</option>
+                </select>
+              </div>
+            )}
+
+          </div>
+          
+          <div className="form-actions-footer">
+            <button type="submit" className="btn-save-large" disabled={saving}>
+              {saving ? (isEditMode ? 'Saving...' : 'Creating...') : (isEditMode ? 'Save Worker Profile' : 'Create Worker')}
+            </button>
+          </div>
+        </form>
+      </div>
+    </Layout>
+  );
+}

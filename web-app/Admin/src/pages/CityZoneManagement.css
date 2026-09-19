@@ -1,4 +1,4 @@
-.taluka-page {
+.zone-page {
   max-width: 1200px;
   margin: 0 auto;
   display: flex;
@@ -6,7 +6,7 @@
   gap: 24px;
 }
 
-.taluka-page.loading {
+.zone-page.loading {
   align-items: center;
   justify-content: center;
   min-height: 50vh;
@@ -104,6 +104,7 @@
   border-radius: 16px;
   width: 100%;
   max-width: 500px;
+  max-height: 90vh;
   box-shadow: 0 12px 32px rgba(0,0,0,0.2);
   display: flex;
   flex-direction: column;
@@ -125,6 +126,7 @@
   display: flex;
   flex-direction: column;
   gap: 16px;
+  overflow-y: auto;
 }
 
 .form-group {

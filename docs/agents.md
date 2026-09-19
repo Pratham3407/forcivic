@@ -1007,6 +1007,29 @@ OTP_REQUEST_WINDOW_MINUTES=10
 **Next suggested step:**
 - Press `w` in terminal to view Expo Web app in browser, or scan QR code on Expo Go.
 
+### [2026-09-19 16:30] — Antigravity Agent — Worker Profile, RBAC & Test Seeding
+
+**Did:**
+- Created `WorkerForm.jsx` and `WorkerForm.css` (single-column flex layout) for creating/editing worker credentials.
+- Implemented auto-generation for secure 9-character passwords and `Worker ID`, with embedded copy-to-clipboard functionality.
+- Implemented Role-Based Access Control (RBAC) in `workerController.js` restricting `district_admin` (Zone Ministers) to only view/edit workers mapped to their `zoneAdminId`.
+- Upgraded the City Admin view (`CityZoneManagement.jsx`) with a "View Workers" drill-down button that redirects and filters `WorkforceOperations` by `zoneId`.
+- Generated targeted test data (`seed-vadodara-workers-and-issues.js`) which provisions exactly 5 workers (one per category) assigned exclusively to Zone 5, along with correctly mapped civic issues assigned to them.
+
+**Decisions:**
+- Removed the geographic map view from the `WorkerForm` since workers are dynamically dispatched to existing issue locations rather than having fixed geographic boundaries.
+- Enforced strict backend-level data isolation so Zone Ministers physically cannot access other zones' workers.
+
+**Checklist updates:**
+- Worker assignment and hierarchy structure implemented.
+- Role-based access control (RBAC) implemented for workforce management.
+
+**Open issues / blockers:**
+- None.
+
+**Next suggested step:**
+- Continue refining issue mapping, civilian reporting flow, and SLA timer integration.
+
 ### [2026-08-07 00:08] — Antigravity Agent — Resolved Metro bundler module resolution & Expo assets missing errors
  
 **Did:**

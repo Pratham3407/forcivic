@@ -1,0 +1,248 @@
+.form-page {
+  max-width: 1200px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.form-page.loading {
+  align-items: center;
+  justify-content: center;
+  min-height: 50vh;
+  color: var(--color-on-surface-variant);
+}
+
+.btn-cancel-header {
+  background: none;
+  border: 1px solid var(--color-outline);
+  color: var(--color-on-surface);
+  padding: 10px 20px;
+  border-radius: 8px;
+  font-family: 'Inter', sans-serif;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-cancel-header:hover {
+  background-color: var(--color-surface-container-high);
+}
+
+.split-layout-form {
+  display: grid;
+  grid-template-columns: minmax(820px, 1550px) 1fr;
+  gap: 40px;
+  background-color: var(--color-surface);
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 24px;
+  padding: 40px;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.04), 0 2px 8px rgba(0, 0, 0, 0.02);
+}
+
+@media (max-width: 768px) {
+  .split-layout-form {
+    grid-template-columns: 1fr;
+  }
+}
+
+.form-section {
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.form-group label {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--color-on-surface-variant);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.form-group input {
+  padding: 12px 16px;
+  border: 1px solid var(--color-outline-variant);
+  border-radius: 8px;
+  background-color: var(--color-surface);
+  color: var(--color-on-surface);
+  font-family: inherit;
+  font-size: 15px;
+  transition: all 0.2s ease;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.form-group input:focus {
+  outline: none;
+  border-color: var(--color-primary);
+  box-shadow: 0 0 0 3px rgba(var(--color-primary-rgb), 0.1);
+}
+
+.form-group input:hover:not(:disabled):not([readonly]) {
+  border-color: var(--color-outline);
+}
+
+.section-title {
+  font-family: 'Public Sans', sans-serif;
+  font-size: 18px;
+  margin: 0;
+  color: var(--color-on-surface);
+  border-bottom: 1px solid var(--color-outline-variant);
+  padding-bottom: 12px;
+  margin-bottom: 8px;
+}
+
+.section-hint {
+  font-size: 14px;
+  color: var(--color-on-surface-variant);
+  margin: -12px 0 12px 0;
+}
+
+.photo-upload {
+  margin-bottom: 8px;
+}
+
+.photo-input-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.photo-preview {
+  width: 80px;
+  height: 80px;
+  border-radius: 50%;
+  background-color: var(--color-surface-container-high);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border: 1px solid var(--color-outline-variant);
+}
+
+.photo-preview img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.photo-preview span {
+  font-size: 40px;
+  color: var(--color-outline);
+}
+
+.readonly-input {
+  background-color: var(--color-surface-container-highest);
+  color: var(--color-on-surface-variant);
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
+.btn-upload-photo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  background-color: var(--color-surface-container-high);
+  color: var(--color-on-surface);
+  border: 1px solid var(--color-outline-variant);
+  padding: 8px 16px;
+  border-radius: 8px;
+  font-family: 'Inter', sans-serif;
+  font-weight: 500;
+  font-size: 14px;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+
+.btn-upload-photo:hover {
+  background-color: var(--color-surface-container-highest);
+  border-color: var(--color-outline);
+}
+
+.password-wrapper {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-wrapper input {
+  width: 100%;
+  padding-right: 44px;
+}
+
+.toggle-icon {
+  position: absolute;
+  right: 12px;
+  cursor: pointer;
+  color: var(--color-on-surface-variant);
+  user-select: none;
+  font-size: 20px;
+}
+
+.map-container-wrapper {
+  flex: 1;
+  min-height: 650px;
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid var(--color-outline);
+  z-index: 1;
+  position: relative;
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, 0.05);
+}
+
+.geofence-status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 14px;
+  font-weight: 500;
+  margin-top: -8px;
+}
+
+.geofence-status.success {
+  color: var(--color-primary);
+}
+
+.geofence-status.success span {
+  font-size: 18px;
+}
+
+.form-actions-footer {
+  margin-top: auto;
+  padding-top: 24px;
+  display: flex;
+  justify-content: flex-end;
+}
+
+.btn-save-large {
+  background-color: var(--color-primary);
+  color: white;
+  border: none;
+  padding: 14px 28px;
+  border-radius: 8px;
+  font-family: 'Inter', sans-serif;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+  box-shadow: 0 4px 12px rgba(var(--color-primary-rgb), 0.2);
+}
+
+.btn-save-large:hover {
+  filter: brightness(1.1);
+  transform: translateY(-1px);
+}
+
+.btn-save-large:disabled {
+  background-color: var(--color-outline);
+  cursor: not-allowed;
+  transform: none;
+  box-shadow: none;
+}

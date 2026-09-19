@@ -124,4 +124,12 @@ Chosen to match your existing MERN background so you can move fast during the ha
 8. Contact officer + nearby-user alerts
 9. Polish: notifications, analytics dashboard for City Admin
 ---
- 
+
+## 9. Recent Updates
+
+**Worker Profile, RBAC & Test Seeding**
+- **Worker Management**: Created a premium, single-column `WorkerForm` for capturing worker credentials.
+- **Security & UX**: Implemented auto-generation for highly secure 9-character passwords and Worker IDs, complete with copy-to-clipboard functionality.
+- **Role-Based Access Control (RBAC)**: Enforced strict backend-level isolation for Zone Ministers (`district_admin`), ensuring they can only access, view, and manage workers assigned specifically to their zone.
+- **City Admin Oversight**: Upgraded the `CityZoneManagement` interface with drill-down functionality, allowing Super Admins to dynamically filter the `WorkforceOperations` view to a specific zone.
+- **Test Seeding**: Generated a robust seeding script (`seed-vadodara-workers-and-issues.js`) that provisions 5 test workers (spanning all 5 categories) exclusively for Zone 5, along with correctly mapped and assigned civic issue tickets.

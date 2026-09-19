@@ -11,6 +11,9 @@ const WorkerSchema = new mongoose.Schema(
     status: { type: String, enum: ['active', 'on_leave', 'left'], default: 'active' },
     address: { type: String, trim: true },
     aadharNumber: { type: String, trim: true },
+    assignedArea: { type: String }, // GeoJSON Polygon string
+    photoUrl: { type: String },
+    zoneAdminId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
     assignedIssues: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Issue' }],
   },
   { timestamps: true }

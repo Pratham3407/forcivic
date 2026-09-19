@@ -1,10 +1,14 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import Layout from '../components/Layout';
 import WorkerDetailPanel from '../components/WorkerDetailPanel';
 import { api, AdminApiError } from '../services/api';
 import './WorkforceOperations.css';
 
 export default function WorkforceOperations() {
+  const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const zoneId = searchParams.get('zoneId');
   const [workers, setWorkers] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -16,8 +20,9 @@ export default function WorkforceOperations() {
     setLoading(true);
     setError(null);
     try {
+      const params = zoneId ? { zoneId } : {};
       const [workersData, statsData] = await Promise.all([
-        api.getWorkers(),
+        api.getWorkers(params),
         api.getWorkerStats()
       ]);
       setWorkers(Array.isArray(workersData) ? workersData : []);
@@ -32,7 +37,7 @@ export default function WorkforceOperations() {
 
   useEffect(() => {
     fetchWorkersAndStats();
-  }, [fetchWorkersAndStats]);
+  }, [fetchWorkersAndStats, zoneId]);
 
   const filteredWorkers = useMemo(() => {
     if (!departmentFilter) return workers;
@@ -83,11 +88,17 @@ export default function WorkforceOperations() {
                   <option value="">All Departments</option>
                   {departments.map(d => <option key={d} value={d}>{d}</option>)}
                 </select>
+                {zoneId && (
+                  <button className="btn-filter" style={{ color: 'var(--color-error)', borderColor: 'var(--color-error)' }} onClick={() => setSearchParams({})}>
+                    <span className="material-symbols-outlined">close</span>
+                    <span>Clear Zone</span>
+                  </button>
+                )}
                 <button className="btn-filter" onClick={fetchWorkersAndStats}>
                   <span className="material-symbols-outlined">refresh</span>
                   <span>Refresh</span>
                 </button>
-                <button className="btn-primary" onClick={() => {/* TODO: Open Create Worker Modal */}}>
+                <button className="btn-primary" onClick={() => navigate('/workers/create')}>
                   <span className="material-symbols-outlined">add</span>
                   <span>New Worker</span>
                 </button>
@@ -155,12 +166,22 @@ export default function WorkforceOperations() {
                       </div>
                     </div>
 
-                    <button 
-                      className={`worker-action-btn ${statusInfo.cls === 'leave' ? 'disabled-action' : ''}`}
-                      onClick={() => setSelectedWorkerId(w._id)}
-                    >
-                      Manage Worker
-                    </button>
+                    <div style={{ display: 'flex', gap: '8px' }}>
+                      <button 
+                        className="btn-assign"
+                        onClick={() => setSelectedWorkerId(w._id)}
+                      >
+                        View Details
+                      </button>
+                      <button 
+                        className="btn-assign"
+                        style={{ backgroundColor: 'var(--color-surface-container-high)', color: 'var(--color-on-surface)' }}
+                        onClick={() => navigate(`/workers/edit/${w._id}`)}
+                      >
+                        <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
+                        Edit
+                      </button>
+                    </div>
                   </div>
                 );
               }) : (

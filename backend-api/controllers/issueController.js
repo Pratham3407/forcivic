@@ -1,6 +1,7 @@
 const mongoose = require('mongoose');
 const Issue = require('../models/Issue');
 const User = require('../models/User');
+const Admin = require('../models/Admin');
 const Notification = require('../models/Notification');
 const { isValidPincode, fail } = require('../utils/validation');
 const { videoThumbnailUrl, videoDeliveryUrl } = require('../utils/mediaStorage');
@@ -114,6 +115,24 @@ const getIssues = async (req, res, next) => {
       };
     }
 
+    // Role-Based Geographic Access Control for Zone Ministers
+    if (req.user && req.user.role === 'district_admin') {
+      const admin = await Admin.findById(req.user.id);
+      if (admin && admin.assignedArea && admin.assignedArea.startsWith('{')) {
+        try {
+          const geoJSON = JSON.parse(admin.assignedArea);
+          // If lat/lng was provided, this will overwrite it, which is the correct RBAC behavior
+          query.location = {
+            $geoWithin: {
+              $geometry: geoJSON
+            }
+          };
+        } catch (e) {
+          console.error('Failed to parse assignedArea for admin', req.user.id, e);
+        }
+      }
+    }
+
     const issues = await Issue.find(query).sort({ priorityScore: -1, createdAt: -1 }).lean();
     const identity = req.user ? String(req.user.id) : null;
     for (const issue of issues) {
@@ -137,6 +156,23 @@ const getIssueById = async (req, res, next) => {
     const query = buildIssueIdQuery(req.params.id);
     if (!query) {
       return fail(res, 400, 'INVALID_ISSUE_ID', 'Invalid issue ID provided');
+    }
+
+    // Role-Based Geographic Access Control for Zone Ministers
+    if (req.user && req.user.role === 'district_admin') {
+      const admin = await Admin.findById(req.user.id);
+      if (admin && admin.assignedArea && admin.assignedArea.startsWith('{')) {
+        try {
+          const geoJSON = JSON.parse(admin.assignedArea);
+          query.location = {
+            $geoWithin: {
+              $geometry: geoJSON
+            }
+          };
+        } catch (e) {
+          console.error('Failed to parse assignedArea for admin', req.user.id, e);
+        }
+      }
     }
 
     const issue = await Issue.findOne(query).lean();

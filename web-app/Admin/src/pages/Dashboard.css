@@ -10,13 +10,15 @@
 .bento-card {
   background: var(--color-surface-container-lowest);
   border: 1px solid var(--color-outline-variant);
-  border-radius: 8px;
-  transition: box-shadow 0.2s ease;
+  border-radius: 16px;
+  box-shadow: 0 4px 20px -2px rgba(15, 23, 42, 0.03);
+  transition: transform 0.2s ease, box-shadow 0.2s ease;
   overflow: hidden;
 }
 
 .bento-card:hover {
-  box-shadow: 0px 4px 12px rgba(9, 30, 66, 0.08);
+  transform: translateY(-2px);
+  box-shadow: 0 12px 30px -5px rgba(15, 23, 42, 0.08);
 }
 
 .card-header {
@@ -35,7 +37,7 @@
 }
 
 .card-title {
-  font-family: 'Public Sans', sans-serif;
+  font-family: 'Outfit', sans-serif;
   font-size: 20px;
   font-weight: 600;
   margin: 0;
@@ -74,18 +76,20 @@
 }
 
 .kpi-label {
-  font-family: 'JetBrains Mono', monospace;
-  font-size: 10px;
+  font-family: 'Inter', sans-serif;
+  font-size: 11px;
+  font-weight: 600;
   color: var(--color-outline);
   text-transform: uppercase;
   letter-spacing: 0.05em;
 }
 
 .kpi-badge {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: 'Inter', sans-serif;
   font-size: 12px;
-  padding: 2px 4px;
-  border-radius: 4px;
+  font-weight: 600;
+  padding: 4px 8px;
+  border-radius: 12px;
   display: flex;
   align-items: center;
 }
@@ -112,9 +116,9 @@
 }
 
 .kpi-value {
-  font-family: 'Public Sans', sans-serif;
-  font-size: 36px;
-  line-height: 44px;
+  font-family: 'Outfit', sans-serif;
+  font-size: 42px;
+  line-height: 48px;
   letter-spacing: -0.02em;
   font-weight: 700;
   color: var(--color-on-surface);
@@ -257,6 +261,11 @@
   opacity: 1;
 }
 
+.custom-leaflet-icon {
+  background: transparent;
+  border: none;
+}
+
 .map-hud {
   position: absolute;
   bottom: 16px;
@@ -314,13 +323,17 @@
   gap: 8px;
 }
 
-.queue-list::-webkit-scrollbar {
-  width: 4px;
+.queue-list::-webkit-scrollbar,
+.table-container::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
 }
-.queue-list::-webkit-scrollbar-track {
+.queue-list::-webkit-scrollbar-track,
+.table-container::-webkit-scrollbar-track {
   background: transparent;
 }
-.queue-list::-webkit-scrollbar-thumb {
+.queue-list::-webkit-scrollbar-thumb,
+.table-container::-webkit-scrollbar-thumb {
   background: #DFE1E6;
   border-radius: 10px;
 }
@@ -509,6 +522,9 @@
   text-transform: uppercase;
   background-color: var(--color-surface-container-low);
   border-bottom: 1px solid var(--color-outline-variant);
+  position: sticky;
+  top: 0;
+  z-index: 10;
 }
 
 .issues-table td {

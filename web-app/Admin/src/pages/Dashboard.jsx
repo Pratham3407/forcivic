@@ -1,10 +1,22 @@
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import Layout from '../components/Layout';
 import { api, AdminApiError } from '../services/api';
-import { useJsApiLoader, GoogleMap, MarkerF, InfoWindowF, OverlayViewF } from '@react-google-maps/api';
+import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
+import L from 'leaflet';
 import './Dashboard.css';
 
 // No extra libraries needed since HeatmapLayer was removed (deprecated in Maps API v3.65)
+
+// Helper component to control map camera
+function MapController({ hotspot }) {
+  const map = useMap();
+  useEffect(() => {
+    if (hotspot && hotspot.bounds) {
+      map.flyToBounds(hotspot.bounds, { duration: 1.5, padding: [20, 20] });
+    }
+  }, [hotspot, map]);
+  return null;
+}
 
 export default function Dashboard() {
   const canvasRefs = [useRef(null), useRef(null), useRef(null), useRef(null)];
@@ -21,13 +33,16 @@ export default function Dashboard() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [selectedMarker, setSelectedMarker] = useState(null);
+  const [activeMapFilter, setActiveMapFilter] = useState('All');
+  const [hotspotIndex, setHotspotIndex] = useState(0);
+  const [showAllRecords, setShowAllRecords] = useState(false);
 
-  const { isLoaded } = useJsApiLoader({
-    id: 'google-map-script',
-    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '',
-    version: '3.64',
-    // No extra libraries needed
-  });
+  const handleMapFilterChange = (filter) => {
+    setActiveMapFilter(filter);
+    setHotspotIndex(0);
+  };
+
+  // Removed useJsApiLoader as Leaflet doesn't require an API key load
 
   const defaultCenter = useMemo(() => {
     if (mapMarkers.length > 0) {
@@ -94,8 +109,10 @@ export default function Dashboard() {
   }, [kpis, drawSparkline]);
 
   // Fetch all dashboard data
-  const fetchDashboardData = useCallback(async () => {
-    setLoading(true);
+  const fetchDashboardData = useCallback(async (isBackground = false) => {
+    if (!isBackground) {
+      setLoading(true);
+    }
     setError(null);
 
     try {
@@ -205,7 +222,7 @@ export default function Dashboard() {
       setDepartmentPerformance(perf);
 
       // Recent issues
-      setRecentIssues(issues.slice(0, 10).map(issue => ({
+      setRecentIssues(issues.map(issue => ({
         id: issue.ticketId || issue._id,
         subject: issue.title,
         status: issue.status,
@@ -222,10 +239,10 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
-    fetchDashboardData();
+    fetchDashboardData(false);
 
     // Set up real-time updates via polling (or Socket.io later)
-    const interval = setInterval(fetchDashboardData, 30000); // Every 30 seconds
+    const interval = setInterval(() => fetchDashboardData(true), 30000); // Every 30 seconds
     return () => clearInterval(interval);
   }, [fetchDashboardData]);
 
@@ -268,6 +285,61 @@ export default function Dashboard() {
     };
     return classes[status] || 'status-default';
   }
+
+  const filteredMapMarkers = useMemo(() => {
+    if (activeMapFilter === 'All') return mapMarkers;
+    return mapMarkers.filter(m => m.department && m.department.toLowerCase().includes(activeMapFilter.toLowerCase()));
+  }, [mapMarkers, activeMapFilter]);
+
+  const hotspots = useMemo(() => {
+    if (!filteredMapMarkers || filteredMapMarkers.length === 0) return [];
+    
+    const HOTSPOT_RADIUS = 0.15; // Roughly 15-20km distance to group markers
+    const clusters = [];
+    
+    filteredMapMarkers.forEach(marker => {
+      let added = false;
+      for (let cluster of clusters) {
+        const dist = Math.sqrt(
+          Math.pow(cluster.center.lat - marker.lat, 2) + 
+          Math.pow(cluster.center.lng - marker.lng, 2)
+        );
+        if (dist < HOTSPOT_RADIUS) {
+          cluster.markers.push(marker);
+          cluster.bounds[0][0] = Math.min(cluster.bounds[0][0], marker.lat);
+          cluster.bounds[0][1] = Math.min(cluster.bounds[0][1], marker.lng);
+          cluster.bounds[1][0] = Math.max(cluster.bounds[1][0], marker.lat);
+          cluster.bounds[1][1] = Math.max(cluster.bounds[1][1], marker.lng);
+          
+          cluster.center.lat = (cluster.center.lat * (cluster.markers.length - 1) + marker.lat) / cluster.markers.length;
+          cluster.center.lng = (cluster.center.lng * (cluster.markers.length - 1) + marker.lng) / cluster.markers.length;
+          added = true;
+          break;
+        }
+      }
+      if (!added) {
+        clusters.push({
+          center: { lat: marker.lat, lng: marker.lng },
+          markers: [marker],
+          bounds: [
+            [marker.lat, marker.lng], // sw
+            [marker.lat, marker.lng]  // ne
+          ]
+        });
+      }
+    });
+
+    // Pad the bounds slightly so markers aren't sitting on the exact edge of the screen
+    clusters.forEach(c => {
+      c.bounds[0][0] -= 0.05; // min lat
+      c.bounds[0][1] -= 0.05; // min lng
+      c.bounds[1][0] += 0.05; // max lat
+      c.bounds[1][1] += 0.05; // max lng
+    });
+
+    // Sort hotspots by severity (number of issues)
+    return clusters.sort((a, b) => b.markers.length - a.markers.length);
+  }, [filteredMapMarkers]);
 
   if (loading) {
     return (
@@ -384,95 +456,79 @@ export default function Dashboard() {
                 <h2 className="card-title">City Infrastructure Live View</h2>
               </div>
               <div className="map-filters">
-                <button className="map-filter-btn inactive">Water</button>
-                <button className="map-filter-btn active">Power</button>
-                <button className="map-filter-btn inactive">Roads</button>
+                <button className={`map-filter-btn ${activeMapFilter === 'Water' ? 'active' : 'inactive'}`} onClick={() => handleMapFilterChange('Water')}>Water</button>
+                <button className={`map-filter-btn ${activeMapFilter === 'Power' ? 'active' : 'inactive'}`} onClick={() => handleMapFilterChange('Power')}>Power</button>
+                <button className={`map-filter-btn ${activeMapFilter === 'Roads' ? 'active' : 'inactive'}`} onClick={() => handleMapFilterChange('Roads')}>Roads</button>
+                <button className={`map-filter-btn ${activeMapFilter === 'All' ? 'active' : 'inactive'}`} onClick={() => handleMapFilterChange('All')}>All</button>
               </div>
             </div>
             <div className="map-container" style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', borderRadius: '12px' }}>
-              {isLoaded ? (
-                <GoogleMap
-                  mapContainerStyle={{ width: '100%', height: '100%' }}
-                  center={defaultCenter}
+              {true ? (
+                <MapContainer
+                  center={[defaultCenter.lat, defaultCenter.lng]}
                   zoom={12}
-                  options={{
-                    disableDefaultUI: true,
-                    zoomControl: true,
-                    styles: [
-                      { elementType: "geometry", stylers: [{ color: "#f5f5f5" }] },
-                      { elementType: "labels.icon", stylers: [{ visibility: "off" }] },
-                      { elementType: "labels.text.fill", stylers: [{ color: "#616161" }] },
-                      { elementType: "labels.text.stroke", stylers: [{ color: "#f5f5f5" }] },
-                      { featureType: "administrative.land_parcel", elementType: "labels.text.fill", stylers: [{ color: "#bdbdbd" }] },
-                      { featureType: "poi", elementType: "geometry", stylers: [{ color: "#eeeeee" }] },
-                      { featureType: "poi", elementType: "labels.text.fill", stylers: [{ color: "#757575" }] },
-                      { featureType: "poi.park", elementType: "geometry", stylers: [{ color: "#e5e5e5" }] },
-                      { featureType: "poi.park", elementType: "labels.text.fill", stylers: [{ color: "#9e9e9e" }] },
-                      { featureType: "road", elementType: "geometry", stylers: [{ color: "#ffffff" }] },
-                      { featureType: "road.arterial", elementType: "labels.text.fill", stylers: [{ color: "#757575" }] },
-                      { featureType: "road.highway", elementType: "geometry", stylers: [{ color: "#dadada" }] },
-                      { featureType: "road.highway", elementType: "labels.text.fill", stylers: [{ color: "#616161" }] },
-                      { featureType: "road.local", elementType: "labels.text.fill", stylers: [{ color: "#9e9e9e" }] },
-                      { featureType: "transit.line", elementType: "geometry", stylers: [{ color: "#e5e5e5" }] },
-                      { featureType: "transit.station", elementType: "geometry", stylers: [{ color: "#eeeeee" }] },
-                      { featureType: "water", elementType: "geometry", stylers: [{ color: "#c9c9c9" }] },
-                      { featureType: "water", elementType: "labels.text.fill", stylers: [{ color: "#9e9e9e" }] }
-                    ]
-                  }}
+                  zoomControl={true}
+                  style={{ width: '100%', height: '100%', zIndex: 1 }}
                 >
+                  <MapController hotspot={hotspots[hotspotIndex]} />
+                  <TileLayer
+                    url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png"
+                    attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                    className="map-tiles"
+                  />
 
-                  {mapMarkers.map(marker => (
-                    <OverlayViewF
-                      key={marker.id}
-                      position={{ lat: marker.lat, lng: marker.lng }}
-                      mapPaneName={OverlayViewF.OVERLAY_MOUSE_TARGET}
-                    >
-                      <div 
-                        className="map-marker" 
-                        onClick={() => setSelectedMarker(marker)}
-                        style={{ transform: 'translate(-50%, -50%)', position: 'absolute' }}
-                      >
-                        <div className={`marker-inner ${marker.priority === 'critical' ? 'marker-pulse' : ''}`} style={{
-                          width: marker.priority === 'critical' ? '32px' : marker.priority === 'high' ? '28px' : '24px',
-                          height: marker.priority === 'critical' ? '32px' : marker.priority === 'high' ? '28px' : '24px',
-                          backgroundColor: marker.priority === 'critical' ? 'rgba(186, 26, 26, 0.2)' :
-                                           marker.priority === 'high' ? 'rgba(0, 61, 155, 0.2)' :
-                                           'rgba(0, 109, 65, 0.2)',
-                        }}>
-                          <div className="marker-dot" style={{
-                            width: marker.priority === 'critical' ? '12px' : marker.priority === 'high' ? '10px' : '8px',
-                            height: marker.priority === 'critical' ? '12px' : marker.priority === 'high' ? '10px' : '8px',
-                            backgroundColor: marker.priority === 'critical' ? 'var(--color-error)' :
-                                             marker.priority === 'high' ? 'var(--color-primary)' :
-                                             'var(--color-secondary)',
-                          }}></div>
+                  {filteredMapMarkers.map(marker => {
+                    const isWater = activeMapFilter === 'Water';
+                    const width = marker.priority === 'critical' ? '32px' : marker.priority === 'high' ? '28px' : '24px';
+                    const dotWidth = marker.priority === 'critical' ? '12px' : marker.priority === 'high' ? '10px' : '8px';
+                    
+                    const outerBg = isWater ? 'rgba(0, 61, 155, 0.2)' : 
+                                  marker.priority === 'critical' ? 'rgba(186, 26, 26, 0.2)' :
+                                  marker.priority === 'high' ? 'rgba(0, 61, 155, 0.2)' :
+                                  'rgba(0, 109, 65, 0.2)';
+                    
+                    const innerBg = isWater ? 'var(--color-primary)' :
+                                    marker.priority === 'critical' ? 'var(--color-error)' :
+                                    marker.priority === 'high' ? 'var(--color-primary)' :
+                                    'var(--color-secondary)';
+                                    
+                    const html = `
+                      <div class="map-marker" style="transform: translate(-50%, -50%); position: absolute;">
+                        <div class="marker-inner ${marker.priority === 'critical' ? 'marker-pulse' : ''}" style="width: ${width}; height: ${width}; background-color: ${outerBg};">
+                          <div class="marker-dot" style="width: ${dotWidth}; height: ${dotWidth}; background-color: ${innerBg};"></div>
                         </div>
                       </div>
-                    </OverlayViewF>
-                  ))}
-                  
-                  {selectedMarker && (
-                    <InfoWindowF
-                      position={{ lat: selectedMarker.lat, lng: selectedMarker.lng }}
-                      onCloseClick={() => setSelectedMarker(null)}
-                    >
-                      <div style={{ padding: '4px', maxWidth: '200px' }}>
-                        <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#1a1a1a' }}>{selectedMarker.title}</h4>
-                        <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
-                          <span className={`status-badge ${getStatusClass(selectedMarker.status)}`} style={{ padding: '2px 6px', fontSize: '10px' }}>
-                            {selectedMarker.status}
-                          </span>
-                          <span className={`priority-badge ${getPriorityClass(selectedMarker.priority.toUpperCase())}`} style={{ padding: '2px 6px', fontSize: '10px' }}>
-                            {selectedMarker.priority.toUpperCase()}
-                          </span>
-                        </div>
-                        <p style={{ margin: 0, fontSize: '12px', color: '#666' }}>
-                          Dept: {selectedMarker.department || 'Unassigned'}
-                        </p>
-                      </div>
-                    </InfoWindowF>
-                  )}
-                </GoogleMap>
+                    `;
+                    
+                    const icon = L.divIcon({
+                      className: 'custom-leaflet-icon',
+                      html: html,
+                      iconSize: [0, 0],
+                      iconAnchor: [0, 0]
+                    });
+
+                    return (
+                      <Marker key={marker.id} position={[marker.lat, marker.lng]} icon={icon}>
+                        <Popup>
+                          <div style={{ padding: '4px', maxWidth: '200px' }}>
+                            <h4 style={{ margin: '0 0 8px 0', fontSize: '14px', color: '#1a1a1a' }}>{marker.title}</h4>
+                            <div style={{ display: 'flex', gap: '8px', marginBottom: '8px' }}>
+                              <span className={`status-badge ${getStatusClass(marker.status)}`} style={{ padding: '2px 6px', fontSize: '10px' }}>
+                                {marker.status}
+                              </span>
+                              <span className={`priority-badge ${getPriorityClass(marker.priority.toUpperCase())}`} style={{ padding: '2px 6px', fontSize: '10px' }}>
+                                {marker.priority.toUpperCase()}
+                              </span>
+                            </div>
+                            <p style={{ margin: 0, fontSize: '12px', color: '#666' }}>
+                              Dept: {marker.department || 'Unassigned'}
+                            </p>
+                          </div>
+                        </Popup>
+                      </Marker>
+                    );
+                  })}
+                </MapContainer>
               ) : (
                 <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', backgroundColor: '#f0f0f0' }}>
                   Loading map...
@@ -480,14 +536,40 @@ export default function Dashboard() {
               )}
 
               {/* Map HUD */}
-              <div className="map-hud" style={{ position: 'absolute', bottom: '20px', left: '20px', zIndex: 10 }}>
-                <div className="hud-item">
-                  <div className="marker-dot" style={{width: '8px', height: '8px', backgroundColor: 'var(--color-error)'}}></div>
-                  <span>High Priority ({mapMarkers.filter(m => m.priority === 'critical' || m.priority === 'high').length})</span>
-                </div>
-                <div className="hud-item">
-                  <div className="marker-dot" style={{width: '8px', height: '8px', backgroundColor: 'var(--color-secondary)'}}></div>
-                  <span>Maintenance ({mapMarkers.filter(m => m.priority === 'medium').length})</span>
+              <div className="map-hud" style={{ position: 'absolute', bottom: '20px', left: '20px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: '12px' }}>
+                
+                {hotspots.length > 0 && (
+                  <div className="hotspot-nav" style={{ backgroundColor: 'var(--color-surface)', padding: '12px', borderRadius: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '16px' }}>
+                    <button 
+                      onClick={() => setHotspotIndex(prev => Math.max(0, prev - 1))}
+                      disabled={hotspotIndex === 0}
+                      style={{ background: 'var(--color-surface-container)', border: '1px solid var(--color-outline-variant)', borderRadius: '50%', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: hotspotIndex === 0 ? 0.4 : 1 }}
+                    >
+                      <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>chevron_left</span>
+                    </button>
+                    <div style={{ textAlign: 'center' }}>
+                      <div style={{ fontSize: '13px', fontWeight: 'bold', color: 'var(--color-on-surface)' }}>Hotspot {hotspotIndex + 1} of {hotspots.length}</div>
+                      <div style={{ fontSize: '11px', color: 'var(--color-outline)' }}>{hotspots[hotspotIndex].markers.length} issues in this area</div>
+                    </div>
+                    <button 
+                      onClick={() => setHotspotIndex(prev => Math.min(hotspots.length - 1, prev + 1))}
+                      disabled={hotspotIndex === hotspots.length - 1}
+                      style={{ background: 'var(--color-primary)', color: 'var(--color-on-primary)', border: 'none', borderRadius: '50%', width: '32px', height: '32px', display: 'flex', alignItems: 'center', justifyContent: 'center', cursor: 'pointer', opacity: hotspotIndex === hotspots.length - 1 ? 0.4 : 1 }}
+                    >
+                      <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>chevron_right</span>
+                    </button>
+                  </div>
+                )}
+
+                <div style={{ backgroundColor: 'var(--color-surface)', padding: '12px', borderRadius: '12px', boxShadow: '0 4px 12px rgba(0,0,0,0.15)', display: 'flex', flexDirection: 'column', gap: '8px' }}>
+                  <div className="hud-item" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div className="marker-dot" style={{width: '10px', height: '10px', backgroundColor: 'var(--color-error)'}}></div>
+                    <span style={{ fontSize: '13px', fontWeight: '500', color: 'var(--color-on-surface)' }}>High Priority ({filteredMapMarkers.filter(m => m.priority === 'critical' || m.priority === 'high').length})</span>
+                  </div>
+                  <div className="hud-item" style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
+                    <div className="marker-dot" style={{width: '10px', height: '10px', backgroundColor: 'var(--color-secondary)'}}></div>
+                    <span style={{ fontSize: '13px', fontWeight: '500', color: 'var(--color-on-surface)' }}>Maintenance ({filteredMapMarkers.filter(m => m.priority === 'medium').length})</span>
+                  </div>
                 </div>
               </div>
             </div>
@@ -569,10 +651,12 @@ export default function Dashboard() {
                 <span className="material-symbols-outlined" style={{color: 'var(--color-primary)'}}>table_rows</span>
                 <h2 className="card-title">Recent Issue Reports</h2>
               </div>
-              <button className="view-all-btn">View All Records</button>
+              <button className="view-all-btn" onClick={() => setShowAllRecords(!showAllRecords)}>
+                {showAllRecords ? 'Show Less' : 'View All Records'}
+              </button>
             </div>
-            <div className="table-container">
-              <table className="issues-table">
+            <div className="table-container" style={{ maxHeight: '400px', overflow: 'auto' }}>
+              <table className="issues-table" style={{ whiteSpace: 'nowrap' }}>
                 <thead>
                   <tr>
                     <th>ID</th>
@@ -583,7 +667,7 @@ export default function Dashboard() {
                   </tr>
                 </thead>
                 <tbody>
-                  {recentIssues.length > 0 ? recentIssues.map(row => (
+                  {recentIssues.length > 0 ? (showAllRecords ? recentIssues : recentIssues.slice(0, 5)).map(row => (
                     <tr key={row.id} className="data-row">
                       <td className="table-id">{row.id}</td>
                       <td>{row.subject}</td>

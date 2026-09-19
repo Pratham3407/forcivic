@@ -8,10 +8,16 @@ const { fail } = require('../utils/validation');
 // @access  Private (Admin)
 const getWorkers = async (req, res, next) => {
   try {
-    const { department, status } = req.query;
+    const { department, status, zoneId } = req.query;
     let query = {};
     if (department) query.department = department;
     if (status) query.status = status;
+
+    if (req.user && req.user.role === 'district_admin') {
+      query.zoneAdminId = req.user.id;
+    } else if (zoneId) {
+      query.zoneAdminId = zoneId;
+    }
 
     const workers = await Worker.find(query).select('-password');
     
@@ -54,6 +60,10 @@ const getWorkerById = async (req, res, next) => {
       return fail(res, 404, 'NOT_FOUND', 'Worker not found');
     }
 
+    if (req.user && req.user.role === 'district_admin' && String(worker.zoneAdminId) !== String(req.user.id)) {
+      return fail(res, 403, 'FORBIDDEN', 'Not authorized to access this worker');
+    }
+
     const doc = worker.toObject();
     
     // Fetch assigned active issues
@@ -76,11 +86,13 @@ const getWorkerById = async (req, res, next) => {
 // @access  Private (City Admin)
 const createWorker = async (req, res, next) => {
   try {
-    const { name, contact, department, address, aadharNumber, password } = req.body;
+    const { name, contact, department, address, aadharNumber, password, assignedArea, photoUrl, zoneAdminId: bodyZoneAdminId } = req.body;
 
     if (!name || !contact || !department || !password) {
       return fail(res, 400, 'MISSING_FIELDS', 'Name, contact, department, and password are required');
     }
+
+    const zoneAdminId = (req.user && req.user.role === 'district_admin') ? req.user.id : bodyZoneAdminId;
 
     // Generate a unique worker ID (e.g. WRK-2026-1234)
     const randomNum = Math.floor(1000 + Math.random() * 9000);
@@ -94,6 +106,9 @@ const createWorker = async (req, res, next) => {
       password,
       address,
       aadharNumber,
+      assignedArea,
+      photoUrl,
+      zoneAdminId,
     });
 
     const doc = worker.toObject();
@@ -112,11 +127,15 @@ const createWorker = async (req, res, next) => {
 // @access  Private (Admin)
 const updateWorker = async (req, res, next) => {
   try {
-    const { name, contact, department, status, address, aadharNumber } = req.body;
+    const { name, contact, department, status, address, aadharNumber, assignedArea, photoUrl } = req.body;
 
     const worker = await Worker.findById(req.params.id);
     if (!worker) {
       return fail(res, 404, 'NOT_FOUND', 'Worker not found');
+    }
+
+    if (req.user && req.user.role === 'district_admin' && String(worker.zoneAdminId) !== String(req.user.id)) {
+      return fail(res, 403, 'FORBIDDEN', 'Not authorized to modify this worker');
     }
 
     if (name) worker.name = name;
@@ -125,6 +144,8 @@ const updateWorker = async (req, res, next) => {
     if (status) worker.status = status;
     if (address) worker.address = address;
     if (aadharNumber) worker.aadharNumber = aadharNumber;
+    if (assignedArea !== undefined) worker.assignedArea = assignedArea;
+    if (photoUrl !== undefined) worker.photoUrl = photoUrl;
 
     await worker.save();
     
@@ -144,6 +165,10 @@ const deleteWorker = async (req, res, next) => {
     const worker = await Worker.findById(req.params.id);
     if (!worker) {
       return fail(res, 404, 'NOT_FOUND', 'Worker not found');
+    }
+
+    if (req.user && req.user.role === 'district_admin' && String(worker.zoneAdminId) !== String(req.user.id)) {
+      return fail(res, 403, 'FORBIDDEN', 'Not authorized to delete this worker');
     }
 
     await worker.deleteOne();

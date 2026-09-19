@@ -7,7 +7,9 @@ import Approvals from '../pages/Approvals';
 import IssueManagementAudit from '../pages/IssueManagementAudit';
 import WorkforceOperations from '../pages/WorkforceOperations';
 import VerificationQueue from '../pages/VerificationQueue';
-import TalukaManagement from '../pages/TalukaManagement';
+import CityZoneManagement from '../pages/CityZoneManagement';
+import ZoneAdminForm from '../pages/ZoneAdminForm';
+import WorkerForm from '../pages/WorkerForm';
 import Settings from '../pages/Settings';
 
 function ProtectedRoute({ children }) {
@@ -48,6 +50,22 @@ export default function AppRoutes() {
         }
       />
       <Route
+        path="/workers/create"
+        element={
+          <ProtectedRoute>
+            <WorkerForm />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/workers/edit/:id"
+        element={
+          <ProtectedRoute>
+            <WorkerForm />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/verification"
         element={
           <ProtectedRoute>
@@ -56,10 +74,26 @@ export default function AppRoutes() {
         }
       />
       <Route
-        path="/taluka-management"
+        path="/zone-management"
         element={
           <ProtectedRoute>
-            <TalukaManagement />
+            <CityZoneManagement />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/zone-management/create"
+        element={
+          <ProtectedRoute>
+            <ZoneAdminForm />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/zone-management/edit/:id"
+        element={
+          <ProtectedRoute>
+            <ZoneAdminForm />
           </ProtectedRoute>
         }
       />

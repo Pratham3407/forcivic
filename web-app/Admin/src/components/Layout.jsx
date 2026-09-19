@@ -17,7 +17,7 @@ export default function Layout({ children }) {
   ];
 
   if (isSuperAdmin) {
-    navItems.push({ path: '/taluka-management', label: 'Taluka Management', icon: 'admin_panel_settings' });
+    navItems.push({ path: '/zone-management', label: 'City Zone Management', icon: 'admin_panel_settings' });
     navItems.push({ path: '/approvals', label: 'Approvals', icon: 'fact_check' });
     navItems.push({ path: '/settings', label: 'Settings', icon: 'settings' });
   }
