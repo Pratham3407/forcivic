@@ -1,5 +1,5 @@
 {
-  "savedAt": "2026-09-16T07:53:36.240Z",
+  "savedAt": "2026-09-22T16:19:57.252Z",
   "pincodes": {
     "380006": {
       "pincode": "380006",
@@ -22,6 +22,20 @@
       "district": "Ahmedabad",
       "checkedAt": "2026-08-15T13:36:50.691Z"
     },
+    "388120": {
+      "pincode": "388120",
+      "state": "Gujarat",
+      "city": "Anand",
+      "district": "Anand",
+      "checkedAt": "2026-09-22T16:13:04.242Z"
+    },
+    "389340": {
+      "pincode": "389340",
+      "state": "Gujarat",
+      "city": "Panch Mahals",
+      "district": "Panch Mahals",
+      "checkedAt": "2026-09-22T16:19:57.252Z"
+    },
     "390001": {
       "pincode": "390001",
       "state": "Gujarat",
@@ -42,6 +56,13 @@
       "city": "Ranchi",
       "district": "Ranchi",
       "checkedAt": "2026-08-15T13:27:21.418Z"
+    },
+    "834002": {
+      "pincode": "834002",
+      "state": "Jharkhand",
+      "city": "Ranchi",
+      "district": "Ranchi",
+      "checkedAt": "2026-09-22T16:09:00.735Z"
     }
   }
 }
