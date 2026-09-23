@@ -1,14 +1,19 @@
-import { Platform } from 'react-native';
+import { Platform } from "react-native";
+import Constants from "expo-constants";
 
-// API base URL: Use your computer's local IP address when testing on a physical
-// device with Expo Go. There is NO mock fallback anymore — the backend is the
-// single source of truth; failures surface as an error state in the UI.
-const LOCAL_IP = '192.168.1.4'; // Updated to current computer IP
-const API_BASE_URL = Platform.select({
-  web: 'http://localhost:5000/api/v1',
-  android: `http://${LOCAL_IP}:5000/api/v1`,
-  default: `http://${LOCAL_IP}:5000/api/v1`,
-});
+// Expo Go exposes the Metro host used by the phone, so the API follows the
+// same reachable machine automatically. EXPO_PUBLIC_API_URL still overrides
+// this for production builds or a backend hosted somewhere else.
+const expoHost = Constants.expoConfig?.hostUri?.split(":")[0];
+const API_BASE_URL =
+  process.env.EXPO_PUBLIC_API_URL ||
+  (Platform.OS !== "web" && expoHost
+    ? `http://${expoHost}:5000/api/v1`
+    : Platform.select({
+        web: "http://localhost:5000/api/v1",
+        android: "http://10.0.2.2:5000/api/v1",
+        default: "http://127.0.0.1:5000/api/v1",
+      }));
 
 // Scheme present on image URLs that must be passed through untouched.
 const INLINE_SCHEMES = /^(data:|blob:|file:|content:)/;
@@ -17,7 +22,8 @@ const INLINE_SCHEMES = /^(data:|blob:|file:|content:)/;
 // from the server's view of the request host (req.get('host')), which may not be
 // reachable from the device at render time. These are rebased onto the same
 // origin the API already works on (see resolveMediaUrl below).
-const NON_PUBLIC_HOST = /^(localhost|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2})$/;
+const NON_PUBLIC_HOST =
+  /^(localhost|127(\.\d+){3}|10(\.\d+){3}|192\.168(\.\d+){2}|172\.(1[6-9]|2\d|3[01])(\.\d+){2})$/;
 
 // Builds the API origin once (e.g. "http://192.168.29.127:5000").
 const API_ORIGIN = (() => {
@@ -34,16 +40,20 @@ const API_ORIGIN = (() => {
 // running app can actually load: root-relative and non-public-host URLs are
 // rebased onto API_ORIGIN; everything else passes through unchanged.
 export function resolveMediaUrl(url) {
-  if (!url || typeof url !== 'string') return url;
+  if (!url || typeof url !== "string") return url;
   if (INLINE_SCHEMES.test(url)) return url;
-  if (url.startsWith('/')) return API_ORIGIN ? `${API_ORIGIN}${url}` : url;
+  if (url.startsWith("/")) return API_ORIGIN ? `${API_ORIGIN}${url}` : url;
   let parsed;
   try {
     parsed = new URL(url);
   } catch {
     return url;
   }
-  if (NON_PUBLIC_HOST.test(parsed.hostname) && parsed.protocol !== 'https:' && API_ORIGIN) {
+  if (
+    NON_PUBLIC_HOST.test(parsed.hostname) &&
+    parsed.protocol !== "https:" &&
+    API_ORIGIN
+  ) {
     return `${API_ORIGIN}${parsed.pathname}${parsed.search}`;
   }
   return url;
@@ -64,16 +74,27 @@ export const setOnUnauthorized = (fn) => {
 
 export const getAuthToken = () => authToken;
 
-async function request(endpoint, { method = 'GET', body, form } = {}) {
+async function request(endpoint, { method = "GET", body, form } = {}) {
   const headers = {};
-  if (authToken) headers.Authorization = `Bearer ${authToken}`;
-  if (body !== undefined && !form) headers['Content-Type'] = 'application/json';
+  if (authToken && authToken !== "dev-token") {
+    headers.Authorization = `Bearer ${authToken}`;
+  }
+  if (body !== undefined && !form) headers["Content-Type"] = "application/json";
 
-  const res = await fetch(`${API_BASE_URL}${endpoint}`, {
-    method,
-    headers,
-    body: form || (body !== undefined ? JSON.stringify(body) : undefined),
-  });
+  const controller =
+    typeof AbortController !== "undefined" ? new AbortController() : null;
+  const timeout = setTimeout(() => controller?.abort(), 10000);
+  let res;
+  try {
+    res = await fetch(`${API_BASE_URL}${endpoint}`, {
+      method,
+      headers,
+      body: form || (body !== undefined ? JSON.stringify(body) : undefined),
+      signal: controller?.signal,
+    });
+  } finally {
+    clearTimeout(timeout);
+  }
 
   let json = null;
   try {
@@ -82,7 +103,7 @@ async function request(endpoint, { method = 'GET', body, form } = {}) {
     // non-JSON error body — json stays null
   }
 
-  if (res.status === 401 && authToken) {
+  if (res.status === 401 && authToken && authToken !== "dev-token") {
     const notify = onUnauthorized;
     onUnauthorized = null;
     if (notify) notify();
@@ -91,9 +112,10 @@ async function request(endpoint, { method = 'GET', body, form } = {}) {
   if (!res.ok) {
     const err = new Error(json?.error?.message || `HTTP ${res.status}`);
     err.status = res.status;
-    err.code = json?.error?.code || 'HTTP_ERROR';
+    err.code = json?.error?.code || "HTTP_ERROR";
     if (json?.error?.retryAfter) err.retryAfter = json.error.retryAfter;
-    if (json?.error?.attemptsLeft !== undefined) err.attemptsLeft = json.error.attemptsLeft;
+    if (json?.error?.attemptsLeft !== undefined)
+      err.attemptsLeft = json.error.attemptsLeft;
     throw err;
   }
 
@@ -104,88 +126,102 @@ export const api = {
   // ---- Issues (GETs are public; hasUpvoted is derived server-side from JWT) ----
   getIssues: async (pincode) => {
     const params = new URLSearchParams();
-    if (pincode) params.set('pincode', pincode);
+    if (pincode) params.set("pincode", pincode);
     const qs = params.toString();
-    return request(`/issues${qs ? `?${qs}` : ''}`);
+    return request(`/issues${qs ? `?${qs}` : ""}`);
   },
 
   getIssue: async (id) => request(`/issues/${encodeURIComponent(id)}`),
 
-  createIssue: async (issueData) => request('/issues', { method: 'POST', body: issueData }),
+  createIssue: async (issueData) =>
+    request("/issues", { method: "POST", body: issueData }),
 
   upvoteIssue: async (issueId, { asDuplicate = false } = {}) => {
-    if (!issueId || issueId === 'undefined') throw new Error('Invalid issue id');
+    if (!issueId || issueId === "undefined") throw new Error("Invalid issue id");
     return request(`/issues/${encodeURIComponent(issueId)}/upvote`, {
-      method: 'POST',
+      method: "POST",
       body: { asDuplicate },
     });
   },
 
   updateIssueStatus: async (issueId, status, note) => {
-    if (!issueId || issueId === 'undefined') throw new Error('Invalid issue id');
+    if (!issueId || issueId === "undefined") throw new Error("Invalid issue id");
     return request(`/issues/${encodeURIComponent(issueId)}/status`, {
-      method: 'PATCH',
+      method: "PATCH",
       body: { status, note },
     });
   },
 
   // ---- Social (identity always from the JWT — never client-supplied) ----
   getComments: async (issueId) => {
-    if (!issueId || issueId === 'undefined') return [];
+    if (!issueId || issueId === "undefined") return [];
     return request(`/issues/${encodeURIComponent(issueId)}/comments`);
   },
 
   addComment: async (issueId, { text }) => {
-    if (!issueId || issueId === 'undefined') throw new Error('Invalid issue id');
+    if (!issueId || issueId === "undefined") throw new Error("Invalid issue id");
     return request(`/issues/${encodeURIComponent(issueId)}/comments`, {
-      method: 'POST',
+      method: "POST",
       body: { text },
     });
   },
 
-  flagIssue: async (issueId, { reason, note = '' }) => {
-    if (!issueId || issueId === 'undefined') throw new Error('Invalid issue id');
+  flagIssue: async (issueId, { reason, note = "" }) => {
+    if (!issueId || issueId === "undefined") throw new Error("Invalid issue id");
     return request(`/issues/${encodeURIComponent(issueId)}/flag`, {
-      method: 'POST',
+      method: "POST",
       body: { reason, note },
     });
   },
 
   // ---- Auth (real phone-OTP flow) ----
-  requestOtp: async (contact) => request('/auth/request-otp', { method: 'POST', body: { contact } }),
+  requestOtp: async (contact) =>
+    request("/auth/request-otp", { method: "POST", body: { contact } }),
 
-  verifyOtp: async (contact, otp, { name, pincode, district, state, city, latitude, longitude } = {}) =>
-    request('/auth/verify-otp', {
-      method: 'POST',
+  verifyOtp: async (
+    contact,
+    otp,
+    { name, pincode, district, state, city, latitude, longitude } = {},
+  ) =>
+    request("/auth/verify-otp", {
+      method: "POST",
       body: { contact, otp, name, pincode, district, state, city, latitude, longitude },
     }),
 
   // ---- Profile ----
-  getProfile: async () => request('/users/me'),
-  updateProfile: async (patch) => request('/users/me', { method: 'PATCH', body: patch }),
-  getLeaderboard: async (district = 'Ranchi') =>
+  getProfile: async () => request("/users/me"),
+  updateProfile: async (patch) => request("/users/me", { method: "PATCH", body: patch }),
+  getLeaderboard: async (district = "Ranchi") =>
     request(`/users/leaderboard?district=${encodeURIComponent(district)}`),
 
   // ---- Notifications ----
   getNotifications: async ({ unreadOnly = false } = {}) =>
-    request(`/notifications${unreadOnly ? '?unreadOnly=true' : ''}`),
-  markNotificationRead: async (id) => request(`/notifications/${encodeURIComponent(id)}/read`, { method: 'PATCH' }),
-  markAllNotificationsRead: async () => request('/notifications/read-all', { method: 'PATCH' }),
+    request(`/notifications${unreadOnly ? "?unreadOnly=true" : ""}`),
+  markNotificationRead: async (id) =>
+    request(`/notifications/${encodeURIComponent(id)}/read`, { method: "PATCH" }),
+  markAllNotificationsRead: async () =>
+    request("/notifications/read-all", { method: "PATCH" }),
 
   // ---- Media (multipart evidence upload) ----
   // files: array of { uri, name, type } — RN FormData file objects
   uploadMedia: async (files) => {
-    if (!files || files.length === 0) throw new Error('No files to upload');
+    if (!files || files.length === 0) throw new Error("No files to upload");
     const form = new FormData();
     for (const f of files) {
-      form.append('files', { uri: f.uri, name: f.name || 'evidence.jpg', type: f.type || 'image/jpeg' });
+      form.append("files", {
+        uri: f.uri,
+        name: f.name || "evidence.jpg",
+        type: f.type || "image/jpeg",
+      });
     }
-    return request('/media', { method: 'POST', form });
+    return request("/media", { method: "POST", form });
   },
 
   // ---- Location (proxied so no geocoding key ships in the app) ----
   reverseGeocode: async (latitude, longitude) =>
-    request(`/location/reverse?lat=${encodeURIComponent(latitude)}&lng=${encodeURIComponent(longitude)}`),
+    request(
+      `/location/reverse?lat=${encodeURIComponent(latitude)}&lng=${encodeURIComponent(longitude)}`,
+    ),
 
   // India Post pincode resolution: { pincode, state, city, district } or an
   // error (400 invalid format, 404 PINCODE_NOT_FOUND, 502 service down).
@@ -193,7 +229,7 @@ export const api = {
 
   // ---- State/City dataset (served from the backend's cached India dataset) ----
   getStates: async () => {
-    const res = await request('/location/states');
+    const res = await request("/location/states");
     return (res && res.states) || [];
   },
   getCities: async (state) => {

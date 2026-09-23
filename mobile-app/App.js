@@ -1,24 +1,36 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef } from 'react';
-import { StyleSheet, View, Text, ActivityIndicator, StatusBar, BackHandler, Animated } from 'react-native';
-import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
-import Header from './src/components/Header';
-import BottomNav from './src/components/BottomNav';
-import OnboardingScreen from './src/screens/OnboardingScreen';
-import HomeScreen from './src/screens/HomeScreen';
-import MapScreen from './src/screens/MapScreen';
-import ReportIssueScreen from './src/screens/ReportIssueScreen';
-import IssueDetailScreen from './src/screens/IssueDetailScreen';
-import ProfileScreen from './src/screens/ProfileScreen';
-import LanguageSelectionScreen from './src/screens/LanguageSelectionScreen';
-import NotificationsScreen from './src/screens/NotificationsScreen';
-import { COLORS, FONTS } from './src/theme/colors';
-import { api, setAuthToken, setOnUnauthorized } from './src/services/api';
-import * as authStorage from './src/utils/authStorage';
-import { useUserLocation } from './src/hooks/useUserLocation';
-import { filterIssues, getIssueId, DEFAULT_ISSUE_FILTERS } from './src/utils/issueFilters';
-import { orderFeedIssues } from './src/utils/feedUtils';
-import { LanguageProvider, useI18n } from './src/i18n/LanguageContext';
-import { DEFAULT_LANGUAGE } from './src/i18n';
+import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
+import {
+  StyleSheet,
+  View,
+  Text,
+  ActivityIndicator,
+  StatusBar,
+  BackHandler,
+  Animated,
+} from "react-native";
+import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import Header from "./src/components/Header";
+import BottomNav from "./src/components/BottomNav";
+import OnboardingScreen from "./src/screens/OnboardingScreen";
+import HomeScreen from "./src/screens/HomeScreen";
+import MapScreen from "./src/screens/MapScreen";
+import ReportIssueScreen from "./src/screens/ReportIssueScreen";
+import IssueDetailScreen from "./src/screens/IssueDetailScreen";
+import ProfileScreen from "./src/screens/ProfileScreen";
+import LanguageSelectionScreen from "./src/screens/LanguageSelectionScreen";
+import NotificationsScreen from "./src/screens/NotificationsScreen";
+import { COLORS, FONTS } from "./src/theme/colors";
+import { api, setAuthToken, setOnUnauthorized } from "./src/services/api";
+import * as authStorage from "./src/utils/authStorage";
+import { useUserLocation } from "./src/hooks/useUserLocation";
+import {
+  filterIssues,
+  getIssueId,
+  DEFAULT_ISSUE_FILTERS,
+} from "./src/utils/issueFilters";
+import { orderFeedIssues } from "./src/utils/feedUtils";
+import { LanguageProvider, useI18n } from "./src/i18n/LanguageContext";
+import { DEFAULT_LANGUAGE } from "./src/i18n";
 
 export default function App() {
   const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
@@ -27,7 +39,7 @@ export default function App() {
     setLanguage(lang);
     try {
       await authStorage.saveLanguage(lang);
-    } catch { }
+    } catch {}
   }, []);
 
   return (
@@ -49,16 +61,20 @@ function Overlay({ children }) {
   useEffect(() => {
     Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: true }).start();
   }, [fade]);
-  return <Animated.View style={[styles.detailOverlay, { opacity: fade }]}>{children}</Animated.View>;
+  return (
+    <Animated.View style={[styles.detailOverlay, { opacity: fade }]}>
+      {children}
+    </Animated.View>
+  );
 }
 
 function AppShell() {
   const location = useUserLocation();
   const { setLanguage } = useI18n();
-  const [phase, setPhase] = useState('booting');
+  const [phase, setPhase] = useState("booting");
   const [user, setUser] = useState(null);
-  const [pincode, setPincode] = useState('');
-  const [activeTab, setActiveTab] = useState('feed');
+  const [pincode, setPincode] = useState("");
+  const [activeTab, setActiveTab] = useState("feed");
   const [issues, setIssues] = useState([]);
   const [selectedIssue, setSelectedIssue] = useState(null);
   // When a popped issue detail is opened from the Map tab, remember it so the
@@ -66,7 +82,7 @@ function AppShell() {
   const [mapResumeIssue, setMapResumeIssue] = useState(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [issueFilters, setIssueFilters] = useState(DEFAULT_ISSUE_FILTERS);
-  const [feedStatus, setFeedStatus] = useState('loading');
+  const [feedStatus, setFeedStatus] = useState("loading");
   const [refreshing, setRefreshing] = useState(false);
 
   // Session identity — the real user id from verify-otp. Every upvote/comment/
@@ -74,7 +90,9 @@ function AppShell() {
   const userId = user?.id || null;
 
   const matchesIssueId = (issue, id) =>
-    Boolean(issue && id && (issue._id === id || issue.id === id || issue.ticketId === id));
+    Boolean(
+      issue && id && (issue._id === id || issue.id === id || issue.ticketId === id),
+    );
 
   // --- Boot: restore language + token, validate the session, pick a phase ---
   useEffect(() => {
@@ -83,7 +101,7 @@ function AppShell() {
       let savedLanguage = null;
       try {
         savedLanguage = await authStorage.loadLanguage();
-      } catch { }
+      } catch {}
       if (cancelled) return;
       if (savedLanguage) setLanguage(savedLanguage);
 
@@ -94,15 +112,15 @@ function AppShell() {
           const profile = await api.getProfile();
           if (cancelled) return;
           setUser(profile);
-          setPincode(profile.pincode || '');
-          setPhase('app');
+          setPincode(profile.pincode || "");
+          setPhase("app");
           return;
         } catch (err) {
           setAuthToken(null);
           await authStorage.clearToken();
         }
       }
-      if (!cancelled) setPhase(savedLanguage ? 'auth' : 'language');
+      if (!cancelled) setPhase(savedLanguage ? "auth" : "language");
     })();
     return () => {
       cancelled = true;
@@ -118,13 +136,13 @@ function AppShell() {
       setSelectedIssue(null);
       setNotificationsOpen(false);
       setIssues([]);
-      setActiveTab('feed');
+      setActiveTab("feed");
       setIssueFilters(DEFAULT_ISSUE_FILTERS);
-      setFeedStatus('loading');
-      setPincode('');
-      setPhase('auth');
-      authStorage.clearToken().catch(() => { });
-      authStorage.clearProfile().catch(() => { });
+      setFeedStatus("loading");
+      setPincode("");
+      setPhase("auth");
+      authStorage.clearToken().catch(() => {});
+      authStorage.clearProfile().catch(() => {});
     });
   }, []);
 
@@ -134,33 +152,33 @@ function AppShell() {
   const resetSession = useCallback(async () => {
     setAuthToken(null);
     setUser(null);
-    setPincode('');
+    setPincode("");
     setIssues([]);
     setSelectedIssue(null);
     setNotificationsOpen(false);
-    setActiveTab('feed');
+    setActiveTab("feed");
     setIssueFilters(DEFAULT_ISSUE_FILTERS);
-    setFeedStatus('loading');
-    setPhase('auth');
+    setFeedStatus("loading");
+    setPhase("auth");
     await Promise.all([
-      authStorage.clearToken().catch(() => { }),
-      authStorage.clearProfile().catch(() => { }),
+      authStorage.clearToken().catch(() => {}),
+      authStorage.clearProfile().catch(() => {}),
     ]);
   }, []);
 
   const handleAuthSuccess = useCallback(async (token, profile) => {
     setAuthToken(token);
     setUser(profile);
-    setPincode(profile.pincode || '');
+    setPincode(profile.pincode || "");
     setIssues([]);
-    setFeedStatus('loading');
-    setActiveTab('feed');
+    setFeedStatus("loading");
+    setActiveTab("feed");
     setSelectedIssue(null);
     setNotificationsOpen(false);
-    setPhase('app');
+    setPhase("app");
     await Promise.all([
-      authStorage.saveToken(token).catch(() => { }),
-      authStorage.saveProfile(profile).catch(() => { }),
+      authStorage.saveToken(token).catch(() => {}),
+      authStorage.saveProfile(profile).catch(() => {}),
     ]);
   }, []);
 
@@ -174,23 +192,20 @@ function AppShell() {
       if (profile && profile.id) {
         setUser(profile);
         if (profile.pincode) setPincode(profile.pincode);
-        await authStorage.saveProfile(profile).catch(() => { });
+        await authStorage.saveProfile(profile).catch(() => {});
       }
-    } catch { }
+    } catch {}
   }, []);
 
-  const handleUpdateProfile = useCallback(
-    async (patch) => {
-      const updated = await api.updateProfile(patch);
-      if (updated) {
-        setUser(updated);
-        if (updated.pincode) setPincode(updated.pincode);
-        await authStorage.saveProfile(updated).catch(() => { });
-      }
-      return updated;
-    },
-    []
-  );
+  const handleUpdateProfile = useCallback(async (patch) => {
+    const updated = await api.updateProfile(patch);
+    if (updated) {
+      setUser(updated);
+      if (updated.pincode) setPincode(updated.pincode);
+      await authStorage.saveProfile(updated).catch(() => {});
+    }
+    return updated;
+  }, []);
 
   // Location is the source of truth for the pincode (only when the user hasn't
   // set one explicitly via profile/report).
@@ -203,21 +218,24 @@ function AppShell() {
 
   // Single source of truth for filtering: ONE filtered dataset drives BOTH the
   // feed list and the map markers.
-  const filteredIssues = useMemo(() => filterIssues(issues, issueFilters), [issues, issueFilters]);
+  const filteredIssues = useMemo(
+    () => filterIssues(issues, issueFilters),
+    [issues, issueFilters],
+  );
 
   const orderedFeedIssues = useMemo(
     () => orderFeedIssues(filteredIssues, location.coordinates),
-    [filteredIssues, location.coordinates]
+    [filteredIssues, location.coordinates],
   );
 
   // My Issues = issues reported by THIS citizen (server-authoritative userId).
   const myIssues = useMemo(
     () => issues.filter((i) => userId && i.reportedBy?.userId === userId),
-    [issues, userId]
+    [issues, userId],
   );
   const orderedMyIssues = useMemo(
     () => orderFeedIssues(myIssues, location.coordinates),
-    [myIssues, location.coordinates]
+    [myIssues, location.coordinates],
   );
 
   const detailIssue = useMemo(() => {
@@ -228,20 +246,20 @@ function AppShell() {
 
   // Load issues from the backend on mount/identity change
   useEffect(() => {
-    if (phase !== 'app') return;
+    if (phase !== "app") return;
     let cancelled = false;
     async function loadBackendIssues() {
-      setFeedStatus('loading');
+      setFeedStatus("loading");
       try {
         const fetchedIssues = await api.getIssues(pincode);
         if (cancelled) return;
         if (Array.isArray(fetchedIssues)) {
           setIssues(fetchedIssues);
         }
-        setFeedStatus('loaded');
+        setFeedStatus("loaded");
       } catch (err) {
         if (cancelled) return;
-        setFeedStatus('error');
+        setFeedStatus("error");
       }
     }
     loadBackendIssues();
@@ -253,14 +271,14 @@ function AppShell() {
 
   // Poll backend periodically so statuses/upvotes from other users stay live
   useEffect(() => {
-    if (phase !== 'app') return;
+    if (phase !== "app") return;
     const interval = setInterval(async () => {
       try {
         const fetchedIssues = await api.getIssues(pincode);
         if (Array.isArray(fetchedIssues)) {
           setIssues(fetchedIssues);
         }
-      } catch (err) { }
+      } catch (err) {}
     }, 15000);
     return () => clearInterval(interval);
   }, [phase, pincode, userId]);
@@ -270,14 +288,14 @@ function AppShell() {
     if (Array.isArray(fetchedIssues)) {
       setIssues(fetchedIssues);
     }
-    setFeedStatus('loaded');
+    setFeedStatus("loaded");
   };
 
   const safeRefreshIssues = async () => {
     try {
       await refreshIssues();
     } catch (err) {
-      setFeedStatus('error');
+      setFeedStatus("error");
     }
   };
 
@@ -286,7 +304,7 @@ function AppShell() {
     try {
       await refreshIssues();
     } catch (err) {
-      setFeedStatus('error');
+      setFeedStatus("error");
     } finally {
       setRefreshing(false);
     }
@@ -295,7 +313,7 @@ function AppShell() {
   // Upvote/toggle (identity from JWT; backend toggles per user). opts.asDuplicate
   // comes from the duplicate-check flow — the backend also bumps duplicateReports.
   const handleUpvoteIssue = async (issueId, opts = {}) => {
-    if (!issueId || issueId === 'undefined') return;
+    if (!issueId || issueId === "undefined") return;
     const current = issues.find((iss) => matchesIssueId(iss, issueId));
     const wasUpvoted = !!current?.hasUpvoted;
     const nowUpvoted = !wasUpvoted;
@@ -304,12 +322,12 @@ function AppShell() {
       prevIssues.map((iss) =>
         matchesIssueId(iss, issueId)
           ? {
-            ...iss,
-            hasUpvoted: nowUpvoted,
-            upvotes: Math.max(0, (iss.upvotes || 0) + (nowUpvoted ? 1 : -1)),
-          }
-          : iss
-      )
+              ...iss,
+              hasUpvoted: nowUpvoted,
+              upvotes: Math.max(0, (iss.upvotes || 0) + (nowUpvoted ? 1 : -1)),
+            }
+          : iss,
+      ),
     );
     if (nowUpvoted) {
       setUser((prev) => (prev ? { ...prev, points: (prev.points || 0) + 5 } : prev));
@@ -319,7 +337,7 @@ function AppShell() {
       await safeRefreshIssues();
       refreshProfile();
     } catch (err) {
-      alert('Upvote failed — check that the backend is running.');
+      alert("Upvote failed — check that the backend is running.");
       await safeRefreshIssues();
     }
   };
@@ -330,20 +348,20 @@ function AppShell() {
       prevIssues.map((iss) =>
         matchesIssueId(iss, issueId)
           ? { ...iss, commentCount: (iss.commentCount || 0) + 1 }
-          : iss
-      )
+          : iss,
+      ),
     );
     try {
       await safeRefreshIssues();
-    } catch (e) { }
+    } catch (e) {}
     return res;
   };
 
   const handleFlagIssue = async (issueId, reason, note) => {
     const res = await api.flagIssue(issueId, { reason, note });
     if (res && res.error) {
-      alert(res.error.message || 'Flag failed.');
-      throw new Error(res.error.message || 'Flag failed');
+      alert(res.error.message || "Flag failed.");
+      throw new Error(res.error.message || "Flag failed");
     }
     return res;
   };
@@ -356,26 +374,31 @@ function AppShell() {
       await safeRefreshIssues();
       return savedIssue || newIssue;
     } catch (err) {
-      alert('Report failed to save — check that the backend is running.');
+      alert("Report failed to save — check that the backend is running.");
       throw err;
     }
   };
 
   const handleUpdateStatus = async (issueId, status, note) => {
-    if (!issueId || issueId === 'undefined') return;
+    if (!issueId || issueId === "undefined") return;
     setIssues((prevIssues) =>
       prevIssues.map((iss) =>
         matchesIssueId(iss, issueId)
-          ? { ...iss, status, slaHoursRemaining: status === 'Reported' ? iss.slaHoursTotal : iss.slaHoursRemaining }
-          : iss
-      )
+          ? {
+              ...iss,
+              status,
+              slaHoursRemaining:
+                status === "Reported" ? iss.slaHoursTotal : iss.slaHoursRemaining,
+            }
+          : iss,
+      ),
     );
     try {
       await api.updateIssueStatus(issueId, status, note);
       await safeRefreshIssues();
       refreshProfile();
     } catch (err) {
-      alert('Status update failed — check that the backend is running.');
+      alert("Status update failed — check that the backend is running.");
     }
   };
 
@@ -390,15 +413,15 @@ function AppShell() {
   const openIssueDetail = useCallback(
     (issue) => {
       if (!issue) return;
-      if (activeTab === 'map') setMapResumeIssue(issue);
+      if (activeTab === "map") setMapResumeIssue(issue);
       setSelectedIssue(issue);
     },
-    [activeTab]
+    [activeTab],
   );
 
   // Tab switching clears the remembered map sheet outside the Map tab.
   const handleTabSelect = useCallback((tab) => {
-    if (tab !== 'map') setMapResumeIssue(null);
+    if (tab !== "map") setMapResumeIssue(null);
     setActiveTab(tab);
   }, []);
 
@@ -407,7 +430,7 @@ function AppShell() {
   // overlays.
   useEffect(() => {
     if (!selectedIssue && !notificationsOpen) return;
-    const sub = BackHandler.addEventListener('hardwareBackPress', () => {
+    const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (selectedIssue) setSelectedIssue(null);
       else if (notificationsOpen) setNotificationsOpen(false);
       return true;
@@ -416,7 +439,7 @@ function AppShell() {
   }, [selectedIssue, notificationsOpen]);
 
   // --- Phase rendering ---
-  if (phase === 'booting') {
+  if (phase === "booting") {
     return (
       <SafeAreaView style={styles.centered}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
@@ -426,14 +449,14 @@ function AppShell() {
     );
   }
 
-  if (phase === 'language') {
+  if (phase === "language") {
     return (
       <SafeAreaView style={styles.safeArea}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
         <LanguageSelectionScreen
           onSelect={(lang) => {
             setLanguage(lang);
-            setPhase('auth');
+            setPhase("auth");
           }}
           titleKey="auth.selectLanguage"
         />
@@ -441,7 +464,7 @@ function AppShell() {
     );
   }
 
-  if (phase === 'auth') {
+  if (phase === "auth") {
     return (
       <SafeAreaView style={styles.safeArea}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
@@ -469,7 +492,7 @@ function AppShell() {
       />
 
       <View style={styles.bodyContainer}>
-        {activeTab === 'feed' && (
+        {activeTab === "feed" && (
           <HomeScreen
             issues={orderedFeedIssues}
             totalIssues={issues.length}
@@ -481,15 +504,15 @@ function AppShell() {
             onRefresh={handleRefresh}
             filters={issueFilters}
             onClearFilters={() => setIssueFilters(DEFAULT_ISSUE_FILTERS)}
-            onShowMap={() => handleTabSelect('map')}
+            onShowMap={() => handleTabSelect("map")}
             onSelectIssue={setSelectedIssue}
             onUpvoteIssue={handleUpvoteIssue}
             onFlagIssue={handleFlagIssue}
-            onReport={() => handleTabSelect('report')}
+            onReport={() => handleTabSelect("report")}
           />
         )}
 
-        {activeTab === 'map' && (
+        {activeTab === "map" && (
           <MapScreen
             issues={filteredIssues}
             totalIssues={issues.length}
@@ -502,7 +525,7 @@ function AppShell() {
           />
         )}
 
-        {activeTab === 'report' && (
+        {activeTab === "report" && (
           <ReportIssueScreen
             existingIssues={issues}
             userName={user?.name}
@@ -513,13 +536,13 @@ function AppShell() {
             onDetectLocation={location.refreshLocation}
             onSubmitReport={handleSubmitReport}
             onUpvoteIssue={handleUpvoteIssue}
-            onCancel={() => handleTabSelect('feed')}
-            onDone={() => handleTabSelect('feed')}
+            onCancel={() => handleTabSelect("feed")}
+            onDone={() => handleTabSelect("feed")}
             onViewIssue={setSelectedIssue}
           />
         )}
 
-        {activeTab === 'my_issues' && (
+        {activeTab === "my_issues" && (
           <HomeScreen
             issues={orderedMyIssues}
             totalIssues={myIssues.length}
@@ -533,11 +556,11 @@ function AppShell() {
             onSelectIssue={setSelectedIssue}
             onUpvoteIssue={handleUpvoteIssue}
             onFlagIssue={handleFlagIssue}
-            onReport={() => handleTabSelect('report')}
+            onReport={() => handleTabSelect("report")}
           />
         )}
 
-        {activeTab === 'profile' && (
+        {activeTab === "profile" && (
           <ProfileScreen
             user={user}
             userIssues={myIssues}
@@ -582,7 +605,18 @@ function AppShell() {
 const styles = StyleSheet.create({
   safeArea: { flex: 1, backgroundColor: COLORS.bg },
   bodyContainer: { flex: 1, backgroundColor: COLORS.bg },
-  detailOverlay: { ...StyleSheet.absoluteFillObject, zIndex: 1000, elevation: 1000, backgroundColor: COLORS.bg },
-  centered: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.bg, gap: 12 },
+  detailOverlay: {
+    ...StyleSheet.absoluteFillObject,
+    zIndex: 1000,
+    elevation: 1000,
+    backgroundColor: COLORS.bg,
+  },
+  centered: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    backgroundColor: COLORS.bg,
+    gap: 12,
+  },
   bootText: { ...FONTS.headlineMd, color: COLORS.primary },
 });

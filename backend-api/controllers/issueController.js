@@ -1,11 +1,11 @@
-const mongoose = require('mongoose');
-const Issue = require('../models/Issue');
-const User = require('../models/User');
-const Admin = require('../models/Admin');
-const Notification = require('../models/Notification');
-const { isValidPincode, fail } = require('../utils/validation');
-const { videoThumbnailUrl, videoDeliveryUrl } = require('../utils/mediaStorage');
-const { STATUS_LIFECYCLE, MEDIA_LIMITS, POINTS } = require('../../shared/constants');
+const mongoose = require("mongoose");
+const Issue = require("../models/Issue");
+const User = require("../models/User");
+const Admin = require("../models/Admin");
+const Notification = require("../models/Notification");
+const { isValidPincode, fail } = require("../utils/validation");
+const { videoThumbnailUrl, videoDeliveryUrl } = require("../utils/mediaStorage");
+const { STATUS_LIFECYCLE, MEDIA_LIMITS, POINTS } = require("../../shared/constants");
 
 const MAX_MEDIA_FILES = MEDIA_LIMITS.MAX_FILES;
 
@@ -16,7 +16,7 @@ const MAX_MEDIA_FILES = MEDIA_LIMITS.MAX_FILES;
 function enrichIssueMedia(issue) {
   const media = Array.isArray(issue.media) ? issue.media : [];
   for (const m of media) {
-    if (m && m.type === 'video') {
+    if (m && m.type === "video") {
       const delivery = videoDeliveryUrl(m);
       if (delivery) m.url = delivery;
       m.thumbnailUrl = m.thumbnailUrl || videoThumbnailUrl(m) || null;
@@ -24,9 +24,10 @@ function enrichIssueMedia(issue) {
     }
   }
   if (!issue.photoUrl) {
-    const firstImage = media.find((m) => m && m.type === 'image');
-    const firstVideo = media.find((m) => m && m.type === 'video');
-    issue.photoUrl = (firstImage && firstImage.url) || videoThumbnailUrl(firstVideo) || '';
+    const firstImage = media.find((m) => m && m.type === "image");
+    const firstVideo = media.find((m) => m && m.type === "video");
+    issue.photoUrl =
+      (firstImage && firstImage.url) || videoThumbnailUrl(firstVideo) || "";
   }
   return issue;
 }
@@ -38,19 +39,24 @@ function enrichIssueMedia(issue) {
 // to the issue's createdAt instant — clients always receive a machine-readable
 // value, and the data stays readable on disk.
 function healReportedAt(issue) {
-  if (!issue || typeof issue.reportedAt !== 'string') return issue;
+  if (!issue || typeof issue.reportedAt !== "string") return issue;
   const isIso = /^\d{4}-\d{2}-\d{2}[T ]\d{1,2}:\d{2}/.test(issue.reportedAt.trim());
   if (isIso) return issue;
   const fallback =
     issue.createdAt instanceof Date
       ? issue.createdAt.toISOString()
-      : typeof issue.createdAt === 'string'
+      : typeof issue.createdAt === "string"
         ? issue.createdAt
         : null;
   if (fallback) issue.reportedAt = fallback;
   return issue;
 }
-function calculatePriorityScore({ categorySeverity = 3.0, upvotes = 1, duplicateReports = 1, isSafetyHazard = false }) {
+function calculatePriorityScore({
+  categorySeverity = 3.0,
+  upvotes = 1,
+  duplicateReports = 1,
+  isSafetyHazard = false,
+}) {
   if (isSafetyHazard) return 5.0; // Safety flag forces Critical (5.0)
 
   let score = categorySeverity;
@@ -61,7 +67,7 @@ function calculatePriorityScore({ categorySeverity = 3.0, upvotes = 1, duplicate
 
 // Helper to build safe query for ticketId or _id
 function buildIssueIdQuery(id) {
-  if (!id || id === 'undefined') return null;
+  if (!id || id === "undefined") return null;
   const conditions = [{ ticketId: id }];
   if (mongoose.Types.ObjectId.isValid(id)) {
     conditions.push({ _id: id });
@@ -81,9 +87,9 @@ async function notifyUser(userId, issue, type, message, app) {
       issueTicketId: issue.ticketId,
       issueTitle: issue.title,
     });
-    const io = app && app.get('socketio');
+    const io = app && app.get("socketio");
     if (io) {
-      io.to(`user:${String(userId)}`).emit('notification', notification);
+      io.to(`user:${String(userId)}`).emit("notification", notification);
     }
   } catch (err) {
     console.warn(`[Notifications] Failed to notify ${userId}:`, err.message);
@@ -139,7 +145,7 @@ const getIssues = async (req, res, next) => {
       query.location = {
         $near: {
           $geometry: {
-            type: 'Point',
+            type: "Point",
             coordinates: [parseFloat(lng), parseFloat(lat)],
           },
           $maxDistance: parseFloat(radiusKm) * 1000, // convert km to meters
@@ -148,24 +154,27 @@ const getIssues = async (req, res, next) => {
     }
 
     // Role-Based Geographic Access Control for Zone Ministers
-    if (req.user && req.user.role === 'district_admin') {
+    if (req.user && req.user.role === "district_admin") {
       const admin = await Admin.findById(req.user.id);
-      if (admin && admin.assignedArea && admin.assignedArea.startsWith('{')) {
+      if (admin && admin.assignedArea && admin.assignedArea.startsWith("{")) {
         try {
           const geoJSON = JSON.parse(admin.assignedArea);
           // If lat/lng was provided, this will overwrite it, which is the correct RBAC behavior
           query.location = {
             $geoWithin: {
-              $geometry: geoJSON
-            }
+              $geometry: geoJSON,
+            },
           };
         } catch (e) {
-          console.error('Failed to parse assignedArea for admin', req.user.id, e);
+          console.error("Failed to parse assignedArea for admin", req.user.id, e);
         }
       }
     }
 
-    const issues = await Issue.find(query).sort({ priorityScore: -1, createdAt: -1 }).lean();
+    const issues = await Issue.find(query)
+      .maxTimeMS(5000)
+      .sort({ priorityScore: -1, createdAt: -1 })
+      .lean();
     const identity = req.user ? String(req.user.id) : null;
     for (const issue of issues) {
       healReportedAt(issue);
@@ -187,22 +196,22 @@ const getIssueById = async (req, res, next) => {
   try {
     const query = buildIssueIdQuery(req.params.id);
     if (!query) {
-      return fail(res, 400, 'INVALID_ISSUE_ID', 'Invalid issue ID provided');
+      return fail(res, 400, "INVALID_ISSUE_ID", "Invalid issue ID provided");
     }
 
     // Role-Based Geographic Access Control for Zone Ministers
-    if (req.user && req.user.role === 'district_admin') {
+    if (req.user && req.user.role === "district_admin") {
       const admin = await Admin.findById(req.user.id);
-      if (admin && admin.assignedArea && admin.assignedArea.startsWith('{')) {
+      if (admin && admin.assignedArea && admin.assignedArea.startsWith("{")) {
         try {
           const geoJSON = JSON.parse(admin.assignedArea);
           query.location = {
             $geoWithin: {
-              $geometry: geoJSON
-            }
+              $geometry: geoJSON,
+            },
           };
         } catch (e) {
-          console.error('Failed to parse assignedArea for admin', req.user.id, e);
+          console.error("Failed to parse assignedArea for admin", req.user.id, e);
         }
       }
     }
@@ -210,7 +219,7 @@ const getIssueById = async (req, res, next) => {
     const issue = await Issue.findOne(query).lean();
 
     if (!issue) {
-      return fail(res, 404, 'NOT_FOUND', 'Issue not found');
+      return fail(res, 404, "NOT_FOUND", "Issue not found");
     }
 
     healReportedAt(issue);
@@ -233,7 +242,7 @@ const createIssue = async (req, res, next) => {
   try {
     const user = await User.findById(req.user.id);
     if (!user) {
-      return fail(res, 401, 'UNAUTHORIZED', 'Authenticated user no longer exists');
+      return fail(res, 401, "UNAUTHORIZED", "Authenticated user no longer exists");
     }
 
     const {
@@ -252,73 +261,112 @@ const createIssue = async (req, res, next) => {
       slaHours = 48,
     } = req.body;
 
-    const issuePincode = String(pincode || user.pincode || '');
+    const issuePincode = String(pincode || user.pincode || "");
     if (!isValidPincode(issuePincode)) {
-      return fail(res, 422, 'VALIDATION_ERROR', 'Enter a valid 6-digit pincode');
+      return fail(res, 422, "VALIDATION_ERROR", "Enter a valid 6-digit pincode");
     }
-    if (latitude === undefined || longitude === undefined || !Number.isFinite(Number(latitude)) || !Number.isFinite(Number(longitude))) {
-      return fail(res, 422, 'VALIDATION_ERROR', 'Valid latitude and longitude are required');
+    if (
+      latitude === undefined ||
+      longitude === undefined ||
+      !Number.isFinite(Number(latitude)) ||
+      !Number.isFinite(Number(longitude))
+    ) {
+      return fail(
+        res,
+        422,
+        "VALIDATION_ERROR",
+        "Valid latitude and longitude are required",
+      );
     }
 
     // Validate media references (files themselves are validated at upload time).
     const cleanMedia = Array.isArray(media) ? media.slice(0, MAX_MEDIA_FILES) : [];
     for (const m of cleanMedia) {
-      if (!m || (m.type !== 'image' && m.type !== 'video') || !m.url || typeof m.url !== 'string') {
-        return fail(res, 422, 'VALIDATION_ERROR', 'Each media item needs { type: "image"|"video", url }');
+      if (
+        !m ||
+        (m.type !== "image" && m.type !== "video") ||
+        !m.url ||
+        typeof m.url !== "string"
+      ) {
+        return fail(
+          res,
+          422,
+          "VALIDATION_ERROR",
+          'Each media item needs { type: "image"|"video", url }',
+        );
       }
     }
 
-    const firstImage = cleanMedia.find((m) => m.type === 'image');
-    const firstVideo = cleanMedia.find((m) => m.type === 'video');
-    const priorityScore = calculatePriorityScore({ categorySeverity: 3.5, upvotes: 1, duplicateReports: 1, isSafetyHazard });
+    const firstImage = cleanMedia.find((m) => m.type === "image");
+    const firstVideo = cleanMedia.find((m) => m.type === "video");
+    const priorityScore = calculatePriorityScore({
+      categorySeverity: 3.5,
+      upvotes: 1,
+      duplicateReports: 1,
+      isSafetyHazard,
+    });
 
     // The 3-digit suffix is random (readable human IDs); on the rare collision
     // with an existing ticketId, retry once with a fresh suffix.
-    const makeTicketId = () => `TKT-2026-${issuePincode}-${Math.floor(100 + Math.random() * 900)}`;
+    const makeTicketId = () =>
+      `TKT-2026-${issuePincode}-${Math.floor(100 + Math.random() * 900)}`;
     let newIssue = null;
     for (let attempt = 0; attempt < 2 && !newIssue; attempt += 1) {
       try {
         newIssue = await Issue.create({
           ticketId: makeTicketId(),
-      title: String(title || 'Civic Issue').trim().slice(0, 120),
-      description: String(description || '').trim(),
-      category: category || 'Roads & Infrastructure',
-      categoryId: categoryId || 'roads_infra',
-      department: department || 'PWD / Roads',
-      locationName: locationName || 'Main Road, Ranchi',
-      pincode: issuePincode,
-      location: {
-        type: 'Point',
-        coordinates: [parseFloat(longitude), parseFloat(latitude)],
-      },
-      photoUrl: (firstImage && firstImage.url) || videoThumbnailUrl(firstVideo) || photoUrl || '',
-      media: cleanMedia,
-      status: 'Reported',
-      priorityScore,
-      isSafetyHazard,
-      reportedBy: {
-        name: user.name,
-        contact: user.contact,
-        pincode: user.pincode,
-        userId: user._id,
-      },
-      upvotes: 1,
-      // The reporter's own upvote is recorded, so the toggle cannot double-count:
-      // they see hasUpvoted=true and tapping removes it (back to 0) instead of
-      // adding a second vote.
-      upvotedBy: [String(user._id)],
-      duplicateReports: 1,
-      slaHoursTotal: slaHours,
-      slaHoursRemaining: slaHours,
-      reportedAt: new Date().toISOString(),
-      timeline: [
-        { status: 'Reported', time: new Date().toLocaleString(), note: `Issue reported by ${user.name}.` },
-      ],
+          title: String(title || "Civic Issue")
+            .trim()
+            .slice(0, 120),
+          description: String(description || "").trim(),
+          category: category || "Roads & Infrastructure",
+          categoryId: categoryId || "roads_infra",
+          department: department || "PWD / Roads",
+          locationName: locationName || "Main Road, Ranchi",
+          pincode: issuePincode,
+          location: {
+            type: "Point",
+            coordinates: [parseFloat(longitude), parseFloat(latitude)],
+          },
+          photoUrl:
+            (firstImage && firstImage.url) ||
+            videoThumbnailUrl(firstVideo) ||
+            photoUrl ||
+            "",
+          media: cleanMedia,
+          status: "Reported",
+          priorityScore,
+          isSafetyHazard,
+          reportedBy: {
+            name: user.name,
+            contact: user.contact,
+            pincode: user.pincode,
+            userId: user._id,
+          },
+          upvotes: 1,
+          // The reporter's own upvote is recorded, so the toggle cannot double-count:
+          // they see hasUpvoted=true and tapping removes it (back to 0) instead of
+          // adding a second vote.
+          upvotedBy: [String(user._id)],
+          duplicateReports: 1,
+          slaHoursTotal: slaHours,
+          slaHoursRemaining: slaHours,
+          reportedAt: new Date().toISOString(),
+          timeline: [
+            {
+              status: "Reported",
+              time: new Date().toLocaleString(),
+              note: `Issue reported by ${user.name}.`,
+            },
+          ],
         });
       } catch (err) {
-        const isTicketCollision = err && err.code === 11000 && /ticketId/.test(err.message || '');
+        const isTicketCollision =
+          err && err.code === 11000 && /ticketId/.test(err.message || "");
         if (!isTicketCollision || attempt === 1) throw err;
-        console.warn(`[Issues] ticketId collision on ${issuePincode}, retrying with a fresh suffix`);
+        console.warn(
+          `[Issues] ticketId collision on ${issuePincode}, retrying with a fresh suffix`,
+        );
       }
     }
 
@@ -329,15 +377,15 @@ const createIssue = async (req, res, next) => {
     await notifyUser(
       user._id,
       newIssue,
-      'acknowledged',
+      "acknowledged",
       `Your issue ${newIssue.ticketId} has been recorded and is now under review.`,
-      req.app
+      req.app,
     );
 
     // Emit Socket.io event if available
-    const io = req.app.get('socketio');
+    const io = req.app.get("socketio");
     if (io) {
-      io.emit('new_issue', newIssue);
+      io.emit("new_issue", newIssue);
     }
 
     res.status(201).json(newIssue);
@@ -348,8 +396,8 @@ const createIssue = async (req, res, next) => {
 
 // Allowed citizen-driven status moves for verify/reopen actions
 const CITIZEN_TRANSITIONS = {
-  'Verified/Closed': ['Resolved'],
-  Reported: ['Resolved'],
+  "Verified/Closed": ["Resolved"],
+  Reported: ["Resolved"],
 };
 
 // @desc    Upvote issue & reward citizen points (toggle per authenticated user)
@@ -360,12 +408,12 @@ const upvoteIssue = async (req, res, next) => {
     const { asDuplicate = false } = req.body || {};
     const query = buildIssueIdQuery(req.params.id);
     if (!query) {
-      return fail(res, 400, 'INVALID_ISSUE_ID', 'Invalid issue ID provided');
+      return fail(res, 400, "INVALID_ISSUE_ID", "Invalid issue ID provided");
     }
 
     const issue = await Issue.findOne(query);
     if (!issue) {
-      return fail(res, 404, 'NOT_FOUND', 'Issue not found');
+      return fail(res, 404, "NOT_FOUND", "Issue not found");
     }
 
     // Identity is ALWAYS the authenticated JWT — never a client-supplied userId.
@@ -400,13 +448,17 @@ const upvoteIssue = async (req, res, next) => {
       await User.updateOne({ _id: req.user.id }, { $inc: { points: POINTS.UPVOTE } });
     }
 
-    const io = req.app.get('socketio');
+    const io = req.app.get("socketio");
     if (io) {
-      io.emit('issue_upvoted', { issueId: issue.ticketId, upvotes: issue.upvotes, hasUpvoted });
+      io.emit("issue_upvoted", {
+        issueId: issue.ticketId,
+        upvotes: issue.upvotes,
+        hasUpvoted,
+      });
     }
 
     res.json({
-      message: hasUpvoted ? 'Upvote successful' : 'Upvote removed',
+      message: hasUpvoted ? "Upvote successful" : "Upvote removed",
       issue,
       hasUpvoted,
     });
@@ -425,41 +477,61 @@ const updateIssueStatus = async (req, res, next) => {
     const role = req.user.role;
 
     if (!status || !ALLOWED_STATUSES.includes(status)) {
-      return fail(res, 400, 'INVALID_STATUS', `Invalid status. Must be one of: ${ALLOWED_STATUSES.join(', ')}`);
+      return fail(
+        res,
+        400,
+        "INVALID_STATUS",
+        `Invalid status. Must be one of: ${ALLOWED_STATUSES.join(", ")}`,
+      );
     }
 
     const query = buildIssueIdQuery(req.params.id);
     if (!query) {
-      return fail(res, 400, 'INVALID_ISSUE_ID', 'Invalid issue ID provided');
+      return fail(res, 400, "INVALID_ISSUE_ID", "Invalid issue ID provided");
     }
 
     const issue = await Issue.findOne(query);
     if (!issue) {
-      return fail(res, 404, 'NOT_FOUND', 'Issue not found');
+      return fail(res, 404, "NOT_FOUND", "Issue not found");
     }
 
-    const isAdmin = role === 'district_admin' || role === 'city_admin';
-    const isReporter = String(issue.reportedBy?.userId || '') === String(req.user.id);
+    const isAdmin = role === "district_admin" || role === "city_admin";
+    const isReporter = String(issue.reportedBy?.userId || "") === String(req.user.id);
 
     if (isAdmin) {
       // Admin roles may drive the full lifecycle (future web portal).
     } else {
       // Civilians may only verify/reopen their OWN reported issue.
       if (!isReporter) {
-        return fail(res, 403, 'FORBIDDEN', 'Only the citizen who reported this issue can verify or reopen it');
+        return fail(
+          res,
+          403,
+          "FORBIDDEN",
+          "Only the citizen who reported this issue can verify or reopen it",
+        );
       }
-      if (status === 'Verified/Closed' || status === 'Reported') {
+      if (status === "Verified/Closed" || status === "Reported") {
         const allowedSources = CITIZEN_TRANSITIONS[status] || [];
         if (!allowedSources.includes(issue.status)) {
-          return fail(res, 400, 'INVALID_TRANSITION', `Cannot move issue from "${issue.status}" to "${status}".`);
+          return fail(
+            res,
+            400,
+            "INVALID_TRANSITION",
+            `Cannot move issue from "${issue.status}" to "${status}".`,
+          );
         }
       } else {
-        return fail(res, 403, 'FORBIDDEN', 'Citizens cannot change administrative status directly');
+        return fail(
+          res,
+          403,
+          "FORBIDDEN",
+          "Citizens cannot change administrative status directly",
+        );
       }
     }
 
     const oldStatus = issue.status;
-    const wasVerified = issue.status === 'Verified/Closed';
+    const wasVerified = issue.status === "Verified/Closed";
     issue.status = status;
     issue.timeline.push({
       status,
@@ -469,8 +541,8 @@ const updateIssueStatus = async (req, res, next) => {
 
     // Push audit trail entry
     issue.auditTrail.push({
-      action: 'status_change',
-      actor: req.user.name || req.user.email || 'Unknown',
+      action: "status_change",
+      actor: req.user.name || req.user.email || "Unknown",
       actorRole: role,
       timestamp: new Date(),
       note: note || `Status changed from "${oldStatus}" to "${status}"`,
@@ -481,8 +553,11 @@ const updateIssueStatus = async (req, res, next) => {
     await issue.save();
 
     // Points + verified count fire only on the reporter's verify transition.
-    if (!isAdmin && status === 'Verified/Closed' && !wasVerified) {
-      await User.updateOne({ _id: req.user.id }, { $inc: { points: POINTS.VERIFY, verifiedReports: 1 } });
+    if (!isAdmin && status === "Verified/Closed" && !wasVerified) {
+      await User.updateOne(
+        { _id: req.user.id },
+        { $inc: { points: POINTS.VERIFY, verifiedReports: 1 } },
+      );
     }
 
     const reporterNotification = getReporterStatusNotification(issue, oldStatus, status, role);
@@ -496,9 +571,9 @@ const updateIssueStatus = async (req, res, next) => {
       req.app
     );
 
-    const io = req.app.get('socketio');
+    const io = req.app.get("socketio");
     if (io) {
-      io.emit('issue_status_updated', issue);
+      io.emit("issue_status_updated", issue);
     }
 
     res.json(issue);
@@ -515,59 +590,59 @@ const assignWorker = async (req, res, next) => {
     const { workerId, workerName, workerContact } = req.body;
 
     if (!workerId && !workerName) {
-      return fail(res, 400, 'MISSING_WORKER', 'Worker ID or name is required');
+      return fail(res, 400, "MISSING_WORKER", "Worker ID or name is required");
     }
 
     const query = buildIssueIdQuery(req.params.id);
     if (!query) {
-      return fail(res, 400, 'INVALID_ISSUE_ID', 'Invalid issue ID provided');
+      return fail(res, 400, "INVALID_ISSUE_ID", "Invalid issue ID provided");
     }
 
     const issue = await Issue.findOne(query);
     if (!issue) {
-      return fail(res, 404, 'NOT_FOUND', 'Issue not found');
+      return fail(res, 404, "NOT_FOUND", "Issue not found");
     }
 
     // If workerId is a valid ObjectId, look up the worker
     let worker = null;
     if (workerId && mongoose.Types.ObjectId.isValid(workerId)) {
-      const Worker = require('../models/Worker');
+      const Worker = require("../models/Worker");
       worker = await Worker.findById(workerId);
     }
 
-    const previousWorker = issue.assignedWorker?.name || 'Unassigned';
+    const previousWorker = issue.assignedWorker?.name || "Unassigned";
 
     issue.assignedWorker = {
       name: worker ? worker.name : workerName,
-      contact: worker ? worker.contact : (workerContact || ''),
+      contact: worker ? worker.contact : workerContact || "",
       workerId: worker ? worker._id : workerId,
     };
 
     // Update status to 'Assigned' if currently 'Reported' or 'Acknowledged'
-    const autoTransition = ['Reported', 'Acknowledged'];
+    const autoTransition = ["Reported", "Acknowledged"];
     if (autoTransition.includes(issue.status)) {
       const oldStatus = issue.status;
-      issue.status = 'Assigned';
+      issue.status = "Assigned";
       issue.timeline.push({
-        status: 'Assigned',
+        status: "Assigned",
         time: new Date().toLocaleString(),
         note: `Assigned to ${issue.assignedWorker.name}`,
       });
       issue.auditTrail.push({
-        action: 'status_change',
-        actor: req.user.name || req.user.email || 'Admin',
+        action: "status_change",
+        actor: req.user.name || req.user.email || "Admin",
         actorRole: req.user.role,
         timestamp: new Date(),
         note: `Auto-transitioned from "${oldStatus}" to "Assigned"`,
         oldValue: oldStatus,
-        newValue: 'Assigned',
+        newValue: "Assigned",
       });
     }
 
     // Push audit trail for assignment
     issue.auditTrail.push({
-      action: 'worker_assigned',
-      actor: req.user.name || req.user.email || 'Admin',
+      action: "worker_assigned",
+      actor: req.user.name || req.user.email || "Admin",
       actorRole: req.user.role,
       timestamp: new Date(),
       note: `Worker changed from "${previousWorker}" to "${issue.assignedWorker.name}"`,
@@ -581,14 +656,14 @@ const assignWorker = async (req, res, next) => {
     await notifyUser(
       issue.reportedBy?.userId,
       issue,
-      'worker_assigned',
+      "worker_assigned",
       `A worker (${issue.assignedWorker.name}) has been assigned to your issue ${issue.ticketId}.`,
-      req.app
+      req.app,
     );
 
-    const io = req.app.get('socketio');
+    const io = req.app.get("socketio");
     if (io) {
-      io.emit('issue_status_updated', issue);
+      io.emit("issue_status_updated", issue);
     }
 
     res.json(issue);
