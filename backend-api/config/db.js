@@ -1,16 +1,32 @@
 const mongoose = require("mongoose");
 
 const connectDB = async () => {
-  const mongoURI = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/forcivic";
+  const configuredMongoURI = process.env.MONGODB_URI?.trim();
+  const mongoURI = configuredMongoURI || "mongodb://127.0.0.1:27017/forcivic";
+  let mongoTarget = "local MongoDB";
+  try {
+    mongoTarget = new URL(mongoURI).host || mongoTarget;
+  } catch {
+    // The connection error below provides the useful detail for malformed URIs.
+  }
 
   try {
-    console.log(`Connecting to MongoDB at: ${mongoURI}...`);
+    console.log(`Connecting to MongoDB at ${mongoTarget}...`);
     await mongoose.connect(mongoURI, {
       serverSelectionTimeoutMS: 3000,
     });
     console.log("MongoDB Connected successfully!");
   } catch (err) {
     console.warn(`Local MongoDB connection failed (${err.message}).`);
+
+    // Never hide a configured database failure behind a temporary in-memory
+    // database. Opt into the fallback explicitly when it is needed.
+    if (configuredMongoURI && process.env.ENABLE_MONGO_MEMORY_SERVER !== "1") {
+      throw new Error(
+        "Configured MongoDB is unavailable. Check MONGODB_URI, credentials, and network access.",
+      );
+    }
+
     console.log("Starting MongoMemoryServer fallback for seamless development...");
 
     try {
