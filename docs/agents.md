@@ -242,6 +242,25 @@ OTP_REQUEST_WINDOW_MINUTES=10
  
 ## 13. Context Log (append-only — newest entry on top)
 
+### [2026-09-20 00:00] - Codex - Citizen resolution notifications clarified
+
+**Did:**
+- Added explicit notification types for the fix-review flow: `resolution_submitted`, `resolution_approved`, and `resolution_reopened`.
+- Fixed the existing `worker_assigned` notification type mismatch so assignment notifications can be saved by Mongo validation.
+- Updated issue status handling so when an officer/contractor marks an issue `Resolved`, the civilian receives a review message; when it is closed or sent back, the civilian receives the matching approval/reopen message.
+- Updated mobile notification icon metadata for the new types.
+- Updated `docs/api-contracts.md` with the citizen notification behavior.
+
+**Decisions:**
+- Kept the existing status lifecycle unchanged for simplicity: `Resolved` means fixed and waiting for citizen/admin review; `Verified/Closed` means final closure.
+- Did not add a new contractor model in this step; this change only implements the civilian notification portion of the resolved/reopened flow.
+
+**Checklist updates:**
+- None.
+
+**Open issues / blockers:**
+- Contractor profile and contractor assignment model are still future work.
+
 ### [2026-09-16 14:25] — Antigravity Agent — Implemented complete Admin Web Portal & Backend Governance Ecosystem per Design Specs
 
 **Did (major):**

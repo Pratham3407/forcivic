@@ -47,7 +47,7 @@ Body: `{ email, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `d
 | `GET /issues/:id` | public (optional) | by `ticketId` or Mongo `_id`. |
 | `POST /issues` | civilian | Body: `title, description, category|categoryId, pincode, latitude, longitude, locationName?, department?, isSafetyHazard?, slaHours?, photoUrl?, media?: [{type:"image"|"video", url, ...}]` (media ≤6 refs). Awards **+25 points**, creates an **acknowledged** notification + socket `new_issue`. Creator's vote is pre-recorded: starts at `upvotes: 1` with `upvotedBy: [<creator id>]`, so `hasUpvoted: true` immediately and the creator toggling it OFF removes it (never double-counts). |
 | `POST /issues/:id/upvote` | civilian | Body `{ asDuplicate?: bool }`. **Toggles** per user (adds/removes from `upvotedBy`). +5 points only on the on-transition. `asDuplicate: true` (duplicate-merge flow) also bumps `duplicateReports` to raise priority — merge path keeps increment semantics. |
-| `PATCH /issues/:id/status` | civilian or admin | Body `{ status, note? }`. Admins drive the full lifecycle. Civilian **reporter only** (403 otherwise) may go `Resolved → Verified/Closed` (+10 points, `verifiedReports+1`) or `Resolved → Reported` (reopen). Timeline entry appended every move + notification to the reporter. |
+| `PATCH /issues/:id/status` | civilian or admin | Body `{ status, note? }`. Admins drive the full lifecycle. Civilian **reporter only** (403 otherwise) may go `Resolved → Verified/Closed` (+10 points, `verifiedReports+1`) or `Resolved → Reported` (reopen). Timeline entry appended every move + notification to the reporter. When an officer/contractor marks work `Resolved`, the reporter receives `resolution_submitted` asking them to review the proof. When the reporter confirms or an admin closes, they receive `resolution_approved`; when a resolved issue is sent back, they receive `resolution_reopened`. |
 | `GET /issues/:id/comments` | public | Newest-first. Each: `{ _id, issueId, userId, authorName, text, createdAt }`. |
 | `POST /issues/:id/comments` | civilian | `{ text }` (≤500 chars, trimmed, no empty). `authorName` looked up from DB. `commentCount` incremented. |
 | `POST /issues/:id/flag` | civilian | `{ reason, note? }`; `reason` ∈ `spam_duplicate|offensive|wrong_location|fake_report|other` (canonical list in `/shared`). Note ≤500. One flag per issue+user → `409 DUPLICATE_FLAG`. |
@@ -68,7 +68,7 @@ Body: `{ email, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `d
 
 | Endpoint | Notes |
 |---|---|
-| `GET /notifications?unreadOnly=true` | Desc by `createdAt`. Item: `{ _id, type, message, read, issueTicketId, issueTitle, createdAt }`. `type` ∈ `status_update|acknowledged|duplicate_merge`. |
+| `GET /notifications?unreadOnly=true` | Desc by `createdAt`. Item: `{ _id, type, message, read, issueTicketId, issueTitle, createdAt }`. `type` ∈ `status_update|acknowledged|duplicate_merge|worker_assigned|resolution_submitted|resolution_approved|resolution_reopened`. |
 | `PATCH /notifications/:id/read` | Owner-only; `404` for someone else's notification. |
 | `PATCH /notifications/read-all` | Marks all of the caller's as read. |
 

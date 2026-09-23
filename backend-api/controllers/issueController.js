@@ -90,6 +90,38 @@ async function notifyUser(userId, issue, type, message, app) {
   }
 }
 
+function getReporterStatusNotification(issue, oldStatus, newStatus, actorRole) {
+  const ticket = issue.ticketId;
+  if (newStatus === 'Resolved') {
+    return {
+      type: 'resolution_submitted',
+      message: `Your issue ${ticket} has been marked as fixed. Please review the proof and confirm if it is resolved.`,
+    };
+  }
+
+  if (newStatus === 'Verified/Closed') {
+    const byCitizen = actorRole === 'civilian';
+    return {
+      type: 'resolution_approved',
+      message: byCitizen
+        ? `Thank you for confirming issue ${ticket}. It is now closed.`
+        : `Your issue ${ticket} has been approved by the Zone Minister and closed.`,
+    };
+  }
+
+  if (oldStatus === 'Resolved' && (newStatus === 'Reported' || newStatus === 'In Progress')) {
+    return {
+      type: 'resolution_reopened',
+      message: `Your issue ${ticket} has been reopened for correction. The officer will review it again.`,
+    };
+  }
+
+  return {
+    type: 'status_update',
+    message: `Your issue ${ticket} is now "${newStatus}".`,
+  };
+}
+
 // @desc    Get all issues with optional pincode / category / geo search
 // @route   GET /api/v1/issues
 // @access  Public (optional auth: hasUpvoted derived from the JWT when present)
@@ -453,12 +485,14 @@ const updateIssueStatus = async (req, res, next) => {
       await User.updateOne({ _id: req.user.id }, { $inc: { points: POINTS.VERIFY, verifiedReports: 1 } });
     }
 
-    // Notify the reporter of the new status (their own verify included).
+    const reporterNotification = getReporterStatusNotification(issue, oldStatus, status, role);
+
+    // Notify the reporter of the new status (their own verify/reopen included).
     await notifyUser(
       issue.reportedBy?.userId,
       issue,
-      'status_update',
-      `Your issue ${issue.ticketId} is now "${status}".`,
+      reporterNotification.type,
+      reporterNotification.message,
       req.app
     );
 

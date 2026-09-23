@@ -9,7 +9,15 @@ const NotificationSchema = new mongoose.Schema(
     issueId: { type: mongoose.Schema.Types.ObjectId, ref: 'Issue', required: true },
     type: {
       type: String,
-      enum: ['status_update', 'acknowledged', 'duplicate_merge'],
+      enum: [
+        'status_update',
+        'acknowledged',
+        'duplicate_merge',
+        'worker_assigned',
+        'resolution_submitted',
+        'resolution_approved',
+        'resolution_reopened',
+      ],
       default: 'status_update',
     },
     message: { type: String, required: true },

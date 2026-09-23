@@ -10,6 +10,10 @@ const TYPE_META = {
   acknowledged: { icon: 'check_circle', color: COLORS.secondary },
   status_update: { icon: 'sync', color: COLORS.primary },
   duplicate_merge: { icon: 'group', color: COLORS.tertiary },
+  worker_assigned: { icon: 'construction', color: COLORS.primary },
+  resolution_submitted: { icon: 'upload', color: COLORS.primary },
+  resolution_approved: { icon: 'verified', color: COLORS.secondary },
+  resolution_reopened: { icon: 'sync', color: COLORS.error },
 };
 
 export default function NotificationsScreen({ onClose, onOpenIssue }) {
