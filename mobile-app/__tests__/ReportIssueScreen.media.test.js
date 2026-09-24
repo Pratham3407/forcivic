@@ -5,20 +5,16 @@ import { manipulateAsync } from 'expo-image-manipulator';
 import ReportIssueScreen from '../src/screens/ReportIssueScreen';
 import { LanguageProvider } from '../src/i18n/LanguageContext';
 
-jest.mock('expo-image-picker', () => {
-  const MediaType = { All: 'All', Images: 'Images', Videos: 'Videos' };
-  return {
-    MediaType,
-    requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
-    requestMediaLibraryPermissionsAsync: jest.fn(async () => ({
-      granted: true,
-      canAskAgain: true,
-    })),
-    launchCameraAsync: jest.fn(async () => ({ canceled: true, assets: null })),
-    launchImageLibraryAsync: jest.fn(async () => ({ canceled: true, assets: null })),
-    getPendingResultAsync: jest.fn(async () => null),
-  };
-});
+jest.mock('expo-image-picker', () => ({
+  requestCameraPermissionsAsync: jest.fn(async () => ({ granted: true, canAskAgain: true })),
+  requestMediaLibraryPermissionsAsync: jest.fn(async () => ({
+    granted: true,
+    canAskAgain: true,
+  })),
+  launchCameraAsync: jest.fn(async () => ({ canceled: true, assets: null })),
+  launchImageLibraryAsync: jest.fn(async () => ({ canceled: true, assets: null })),
+  getPendingResultAsync: jest.fn(async () => null),
+}));
 import * as ImagePicker from 'expo-image-picker';
 
 jest.mock('expo-image-manipulator', () => ({
@@ -117,7 +113,7 @@ describe('ReportIssueScreen camera/evidence flow', () => {
     expect(manipulateAsync).toHaveBeenCalledWith(
       'file://raw',
       [{ resize: { width: 1280 } }],
-      { compress: 0.6, format: 'jpeg' },
+      { compress: 0.7, format: 'jpeg' },
     );
   });
 
@@ -141,7 +137,7 @@ describe('ReportIssueScreen camera/evidence flow', () => {
 
     await waitFor(() => expect(manipulateAsync).toHaveBeenCalled());
     expect(manipulateAsync).toHaveBeenCalledWith('file://ghost', expect.any(Array), {
-      compress: 0.6,
+      compress: 0.7,
       format: 'jpeg',
     });
   });
@@ -153,5 +149,114 @@ describe('ReportIssueScreen camera/evidence flow', () => {
       expect(ImagePicker.requestMediaLibraryPermissionsAsync).toHaveBeenCalled(),
     );
     expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalled();
+  });
+
+  it('sends string-array mediaTypes to every picker launch', async () => {
+    await renderScreen();
+
+    fireEvent.press(screen.getByLabelText('Take photo'));
+    await waitFor(() => expect(ImagePicker.launchCameraAsync).toHaveBeenCalled());
+    expect(ImagePicker.launchCameraAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mediaTypes: ['images'] }),
+    );
+
+    fireEvent.press(screen.getByLabelText('Record video'));
+    await waitFor(() => expect(ImagePicker.launchCameraAsync).toHaveBeenCalledTimes(2));
+    expect(ImagePicker.launchCameraAsync).toHaveBeenLastCalledWith({
+      mediaTypes: ['videos'],
+      quality: 0.7,
+      videoMaxDuration: 60,
+    });
+
+    fireEvent.press(screen.getByText('Choose from gallery'));
+    await waitFor(() => expect(ImagePicker.launchImageLibraryAsync).toHaveBeenCalled());
+    expect(ImagePicker.launchImageLibraryAsync).toHaveBeenLastCalledWith(
+      expect.objectContaining({ mediaTypes: ['images', 'videos'], selectionLimit: 6 }),
+    );
+  });
+
+  it('shows Open Settings when gallery permission is permanently denied', async () => {
+    ImagePicker.requestMediaLibraryPermissionsAsync.mockResolvedValueOnce({
+      granted: false,
+      canAskAgain: false,
+    });
+
+    await renderScreen();
+    fireEvent.press(screen.getByText('Choose from gallery'));
+    await waitFor(() => expect(Alert.alert).toHaveBeenCalled());
+
+    expect(ImagePicker.launchImageLibraryAsync).not.toHaveBeenCalled();
+    const [, , buttons] = Alert.alert.mock.calls.at(-1);
+    const openSettings = buttons.find((b) => b.text === 'Open Settings');
+    expect(openSettings).toBeDefined();
+    openSettings.onPress();
+    expect(Linking.openSettings).toHaveBeenCalled();
+  });
+
+  it('does not crash when a launch resolves without an assets array', async () => {
+    ImagePicker.launchCameraAsync.mockResolvedValueOnce({ canceled: false, assets: undefined });
+
+    await renderScreen();
+    fireEvent.press(screen.getByLabelText('Take photo'));
+    await waitFor(() => expect(ImagePicker.launchCameraAsync).toHaveBeenCalled());
+
+    expect(manipulateAsync).not.toHaveBeenCalled();
+    expect(Alert.alert).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText('Next Step')).toBeDisabled());
+  });
+
+  it('surfaces a rejection from the video capture path', async () => {
+    ImagePicker.launchCameraAsync.mockRejectedValueOnce(new Error('recorder crashed'));
+
+    await renderScreen();
+    fireEvent.press(screen.getByLabelText('Record video'));
+    await waitFor(() => {
+      expect(Alert.alert).toHaveBeenCalled();
+      expect(Alert.alert.mock.calls.at(-1)[1]).toContain('recorder crashed');
+    });
+  });
+
+  it('rejects an oversized video before any upload starts', async () => {
+    ImagePicker.launchCameraAsync.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: 'file://big.mp4',
+          fileName: 'big.mp4',
+          mimeType: 'video/mp4',
+          fileSize: 51 * 1024 * 1024,
+        },
+      ],
+    });
+
+    await renderScreen();
+    fireEvent.press(screen.getByLabelText('Record video'));
+    await waitFor(() => {
+      expect(Alert.alert).toHaveBeenCalled();
+      expect(Alert.alert.mock.calls.at(-1)[1]).toContain('too large');
+    });
+
+    expect(manipulateAsync).not.toHaveBeenCalled();
+    await waitFor(() => expect(screen.getByText('Next Step')).toBeDisabled());
+  });
+
+  it('accepts a video under the size cap and enables Next Step', async () => {
+    ImagePicker.launchCameraAsync.mockResolvedValueOnce({
+      canceled: false,
+      assets: [
+        {
+          uri: 'file://ok.mp4',
+          fileName: 'ok.mp4',
+          mimeType: 'video/mp4',
+          fileSize: 5 * 1024 * 1024,
+        },
+      ],
+    });
+
+    await renderScreen();
+    fireEvent.press(screen.getByLabelText('Record video'));
+
+    await waitFor(() => expect(Alert.alert).not.toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByText('Next Step')).toBeEnabled());
   });
 });

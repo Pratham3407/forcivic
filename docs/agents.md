@@ -249,6 +249,44 @@ OTP_REQUEST_WINDOW_MINUTES=10
  
 ## 13. Context Log (append-only — newest entry on top)
 
+### [2026-09-24] — opencode — Mobile report-flow camera/video crash fixed: `ImagePicker.MediaType` was a type-only export (undefined at runtime) → `undefined.Images` threw on every shutter tap and record-video tap. Now string-array `mediaTypes` via a shared options helper + pre-upload 50 MB video check + unified quality constants + a static guard test. Committed as `mobile-app: fix ImagePicker mediaTypes crash on capture`.
+
+**User-reported:** on the report Media step, tapping the shutter showed "Something went wrong — Cannot read property 'Images' of undefined"; "Record video" showed "Cannot read property 'Videos' of undefined".
+
+**Root cause (verified, with evidence):** `expo-image-picker` installed at **17.0.11** (`package.json`: `~17.0.11`). `node_modules/expo-image-picker/build/ImagePicker.types.d.ts:48` declares `export type MediaType = 'images' | 'videos' | 'livePhotos';` — a __type alias, erased at runtime__. The runtime `ImagePicker.types.js` exports `MediaTypeOptions` (deprecated) but NO `MediaType` value; `ImagePicker.js` does `export * from './ImagePicker.types'`, so `ImagePicker.MediaType === undefined` at runtime → `undefined.Images` in the launch configs is exactly the reported error. The bug was introduced by the [2026-08-31 02:20] §13 entry which swapped the deprecated `MediaTypeOptions.{All,Images,Videos}` → `MediaType.{All,Images,Videos}` (clearing the deprecation warning the wrong way). The existing Jest mock masked it because it defined a fake runtime `MediaType` object. `ReportIssueScreen.js` was the ONLY production picker call site in `mobile-app` (whole-app grep).
+
+**Fixed (`mobile-app/`):**
+1. **NEW `src/utils/imagePicker.js`** — single source of truth for the capture/evidence policy; pure module (no expo import → no test-env coupling). Exports `cameraOptions('photos'|'videos')` and `libraryOptions('photos'|'videos'|'gallery', {selectionLimit})` returning **plain string arrays** `['images']` / `['videos']` / `['images','videos']` (+ `videoMaxDuration: MAX_VIDEO_SECONDS` on video capture, `allowsMultipleSelection` + `selectionLimit` on gallery). `ReportIssueScreen` builds its own picker configs nowhere anymore.
+2. **`ReportIssueScreen.js`** — replaced all 5 `ImagePicker.MediaType.*` refs with the helper configs (photo capture → `cameraOptions('photos')`, video capture → `cameraOptions('videos')`, gallery → `libraryOptions(kind, {selectionLimit: MAX_MEDIA})`, web fallbacks → `pickFromLibrary('photos'|'videos')`). Existing hardening kept: permission requests + Open Settings on permanent denial, try/catch surfacing `err.message`, canceled-guard, `getPendingResultAsync` activity-kill recovery, `FILE_TOO_LARGE`/`INVALID_MEDIA_TYPE` mapping as fallback.
+3. **Pre-upload 50 MB video size check (user's adjustment 1):** `addPickedAssets` now reads `asset.fileSize` right after capture/pick; a video > `MAX_VIDEO_SIZE_BYTES` (50 MB — matches the backend cap) is rejected with new localized alert `report.videoTooLarge` ("record a shorter clip (max {seconds}s)") **before any upload**; `continue` skips it (Next Step stays disabled if nothing else was added). `fileSize` undefined → treated as OK (legacy). New locale key ×3 (en/hi/gu, parity kept). 60 s `videoMaxDuration` cap retained — a 60 s 1080p clip can exceed 50 MB size-wise, hence the size check.
+4. **Unified image constants (user's adjustment 2):** `IMAGE_MAX_WIDTH = 1280`, `IMAGE_QUALITY = 0.7` live ONLY in `imagePicker.js`; `mediaUtils.js` imports them for `compressImage` (removed its old `MAX_PHOTO_WIDTH=1280` / `MAX_PHOTO_QUALITY=0.6`) and re-exports for compat. **Values settled:** 1280 px long edge (keeps judging detail, cuts 4K/1080p captures to a few hundred KB — far under the 5 MB cap) and **one shared quality of 0.7** (capture encodes at 0.7 AND the downscale re-encodes at 0.7 — the two settings can't drift, and a second pass never applies a different quality, i.e. no stacked 0.7→0.6 double-encode). Replaced `MAX_VIDEO_SECONDS` also moves to `imagePicker.js` (re-exported from mediaUtils).
+5. **Tests (user's plan + adjustment 3):**
+   - `ReportIssueScreen.media.test.js`: removed the fake runtime `MediaType` from the `expo-image-picker` mock (mirrors the real package — the screen tests now prove string arrays work); updated compression expectations 0.6→0.7; added (a) string-array mediaTypes asserted on every launch (photo `['images']`, video `['videos']` + `videoMaxDuration:60`, gallery `['images','videos']` + `selectionLimit:6`), (b) gallery permanent-denial → Open Settings, no launch, (c) `assets: undefined` launch → no crash / nothing added / Next Step disabled, (d) video-path rejection surfaced, (e) oversized-video (51 MB) → `report.videoTooLarge` alert, no compression, Next Step stays disabled (pre-upload check), (f) under-limit video (5 MB) → accepted, Next Step enabled.
+   - `mediaUtils.test.js`: compression expectations updated to the unified 0.7.
+   - **NEW `__tests__/pickerApiGuard.test.js`** — static guard since mobile has no lint config: walks `src/` + `App.js`, skips `__tests__/` and `node_modules`, strips `//` and `/* */` comments before scanning, and fails on any real runtime reference to `ImagePicker.MediaType` or `MediaTypeOptions`. Sanity-checked: flags the old `ImagePicker.MediaType.Images` code form, passes code that only mentions it in a comment.
+
+**Verification (all green):** `npx jest --ci` → **3 suites / 66 tests pass** (was 24 across 2); guard regex sanity node-check pass (code form flagged, comment-only ignored); `expo export --platform android` (678 modules, 2.25 MB hbc) + `--platform web` (374 modules, 917 kB) clean; `npx expo-doctor` **18/18**. `dist/` already ignored (root rule). No backend change; `backend-api/data/pincodes.json` pre-existing dirty file untouched.
+
+**Decisions:**
+- **OS camera retained** — root cause is API misuse (type-only export), not the picker; no expo-camera switch (per original user decision). Guard test prevents regression even from comment-only references.
+- Video UX: keep 60 s recording cap AND add the fileSize pre-check (user preferred the pre-check over lowering the cap); `FILE_TOO_LARGE` (server 413) mapping remains as fallback so any bypass still gets a localized alert.
+- One `IMAGE_QUALITY` for both capture and compression (0.7); 1280 px unchanged. Rationale documented in `imagePicker.js` (can't drift/stack).
+- Option builders are the only sanctioned way to launch the picker — screens never construct their own configs.
+
+**Checklist updates:** none (§6 unchanged — a fix to the already-checked baseline reporting flow).
+
+**Open issues / blockers — what could NOT be verified from this machine (hand-test on the phone):**
+1. Real shutter tap → OS camera opens and photo captures without the "Cannot read property 'Images' of undefined" crash.
+2. Real record-video tap → recorder opens, capture returns, tile appears, Next Step enables.
+3. On-device gallery: mixed photo+video multi-select reaches the wizard (web export verified the configs only).
+4. Repeat a ~55 s video (or enable HEVC) so the clip is >50 MB → the "record a shorter clip" alert fires before any upload; a small video goes through.
+5. Real permission-denied → Open Settings flow (grant camera, deny once, relaunch, tap shutter — confirm the alert + settings deep-link; also gallery deny).
+6. Background-kill recovery: start capture, kill the app mid-capture from recents, reopen — `getPendingResultAsync` should reclaim the clip.
+7. Web export: gallery fallback buttons (photos/videos) still restrict the file input.
+8. Camera onPress wrapper from `423b535b` + this fix together under Expo Go on Android; watch the Metro console for the old `Cannot read property 'Images'` line (should be gone).
+
+**Next suggested step:** run the device checklist above; then any remaining user items (verify-suite leaderboard assertion saturation, Settings localStorage-only, §4 repo-structure sketch cosmetic).
+
 ### [2026-09-24] — opencode — Phase 4/5: dead-code review + cleanup (confirmed by user). Removed tracked expo export artifact, an empty helpers stub, and 17 unreferenced Admin API client methods.
 
 **Phase 4 review (analysis, no deletion):**

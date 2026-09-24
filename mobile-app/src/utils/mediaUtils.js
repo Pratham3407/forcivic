@@ -1,13 +1,14 @@
 import { Image, Platform } from 'react-native';
 import * as ImageManipulator from 'expo-image-manipulator';
+import { IMAGE_MAX_WIDTH, IMAGE_QUALITY } from './imagePicker';
+
+export { IMAGE_MAX_WIDTH, IMAGE_QUALITY, MAX_VIDEO_SECONDS, MAX_VIDEO_SIZE_BYTES } from './imagePicker';
 
 // Client-side evidence policy: photos are downscaled + recompressed before the
 // upload so full-resolution captures stop producing 413 FILE_TOO_LARGE errors
-// against the 5MB media limit. Videos are only duration-capped at capture time
-// (50MB limit leaves little compression headroom on-device).
-export const MAX_PHOTO_WIDTH = 1280;
-export const MAX_PHOTO_QUALITY = 0.6;
-export const MAX_VIDEO_SECONDS = 60;
+// against the 5MB media limit. Quality/size constants are shared with the
+// picker options (imagePicker.js) so both stages encode at the same values.
+// Videos are duration-capped at capture + size-checked before upload (50MB).
 
 export function isVideoAsset(asset) {
   const mime = asset?.mimeType || '';
@@ -31,11 +32,11 @@ export async function compressImage(uri, { fileName = 'evidence.jpg' } = {}) {
   try {
     const size = await getImageSize(uri);
     const actions = [];
-    if (size && Math.max(size.width, size.height) > MAX_PHOTO_WIDTH) {
-      actions.push({ resize: { width: MAX_PHOTO_WIDTH } });
+    if (size && Math.max(size.width, size.height) > IMAGE_MAX_WIDTH) {
+      actions.push({ resize: { width: IMAGE_MAX_WIDTH } });
     }
     const result = await ImageManipulator.manipulateAsync(uri, actions, {
-      compress: MAX_PHOTO_QUALITY,
+      compress: IMAGE_QUALITY,
       format: ImageManipulator.SaveFormat.JPEG,
     });
     if (result && result.uri) {

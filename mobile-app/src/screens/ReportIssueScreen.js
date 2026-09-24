@@ -13,7 +13,13 @@ import { api } from '../services/api';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
 import { localizedTimeAgo } from '../utils/feedUtils';
-import { MAX_VIDEO_SECONDS, compressImage, isVideoAsset, toMediaEntry } from '../utils/mediaUtils';
+import { compressImage, isVideoAsset, toMediaEntry } from '../utils/mediaUtils';
+import {
+  MAX_VIDEO_SECONDS,
+  MAX_VIDEO_SIZE_BYTES,
+  cameraOptions,
+  libraryOptions,
+} from '../utils/imagePicker';
 
 const MAX_MEDIA = MEDIA_LIMITS?.MAX_FILES || 6;
 const TOTAL_STEPS = 5;
@@ -208,7 +214,16 @@ export default function ReportIssueScreen({
     if (!assets || assets.length === 0) return;
     let prepared = [];
     for (const a of assets) {
-      if (isVideoAsset(a) || IS_WEB) {
+      if (isVideoAsset(a)) {
+        // A 60s 1080p clip can exceed the backend's 50MB cap while still
+        // fitting the duration limit — reject it before any upload starts.
+        // The server's FILE_TOO_LARGE mapping remains the fallback.
+        if (typeof a.fileSize === 'number' && a.fileSize > MAX_VIDEO_SIZE_BYTES) {
+          Alert.alert(t('common.error'), t('report.videoTooLarge', { seconds: MAX_VIDEO_SECONDS }));
+          continue;
+        }
+        prepared.push(toMediaEntry(a));
+      } else if (IS_WEB) {
         prepared.push(toMediaEntry(a));
       } else {
         const compressed = await compressImage(a.uri, { fileName: a.fileName || 'evidence.jpg' });
@@ -268,16 +283,13 @@ export default function ReportIssueScreen({
     Alert.alert(t('common.error'), message);
   };
 
-  const pickFromLibrary = async (mediaTypes = ImagePicker.MediaType.All) => {
+  const pickFromLibrary = async (kind = 'gallery') => {
     const allowed = await ensureLibraryPermission();
     if (!allowed) return;
     try {
-      const res = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes,
-        allowsMultipleSelection: true,
-        selectionLimit: MAX_MEDIA,
-        quality: 0.7,
-      });
+      const res = await ImagePicker.launchImageLibraryAsync(
+        libraryOptions(kind, { selectionLimit: MAX_MEDIA }),
+      );
       if (!res.canceled) await addPickedAssets(res.assets);
     } catch (err) {
       handlePickerError(err);
@@ -288,16 +300,13 @@ export default function ReportIssueScreen({
     // Browsers have no reliable programmatic camera UI — web pickers can't
     // guarantee a capture source, so fall back to the gallery input.
     if (IS_WEB) {
-      await pickFromLibrary(ImagePicker.MediaType.Images);
+      await pickFromLibrary('photos');
       return;
     }
     const allowed = await ensureCameraPermission();
     if (!allowed) return;
     try {
-      const res = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaType.Images,
-        quality: 0.7,
-      });
+      const res = await ImagePicker.launchCameraAsync(cameraOptions('photos'));
       if (!res.canceled) await addPickedAssets(res.assets);
     } catch (err) {
       handlePickerError(err);
@@ -306,17 +315,13 @@ export default function ReportIssueScreen({
 
   const recordVideo = async () => {
     if (IS_WEB) {
-      await pickFromLibrary(ImagePicker.MediaType.Videos);
+      await pickFromLibrary('videos');
       return;
     }
     const allowed = await ensureCameraPermission();
     if (!allowed) return;
     try {
-      const res = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaType.Videos,
-        videoMaxDuration: MAX_VIDEO_SECONDS,
-        quality: 0.7,
-      });
+      const res = await ImagePicker.launchCameraAsync(cameraOptions('videos'));
       if (!res.canceled) await addPickedAssets(res.assets);
     } catch (err) {
       handlePickerError(err);

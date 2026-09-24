@@ -56,7 +56,7 @@ describe('mediaUtils', () => {
       expect(manipulateAsync).toHaveBeenCalledWith(
         'file://raw',
         [{ resize: { width: 1280 } }],
-        { compress: 0.6, format: 'jpeg' },
+        { compress: 0.7, format: 'jpeg' },
       );
       expect(result).toEqual({
         uri: 'file://compressed',
@@ -72,7 +72,7 @@ describe('mediaUtils', () => {
       await compressImage('file://small');
 
       expect(manipulateAsync).toHaveBeenCalledWith('file://small', [], {
-        compress: 0.6,
+        compress: 0.7,
         format: 'jpeg',
       });
     });
@@ -93,7 +93,7 @@ describe('mediaUtils', () => {
       const result = await compressImage('file://raw');
 
       expect(manipulateAsync).toHaveBeenCalledWith('file://raw', [], {
-        compress: 0.6,
+        compress: 0.7,
         format: 'jpeg',
       });
       expect(result).toEqual({

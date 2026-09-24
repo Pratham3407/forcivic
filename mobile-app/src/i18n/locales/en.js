@@ -235,6 +235,7 @@ export default {
     uploadProgress: 'Uploaded {done} of {total}',
     maxFilesReached: 'You can attach up to {max} files.',
     mediaTooLarge: 'This file is too large. Compress or replace it and try again.',
+    videoTooLarge: 'This video is too large to upload — record a shorter clip (max {seconds}s).',
     mediaInvalidType: 'This file type is not supported. Use a photo or video.',
     cameraPermissionTitle: 'Camera permission needed',
     cameraPermissionDenied: 'Camera access was denied. ForLok needs it to attach a photo or video. Allow it in your device settings.',
