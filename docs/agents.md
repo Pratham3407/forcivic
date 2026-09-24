@@ -249,6 +249,22 @@ OTP_REQUEST_WINDOW_MINUTES=10
  
 ## 13. Context Log (append-only — newest entry on top)
 
+### [2026-09-24] — opencode — Admin portal: initAuth false-logout + Layout crash fixed (committed `ef2ac72`). Portal was kicking every valid session to /login because the token probe was scope-fragile, and Layout threw a ReferenceError that took down the whole page.
+
+**User-reported (browser console):** `GET :5000/api/v1/issues?limit=1` → 404 "Issue not found"; `AuthContext.jsx:30 Auth init error: AdminApiError: Issue not found`; `Layout.jsx:102 Uncaught ReferenceError: currentUser is not defined`.
+
+**Root cause 1 (the 404 → logout):** Phase 2's scope rule (utils/scope.js) says a scoped admin with **no usable scope** gets `404 NOT_FOUND` from `/issues` (cross-scope hides everything, never 403). Types of legitimate accounts that hit this: legacy pre-Phase-2 district admins (login by adminId, `assignedArea` not a JSON polygon, no `zoneId`) and any admin whose `stateCode/cityId/zoneId` are unset. Phase 3's initAuth used `getIssues({limit:1})` as the "light role-agnostic token probe" — but a **valid** token on such an account 404s, which initAuth misread as a dead session → `api.logout()` → booted back to /login on every load. (Super/city/zone admins with scope and workers were unaffected — workers aren't scope-governed, and an empty *results set* is a 200 `[]`, not 404.)
+
+**Root cause 2 (Layout crash):** `Layout.jsx` footer referenced `currentUser?.name` / `currentUser?.department` — an undefined identifier left over from before the Phase 3 `useAuth()` conversion (`const { user } = useAuth()` is already there). Renders nothing but a React ReferenceError whenever the layout mounts.
+
+**Fixed (`web-app/Admin/src/`):**
+1. `context/AuthContext.jsx` — initAuth now probes `api.getProfile()` (`GET /profile`, role-agnostic for Admin + Worker, **never scope-dependent**) instead of the issue feed. It only fails on genuinely-dead sessions (missing/disabled/tokenVersion-revoked → 401, deleted → 404), and it also replaces the cached user with the **live account doc** (`setUser(profile.data)`), so a role/scope promotion takes effect without a fresh login. `storedUser` is still read from cache only as the "was I logged in?" gate.
+2. `components/Layout.jsx` — `currentUser?.` → `user?.` (already in scope from `useAuth()`).
+
+**Verification:** `npm run build` (vite 8) clean — 96 modules. Backend unchanged (still running on :5000 via the user's nodemon) — the 404 is intended Phase 2 semantics, not a backend bug. Tested-by-reasoning: a valid no-scope legacy district admin now restores their session (profile 200) instead of being logged out; worker login still restores; truly revoked accounts still land on /login.
+
+**Open issues / blockers:** unchanged — verify-suite leaderboard assertion saturation, Settings localStorage-only, `docs/agents.md` §4 sketch path cosmetic, mobile camera device checklist from the prior entry.
+
 ### [2026-09-24] — opencode — Mobile report-flow camera/video crash fixed: `ImagePicker.MediaType` was a type-only export (undefined at runtime) → `undefined.Images` threw on every shutter tap and record-video tap. Now string-array `mediaTypes` via a shared options helper + pre-upload 50 MB video check + unified quality constants + a static guard test. Committed as `mobile-app: fix ImagePicker mediaTypes crash on capture`.
 
 **User-reported:** on the report Media step, tapping the shutter showed "Something went wrong — Cannot read property 'Images' of undefined"; "Record video" showed "Cannot read property 'Videos' of undefined".
