@@ -99,8 +99,8 @@ export default function Layout({ children }) {
               <img src="https://lh3.googleusercontent.com/aida-public/AB6AXuB89KWhR6_p9qi37Fmno5JrENXRvWQa1J2JMmgzXIQ4H2bU1kruaUtuLmab1AOLw0zO9uYZFzhVHXSpZU_eNCEArB4rHT8nQ8Bu0RAw2nSm67XzVCeT4JhSatAX0V1t0hHY-qr9ia-uX6KyN85Sd1lSq_IIe52z2080KGGRG13CwC2krV-4ssfPXT4vAdzNmfxHpHXkN-3B0z_9fO8HG_l7HTYr1s0jeIHARkptKP0_Oiv3xP_KHOi23w" alt="User" />
             </div>
             <div className="user-info">
-              <p className="user-name">{currentUser?.name || 'Admin Portal'}</p>
-              <p className="user-role">{currentUser?.department || 'City Management'}</p>
+              <p className="user-name">{user?.name || 'Admin Portal'}</p>
+              <p className="user-role">{user?.department || 'City Management'}</p>
             </div>
           </a>
         </footer>

@@ -17,14 +17,15 @@ export function AuthProvider({ children }) {
 
         if (token && storedUser) {
           // Validate the token still works before trusting the cached session.
-          // The scoped issue feed is the lightest role-agnostic read and will
-          // 401 (or 404 the scope) once the token is invalid/disabled.
-          const issues = await api.getIssues({ limit: 1 });
-          if (issues && !issues.error) {
-            setUser(storedUser);
-          } else {
-            api.logout();
-          }
+          // We probe /profile: it is role-agnostic and never scope-dependent, so
+          // a VALID scoped admin with an empty/legacy scope (which legitimately
+          // gets 404 from /issues — cross-scope hides everything) is not
+          // misread as a dead session. /profile only fails when the account is
+          // truly gone/disabled/tokenVersion-revoked, which IS a logout
+          // condition. The live account doc also replaces the cached user so a
+          // role/scope promotion takes effect without a fresh login.
+          const profile = await api.getProfile();
+          setUser(profile.data);
         }
       } catch (err) {
         console.error('Auth init error:', err);
