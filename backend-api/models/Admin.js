@@ -9,11 +9,25 @@ const AdminSchema = new mongoose.Schema(
     password: { type: String, required: true },
     role: {
       type: String,
-      enum: ['district_admin', 'city_admin'],
+      enum: ['super_admin', 'city_admin', 'district_admin'],
       default: 'district_admin',
     },
     assignedArea: { type: String, default: 'Ranchi District' },
     department: { type: String, default: 'Municipal Corporation' },
+    // RBAC scope (Phase 2). Exactly one level applies per role:
+    //   super_admin    -> stateCode  (state-level, provisioning-only)
+    //   city_admin     -> cityId     (city scope)
+    //   district_admin -> zoneId     ("Zone Admin"; assignedArea may still hold
+    //                                 a legacy GeoJSON Polygon used as a backstop)
+    stateCode: { type: String, uppercase: true, trim: true, default: '' },
+    cityId: { type: mongoose.Schema.Types.ObjectId, ref: 'City', default: null },
+    zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null },
+    // Account lifecycle: a deactivated admin's tokens are instantly refused and
+    // their scope bubbles one tier up (see cron/slaChecker + issueController).
+    isActive: { type: Boolean, default: true },
+    // Increment to invalidate every outstanding token for this account
+    // (password reset / suspension / privilege change).
+    tokenVersion: { type: Number, default: 1 },
     phone: { type: String, trim: true },
     address: { type: String, trim: true },
     aadharNumber: { type: String, trim: true },

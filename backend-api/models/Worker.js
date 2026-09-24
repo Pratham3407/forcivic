@@ -14,6 +14,14 @@ const WorkerSchema = new mongoose.Schema(
     assignedArea: { type: String }, // GeoJSON Polygon string
     photoUrl: { type: String },
     zoneAdminId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
+    // Denormalized RBAC scope so a worker's zone/city/state is usable without
+    // a join (set from zoneAdminId at creation for new records; backfilled for
+    // legacy ones by scripts/backfill-issue-scope.js).
+    stateCode: { type: String, uppercase: true, trim: true, default: '' },
+    cityId: { type: mongoose.Schema.Types.ObjectId, ref: 'City', default: null },
+    zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null },
+    isActive: { type: Boolean, default: true },
+    tokenVersion: { type: Number, default: 1 },
     assignedIssues: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Issue' }],
   },
   { timestamps: true }

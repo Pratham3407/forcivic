@@ -4,9 +4,44 @@
 // lives in the root /shared copy (backend validates against it).
 
 export const ROLES = {
-  CIVILIAN: 'civilian',
-  DISTRICT_ADMIN: 'district_admin',
+  SUPER_ADMIN: 'super_admin',
   CITY_ADMIN: 'city_admin',
+  DISTRICT_ADMIN: 'district_admin', // UI label "Zone Admin"
+  WORKER: 'worker',
+  CIVILIAN: 'civilian',
+};
+
+// Escalation ordering + server-side escalation defaults (mirror of /shared).
+export const ROLE_RANK = {
+  super_admin: 5,
+  city_admin: 4,
+  district_admin: 3,
+  worker: 2,
+  civilian: 1,
+};
+
+export const ESCALATION = {
+  ZONE_REOPEN_THRESHOLD: 2,
+  CITY_BREACH_GRACE_HOURS: 24,
+  CITY_INACTION_HOURS: 24,
+  CRITICAL_UNRESOLVED_HOURS: 12,
+  CRITICAL_PRIORITY: 4.5,
+  DISPLAY_TZ: 'Asia/Kolkata',
+};
+
+export const ROUTING_STATUS = {
+  ROUTED: 'routed',
+  GEOLOCATED: 'geolocated',
+  NEAREST: 'nearest',
+  UNROUTED: 'unrouted',
+};
+
+export const SCOPE_LEVELS = ['zone', 'city', 'state'];
+
+export const ESCALATION_TARGETS = {
+  NONE: null,
+  CITY_ADMIN: 'city_admin',
+  SUPER_ADMIN: 'super_admin',
 };
 
 // Canonical location choices — the citizen PICKS these at signup (never derived

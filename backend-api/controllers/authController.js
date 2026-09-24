@@ -42,9 +42,19 @@ const sanitizeUser = (user) => ({
 });
 
 const signCivilianToken = (user) =>
-  jwt.sign({ id: user._id, contact: user.contact, role: user.role, pincode: user.pincode }, JWT_SECRET, {
-    expiresIn: '30d',
-  });
+  jwt.sign(
+    {
+      id: user._id,
+      contact: user.contact,
+      role: user.role,
+      pincode: user.pincode,
+      v: user.tokenVersion ?? 1, // tokenVersion claim — protect() re-checks it live
+    },
+    JWT_SECRET,
+    {
+      expiresIn: '30d',
+    }
+  );
 
 // @desc    Request an OTP for mobile authentication (login or signup)
 // @route   POST /api/v1/auth/request-otp
@@ -121,6 +131,10 @@ const verifyOtp = async (req, res, next) => {
     }
 
     let user = await User.findOne({ contact });
+
+    if (user && user.isActive === false) {
+      return fail(res, 401, 'ACCOUNT_DISABLED', 'This account has been deactivated.');
+    }
 
     if (!user) {
       // Registration: identity comes from the phone number. The mobile app is
@@ -247,13 +261,26 @@ const adminLogin = async (req, res, next) => {
       return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid Admin ID/Email or password');
     }
 
+    if (admin.isActive === false) {
+      return fail(res, 401, 'ACCOUNT_DISABLED', 'This admin account has been deactivated.');
+    }
+
     const passwordOk = await bcrypt.compare(String(password || ''), admin.password);
     if (!passwordOk) {
       return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid email or password');
     }
 
     const token = jwt.sign(
-      { id: admin._id, email: admin.email, role: admin.role, department: admin.department },
+      {
+        id: admin._id,
+        email: admin.email,
+        role: admin.role,
+        department: admin.department,
+        stateCode: admin.stateCode || '',
+        cityId: admin.cityId || null,
+        zoneId: admin.zoneId || null,
+        v: admin.tokenVersion ?? 1,
+      },
       JWT_SECRET,
       { expiresIn: '7d' }
     );
@@ -267,6 +294,10 @@ const adminLogin = async (req, res, next) => {
         role: admin.role,
         assignedArea: admin.assignedArea,
         department: admin.department,
+        stateCode: admin.stateCode || '',
+        cityId: admin.cityId || null,
+        zoneId: admin.zoneId || null,
+        isActive: admin.isActive,
       },
     });
   } catch (error) {
@@ -286,13 +317,30 @@ const workerLogin = async (req, res, next) => {
       return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid Worker ID or password');
     }
 
+    if (worker.status === 'left') {
+      return fail(res, 401, 'ACCOUNT_DISABLED', 'This worker account is marked as left.');
+    }
+    if (worker.isActive === false) {
+      return fail(res, 401, 'ACCOUNT_DISABLED', 'This worker account has been deactivated.');
+    }
+
     const passwordOk = await bcrypt.compare(String(password || ''), worker.password);
     if (!passwordOk) {
       return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid Worker ID or password');
     }
 
     const token = jwt.sign(
-      { id: worker._id, workerId: worker.workerId, role: 'worker', department: worker.department },
+      {
+        id: worker._id,
+        workerId: worker.workerId,
+        role: 'worker',
+        department: worker.department,
+        stateCode: worker.stateCode || '',
+        cityId: worker.cityId || null,
+        zoneId: worker.zoneId || null,
+        zoneAdminId: worker.zoneAdminId || null,
+        v: worker.tokenVersion ?? 1,
+      },
       JWT_SECRET,
       { expiresIn: '7d' }
     );
@@ -305,6 +353,11 @@ const workerLogin = async (req, res, next) => {
         workerId: worker.workerId,
         role: 'worker',
         department: worker.department,
+        zoneAdminId: worker.zoneAdminId || null,
+        stateCode: worker.stateCode || '',
+        cityId: worker.cityId || null,
+        zoneId: worker.zoneId || null,
+        isActive: worker.isActive,
       },
     });
   } catch (error) {

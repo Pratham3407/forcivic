@@ -94,6 +94,21 @@ const createWorker = async (req, res, next) => {
 
     const zoneAdminId = (req.user && req.user.role === 'district_admin') ? req.user.id : bodyZoneAdminId;
 
+    // Denormalize scope from the owning zone admin (Phase 2): a worker's
+    // state/city/zone come from their zoneAdmin, so scope queries are index-only.
+    let workerScope = { stateCode: '', cityId: null, zoneId: null };
+    if (zoneAdminId) {
+      const Admin = require('../models/Admin');
+      const zoneAdmin = await Admin.findById(zoneAdminId).select('stateCode cityId zoneId').lean();
+      if (zoneAdmin) {
+        workerScope = {
+          stateCode: zoneAdmin.stateCode || '',
+          cityId: zoneAdmin.cityId || null,
+          zoneId: zoneAdmin.zoneId || null,
+        };
+      }
+    }
+
     // Generate a unique worker ID (e.g. WRK-2026-1234)
     const randomNum = Math.floor(1000 + Math.random() * 9000);
     const workerId = `WRK-${new Date().getFullYear()}-${randomNum}`;
@@ -109,6 +124,9 @@ const createWorker = async (req, res, next) => {
       assignedArea,
       photoUrl,
       zoneAdminId,
+      stateCode: workerScope.stateCode,
+      cityId: workerScope.cityId,
+      zoneId: workerScope.zoneId,
     });
 
     const doc = worker.toObject();

@@ -19,6 +19,33 @@ if (process.argv.includes('--child')) {
   const civilToken = jwt.sign({ id: 'media-test-user', role: 'civilian' }, JWT_SECRET);
   const adminToken = jwt.sign({ id: 'media-test-admin', role: 'district_admin' }, JWT_SECRET);
 
+  // Production `protect` now requires a live-account lookup (Phase 2 RBAC), but
+  // the media groups mount the router with NO database connection and only test
+  // upload validation. Stub protect to the legacy signature-only behavior in
+  // those groups (authorize stays untouched). Account-level identity enforcement
+  // is covered by verify-suite.js and the Phase 2 scope/escalation tests.
+  function stubProtectForNoDb() {
+    const authMiddleware = require('../middleware/authMiddleware');
+    authMiddleware.protect = (req, res, next) => {
+      const token =
+        req.headers.authorization && req.headers.authorization.startsWith('Bearer')
+          ? req.headers.authorization.split(' ')[1]
+          : null;
+      if (!token) {
+        res.status(401);
+        return next(new Error('Not authorized, no token provided'));
+      }
+      try {
+        const decoded = jwt.verify(token, authMiddleware.JWT_SECRET);
+        req.user = { id: decoded.id, role: decoded.role };
+        return next();
+      } catch (err) {
+        res.status(401);
+        return next(new Error('Not authorized, token failed'));
+      }
+    };
+  }
+
   // ---- Magic-byte-correct fixtures (no real media needed) ----
   const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46]), Buffer.alloc(512)]);
   const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52]), Buffer.alloc(512)]);
@@ -186,6 +213,11 @@ if (process.argv.includes('--child')) {
       test('assertConfigured throws a clear error', () => {
         assert.throws(() => mediaStorage.assertConfigured(), /CLOUDINARY_URL/);
       });
+      // These groups mount the media router WITHOUT any database connection; the
+      // shared stubProtectForNoDb (defined in child scope) restores the legacy
+      // signature-only protect so upload validation stays the suite's focus.
+      stubProtectForNoDb();
+
       const app = express();
       app.use('/api/v1/media', require('../routes/mediaRoutes'));
       app.use(require('../middleware/errorMiddleware').errorHandler);
@@ -236,6 +268,12 @@ if (process.argv.includes('--child')) {
         };
         global.__mediaTest = { destroyed, uploadCalls, createdPublicIds };
       }
+      // No DB is booted in the media HTTP groups — stub protect to signature-only
+      // (see stubProtectForNoDb): upload validation is the suite's focus, while
+      // account-level identity enforcement is covered by the verify-suite +
+      // Phase 2 scope/escalation tests.
+      stubProtectForNoDb();
+
       const app = express();
       app.use('/api/v1/media', require('../routes/mediaRoutes'));
       app.use(require('../middleware/errorMiddleware').errorHandler);
@@ -275,6 +313,8 @@ if (process.argv.includes('--child')) {
       }
 
       // ---- Auth & request-level guards (identical in both modes) ----
+      // (protect was stubbed above — see stubProtectForNoDb; the no-DB media
+      //  groups validate upload handling, not the identity layer.)
       test('unauthenticated upload → 401', async () => {
         const r = await upload([{ bytes: jpeg, mimeType: 'image/jpeg', name: 'a.jpg' }], null);
         assert.strictEqual(r.status, 401);

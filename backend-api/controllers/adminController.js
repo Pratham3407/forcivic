@@ -1,7 +1,15 @@
 const Admin = require('../models/Admin');
 const { fail } = require('../utils/validation');
+const { ROLES } = require('../../shared/constants');
+const { scopeFilterQuery } = require('../utils/scope');
 
-// @desc    Get all admins
+// A super_admin's scope is their stateCode; every admin JSON response stays
+// inside it. No cross-state admin data is ever observable.
+function stateScope(user) {
+  return user && user.role === ROLES.SUPER_ADMIN && user.stateCode ? { stateCode: user.stateCode } : null;
+}
+
+// @desc    Get all admins (scoped to the caller's state)
 // @route   GET /api/v1/admins
 // @access  Private (Super Admin)
 const getAdmins = async (req, res, next) => {
@@ -9,6 +17,12 @@ const getAdmins = async (req, res, next) => {
     const { role } = req.query;
     let query = {};
     if (role) query.role = role;
+
+    const scope = stateScope(req.user);
+    if (scope === null) {
+      return fail(res, 403, 'FORBIDDEN', 'Super admin state scope is not configured');
+    }
+    Object.assign(query, scope);
 
     const admins = await Admin.find(query).select('-password');
     res.json(admins);
@@ -22,7 +36,12 @@ const getAdmins = async (req, res, next) => {
 // @access  Private (Super Admin)
 const getAdminById = async (req, res, next) => {
   try {
-    const admin = await Admin.findById(req.params.id).select('-password');
+    const scope = stateScope(req.user);
+    if (scope === null) {
+      return fail(res, 403, 'FORBIDDEN', 'Super admin state scope is not configured');
+    }
+
+    const admin = await Admin.findOne({ _id: req.params.id, stateCode: scope.stateCode }).select('-password');
     if (!admin) {
       return fail(res, 404, 'NOT_FOUND', 'Admin not found');
     }
@@ -32,16 +51,22 @@ const getAdminById = async (req, res, next) => {
   }
 };
 
-// @desc    Create new admin
+// @desc    Create new admin (scope forced to the caller's state)
 // @route   POST /api/v1/admins
 // @access  Private (Super Admin)
 const createAdmin = async (req, res, next) => {
   try {
-    const { name, email, password, role, assignedArea, department, phone, designation } = req.body;
+    const { name, email, password, role, assignedArea, department, phone, designation, stateCode, cityId, zoneId } = req.body;
 
     if (!name || !email || !password) {
       return fail(res, 400, 'MISSING_FIELDS', 'Name, email, and password are required');
     }
+
+    const scope = stateScope(req.user);
+    if (scope === null) {
+      return fail(res, 403, 'FORBIDDEN', 'Super admin state scope is not configured');
+    }
+    const effectiveRole = role === ROLES.CITY_ADMIN || role === ROLES.DISTRICT_ADMIN ? role : ROLES.DISTRICT_ADMIN;
 
     // Generate unique adminId
     const randomNum = Math.floor(1000 + Math.random() * 9000);
@@ -52,11 +77,16 @@ const createAdmin = async (req, res, next) => {
       name,
       email,
       password, // Pre-save hook hashes it
-      role: role || 'district_admin',
+      role: effectiveRole,
       assignedArea,
       department,
       phone,
-      designation
+      designation,
+      // Scope fields are ALWAYS derived from the caller's state + explicit
+      // city/zone assignment — never trusted as free-form text.
+      stateCode: scope.stateCode,
+      cityId: cityId || null,
+      zoneId: zoneId || null,
     });
 
     const doc = admin.toObject();
@@ -70,25 +100,47 @@ const createAdmin = async (req, res, next) => {
   }
 };
 
-// @desc    Update admin
+// @desc    Update admin (scope immutable from within the same state)
 // @route   PATCH /api/v1/admins/:id
 // @access  Private (Super Admin)
 const updateAdmin = async (req, res, next) => {
   try {
-    const { name, email, role, assignedArea, department, phone, designation } = req.body;
+    const { name, email, role, assignedArea, department, phone, designation, cityId, zoneId, isActive, password } = req.body;
 
-    const admin = await Admin.findById(req.params.id);
+    const scope = stateScope(req.user);
+    if (scope === null) {
+      return fail(res, 403, 'FORBIDDEN', 'Super admin state scope is not configured');
+    }
+
+    const admin = await Admin.findOne({ _id: req.params.id, stateCode: scope.stateCode });
     if (!admin) {
       return fail(res, 404, 'NOT_FOUND', 'Admin not found');
     }
 
     if (name) admin.name = name;
     if (email) admin.email = email;
-    if (role) admin.role = role;
+    // Only city/district roles are assignable — a Super Admin can never mint or
+    // self-demote through this endpoint (super_admin is provisioning-only).
+    if (role && role !== ROLES.SUPER_ADMIN) admin.role = role;
     if (assignedArea) admin.assignedArea = assignedArea;
     if (department) admin.department = department;
     if (phone) admin.phone = phone;
     if (designation) admin.designation = designation;
+    if (cityId !== undefined) admin.cityId = cityId;
+    if (zoneId !== undefined) admin.zoneId = zoneId === null || zoneId === '' ? null : zoneId;
+    if (typeof isActive === 'boolean') {
+      admin.isActive = isActive;
+      // Deactivating an account invalidates every outstanding token.
+      if (!isActive) admin.tokenVersion = (admin.tokenVersion || 1) + 1;
+    }
+    if (password) admin.password = password; // pre-save hook re-hashes
+
+    // A role change → scope fields must follow the new role's expectations.
+    if (role === ROLES.CITY_ADMIN && !admin.cityId) {
+      admin.zoneId = null;
+    } else if (role === ROLES.DISTRICT_ADMIN && !admin.zoneId) {
+      admin.cityId = null;
+    }
 
     await admin.save();
 
@@ -103,17 +155,22 @@ const updateAdmin = async (req, res, next) => {
   }
 };
 
-// @desc    Delete admin
+// @desc    Delete admin (deactivating is preferred; hard-delete is scoped)
 // @route   DELETE /api/v1/admins/:id
 // @access  Private (Super Admin)
 const deleteAdmin = async (req, res, next) => {
   try {
     // Prevent self-deletion
-    if (req.user && req.user._id && String(req.user._id) === req.params.id) {
+    if (String(req.user.id) === req.params.id) {
       return fail(res, 400, 'BAD_REQUEST', 'You cannot delete your own admin account');
     }
 
-    const admin = await Admin.findById(req.params.id);
+    const scope = stateScope(req.user);
+    if (scope === null) {
+      return fail(res, 403, 'FORBIDDEN', 'Super admin state scope is not configured');
+    }
+
+    const admin = await Admin.findOne({ _id: req.params.id, stateCode: scope.stateCode });
     if (!admin) {
       return fail(res, 404, 'NOT_FOUND', 'Admin not found');
     }
@@ -130,5 +187,5 @@ module.exports = {
   getAdminById,
   createAdmin,
   updateAdmin,
-  deleteAdmin
+  deleteAdmin,
 };

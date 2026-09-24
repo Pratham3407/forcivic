@@ -8,9 +8,9 @@ router.route('/')
   .put(protect, updateProfile);
 
 router.route('/requests')
-  .get(protect, authorize('city_admin'), getPendingRequests);
+  .get(protect, authorize('super_admin', 'city_admin'), getPendingRequests);
 
 router.route('/requests/:id')
-  .put(protect, authorize('city_admin'), reviewRequest);
+  .put(protect, authorize('super_admin', 'city_admin'), reviewRequest);
 
 module.exports = router;

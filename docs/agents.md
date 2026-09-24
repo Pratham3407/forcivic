@@ -49,12 +49,14 @@ Built for: Government of Jharkhand · Theme: Clean & Green Technology · Categor
 | Role | Surface | Core responsibilities |
 |---|---|---|
 | Civilian | Mobile app | Report issues, upvote/confirm, track status, feedback, earn points, contact officer |
-| District Admin | Web portal | Manage issues in their area, assign/reassign workers, update progress, handle escalations |
-| City Admin | Web portal | City-wide oversight, cross-district reassignment, analytics, SLA enforcement |
- 
-Escalation path: **Civilian → District Admin → (SLA breach or civilian escalation) → City Admin.**
- 
-Implement as JWT + role-based access control (RBAC) with three roles: `civilian`, `district_admin`, `city_admin`.
+| Worker | App/portal | Field resolution of assigned issues; scope = zone (via `zoneId`) or its creating `zoneAdmin` |
+| District Admin ("Zone Admin") | Web portal | Manage issues in their **zone**, assign/reassign workers, update progress, handle escalations; scope = `zoneId` (legacy fallback: GeoJSON `assignedArea` polygon) |
+| City Admin | Web portal | City-wide oversight, cross-district reassignment, analytics, SLA enforcement; scope = `cityId` |
+| Super Admin (state) | Web portal | State-wide oversight across cities/zones; scope = `stateCode`; can provision/demote admins and workers |
+
+Escalation path (Phase 2): **zone (district_admin) → (reopen threshold, zone SLA breach, or citizen signage) → city_admin → (SLA grace expiry / city inaction) → super_admin.** Critical issues skip straight to super_admin when unresolved past `CRITICAL_UNRESOLVED_HOURS`.
+
+Implemented as JWT + RBAC (`civilian`, `worker`, `district_admin`, `city_admin`, `super_admin`). Server-side `scopeFilter` drives every admin/worker list: out-of-scope data returns `404 NOT_FOUND` (never 403). See `backend-api/utils/scope.js`, `utils/issueRouting.js`, `utils/escalation.js`.
  
 ---
  
@@ -100,10 +102,15 @@ consumers in the same commit — don't let JS and Python drift.
  
 ## 5. Data Model (Mongo collections — adjust field names as implemented, keep shape)
  
-- **User** (civilian): `id, name, contact, points, verified_reports, pincode`
-- **Admin**: `id, role (district|city), assigned_area, department`
-- **Worker**: `id, department, status (active|on_leave|left), assigned_issues[]`
-- **Issue**: `id, category, description, media[], location (geo), status, priority_score, reported_by[], upvotes, assigned_worker, timeline[], sla_deadline`
+- **User** (civilian): `id, name, contact, points, verified_reports, pincode, city, state, latitude, longitude, isActive, tokenVersion`
+- **Admin**: `id, role (super_admin|city_admin|district_admin|worker), stateCode, cityId, zoneId, department, assigned_area, tokenVersion`
+- **Worker**: `id, department, status (active|on_leave|left), assigned_issues[], zoneAdminId, stateCode, cityId, zoneId, isActive, tokenVersion`
+- **State**: `code (unique slug), name, isActive` — canonical state/UT records (e.g. `JHARKHAND`)
+- **City**: `name, stateCode, district, isActive` — unique per state
+- **Zone**: `name, cityId, stateCode, boundary (GeoJSON Polygon/MultiPolygon, 2dsphere), center ([lng,lat], 2dsphere), department, isActive` — the district_admin ("Zone Admin") scope unit; issues geo-routed into zones
+- **Setting**: `key (unique), value (Mixed), description` — e.g. `escalation.defaults`
+- **AuditLog**: `actor, actorRole, action, entityType, entityId, before/after (Mixed), note, ip` — governance trail (model exists; controller wiring staged)
+- **Issue**: `id, category, description, media[], location (geo), status, priority_score, reported_by[], upvotes, assigned_worker, timeline[], sla_deadline` + Phase 2 scope: `state, stateCode, city, cityId, zoneId, routingStatus (routed|geolocated|nearest|unrouted), escalatedTo, escalatedAt, escalationLevel, reopenCount, lastAdminActionAt`
 - **Feedback**: `issue_id, worker_id, rating, comment`
 - **Notification**: `user_id, issue_id, type, read_status`
 **Status lifecycle (enum, do not change without updating this file + `/shared`):**
@@ -241,6 +248,30 @@ OTP_REQUEST_WINDOW_MINUTES=10
 ---
  
 ## 13. Context Log (append-only — newest entry on top)
+
+### [2026-09-24] — opencode — Phase 2: multi-state/multi-city domain + RBAC (super_admin/city_admin/district_admin/worker/civilian), server-side scopeFilter, geo routing into Zones, escalation engine, hardened DB-backed auth, seed/backfill + tests green
+
+**Did (major):**
+1. **Shared enums (`shared/constants.js` + mobile mirror `mobile-app/src/shared/constants.js`):** `ROLES` (SUPER_ADMIN, CITY_ADMIN, DISTRICT_ADMIN, WORKER, CIVILIAN), `ROLE_RANK`, `ESCALATION` (`ZONE_REOPEN_THRESHOLD=2`, `CITY_BREACH_GRACE_HOURS=24`, `CITY_INACTION_HOURS=24`, `CRITICAL_UNRESOLVED_HOURS=12`, `CRITICAL_PRIORITY=4.5`, `DISPLAY_TZ='Asia/Kolkata'`), `ROUTING_STATUS` (routed/geolocated/nearest/unrouted), `SCOPE_LEVELS`, `ESCALATION_TARGETS`. Backend imports from the repo-root `/shared` (fixed a stale `../shared/constants` require in `seedData.js`).
+2. **New models:** `State` (code/name/isActive), `City` (unique {stateCode,name}), `Zone` (GeoJSON boundary + `center` [lng,lat], both 2dsphere, cityId/stateCode/department/isActive), `AuditLog` (model created; controller wiring staged for a later phase), `Setting` (key unique, value Mixed — seeds `escalation.defaults`). Extended: `Admin` (role += super_admin; stateCode/cityId/zoneId/isActive/tokenVersion), `Worker` (same scope + status 'left'), `User` (isActive/tokenVersion), `Issue` (denormalized state/stateCode/city/cityId/zoneId + `routingStatus` enum + escalation fields + `lastAdminActionAt`; composite indexes for scope queries).
+3. **Hardened DB-backed auth:** `authMiddleware.protect` now loads the account from Mongo (per-role model), enforces `isActive` and `tokenVersion` vs the JWT `v` claim, and attaches `req.user` scope (`stateCode/cityId/zoneId` + legacy GeoJSON `assignedArea`). Error codes: `ACCOUNT_NOT_FOUND` / `ACCOUNT_DISABLED` / `SESSION_EXPIRED`. `authController`: `signCivilianToken`/`adminLogin`/`workerLogin` mint the `v` claim + scope fields; login rejects disabled/left accounts. **Old default creds `admin@forlok.gov.in/admin123` deleted** — seed now provisions a super admin only from `SEED_SUPER_ADMIN_EMAIL/PASSWORD(≥8)/STATE` (message created only when env is set).
+4. **Server-side scope (`utils/scope.js`):** `scopeFilterQuery(user)` per role; `applyIssueScope(user, query)` → `$and` or **null** (cross-scope/empty-scope ⇒ `404 NOT_FOUND`, never 403, per prior decision). Wired into `issueController` getIssues/getIssueById (legacy polygon block removed), `adminController`, `workerController`, `profileController` (pending-requests scoped by role).
+5. **Geo routing (`utils/issueRouting.js`):** `routeIssueToTier` resolves zone boundary `$geoIntersects` → 'routed'; nearest zone ≤25 km → 'nearest'; pincode state/city → 'geolocated'; else 'unrouted'. Called from `Issue.create`. `tierFromPincode` uses the India Post backed `pincodeLookup` (Injecting `pincodeRecord` override keeps tests offline).
+6. **Escalation engine (`utils/escalation.js` + rewritten `cron/slaChecker.js`):** clock-driven `decideEscalation` rules R1 (critical unresolved → super_admin), R2 (reopen ≥threshold → city_admin at zone level), R3 (zone SLA breach → city_admin), R4 (city breach past grace → super_admin), R5 (city inaction 24h → super_admin). Config from `Setting['escalation.defaults']` with `ESCALATION` constants fallback. `applyEscalation` exported from the cron and reused in `updateIssueStatus` for immediate reopen-threshold escalation. `reopenCount` increments + `lastAdminActionAt` maintenance in the controller. Escalation level: 0=zone → 1=city_admin → 2=super_admin.
+7. **Seed/backfill:** `seedData.js` now env-driven as above, tags demo issues with Jharkhand scope + `routingStatus:'unrouted'`, upserts the escalation Setting. **`scripts/backfill-issue-scope.js`** (additive + idempotent) derives issue scope via geo routing and worker scope from `zoneAdminId` — made the worker pass truly idempotent (skip+count only on real changes). Ran against the live DB (Atlas cluster): issues updated 15→17→0, workers 5→0 on re-run.
+8. **Tests:** `tests/phase2.test.js` (new): pure scope/`applyIssueScope`/`decideEscalation` R1–R5/reopen-rescue + in-memory-Mongo routing (boundary→routed, far→geolocated via pincode, unresolvable→unrouted, Ahmedabad injected) + `applyEscalation` persistence + `getEscalationConfig` Setting merge. `tests/media.test.js`: media groups mount the router with **no DB**, so `stubProtectForNoDb()` restores the legacy signature-only protect for those child groups only (upload validation is the suite's subject; identity enforcement is covered by verify-suite + phase2). **All offline suites green: media 7 groups/59 checks, smsProvider 9/9, locations clean, phase2 all checks.**
+
+**Decisions:** scope enforcement is server-side only; out-of-scope ⇒ 404 (never reveals another scope). Routing is server-authoritative (client can't pick its tier). Escalation thresholds/config live in a `Setting` doc, defaulting to `ESCALATION` constants — tune via DB, not code. `AuditLog` model is present for the governance trail; a later phase wires controller writes. The media suite uses a no-DB stub because Phase 2 made `protect` account-aware — deliberate trade-off, documented in the test file.
+
+**Checklist updates:** none (§6 items were enhancements to checked features). §2 roles + §5 data model updated to the 5-role hierarchy and new collections.
+
+**Open issues / blockers:**
+- `AuditLog` writes not yet connected to controllers (model + index only).
+- Physical-device camera checklist from Phase 1 still pending on the user's machine ("not verified").
+- `verify-suite.js` (live end-to-end against :5000 + Atlas) not re-run with the new `protect` — run after starting the backend with the Phase 2 code.
+- Pincode-cache file `backend-api/data/pincodes.json` carries a pre-existing uncommitted modification; left intentionally untouched.
+
+**Next suggested step:** Phase 3 — wire `AuditLog` writes + admin-portal live wiring, or the escalation cron pass verification against the live DB (`startSlaChecker`).
 
 ### [2026-09-24] — opencode — Camera/evidence flow fixed end-to-end (root cause: no permission request + silent picker failures) + Jest test harness for mobile
 

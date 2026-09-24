@@ -6,9 +6,64 @@
 // the canonical key list lives here.
 
 const ROLES = {
-  CIVILIAN: 'civilian',
-  DISTRICT_ADMIN: 'district_admin',
+  SUPER_ADMIN: 'super_admin',
   CITY_ADMIN: 'city_admin',
+  DISTRICT_ADMIN: 'district_admin', // UI label "Zone Admin"
+  WORKER: 'worker',
+  CIVILIAN: 'civilian',
+};
+
+// Escalation ordering (higher outranks lower; a suspended/deleted admin bubbles
+// one tier up). Used by scopeFilter + escalation rules, never trusted from the
+// client.
+const ROLE_RANK = {
+  super_admin: 5,
+  city_admin: 4,
+  district_admin: 3,
+  worker: 2,
+  civilian: 1,
+};
+
+// Server-side escalation defaults (source of truth). Overridable at runtime via
+// the `escalation.defaults` Setting document — the cron reads Setting first and
+// falls back to these constants. SLA timestamps are stored in UTC and displayed
+// in IST (Asia/Kolkata) by clients.
+const ESCALATION = {
+  // A citizen reopens an issue >= this many times -> escalate to city_admin.
+  ZONE_REOPEN_THRESHOLD: 2,
+  // A zone-level SLA breach that stays unresolved past its deadline + this grace
+  // period -> escalate to super_admin.
+  CITY_BREACH_GRACE_HOURS: 24,
+  // No admin action (status change / worker assignment) on an escalated issue
+  // for this many hours -> escalate to super_admin.
+  CITY_INACTION_HOURS: 24,
+  // A critical issue (priorityScore >= CRITICAL_PRIORITY) unresolved this long
+  // -> escalate directly to super_admin.
+  CRITICAL_UNRESOLVED_HOURS: 12,
+  // Issues with priorityScore >= this are "critical" for escalation purposes.
+  CRITICAL_PRIORITY: 4.5,
+  // Clients render SLA timestamps in Indian Standard Time regardless of where
+  // the backend runs (backend always stores/compares UTC).
+  DISPLAY_TZ: 'Asia/Kolkata',
+};
+
+// Server-side routing outcome for an issue's tier assignment, set at creation
+// time (see issueController.createIssue -> routeIssueToTier).
+const ROUTING_STATUS = {
+  ROUTED: 'routed', // matched a seeded zone boundary -> district_admin of that zone
+  GEOLOCATED: 'geolocated', // state+city resolved but no zone boundary matched
+  NEAREST: 'nearest', // fell back to the nearest zone center
+  UNROUTED: 'unrouted', // nothing resolvable (offline lookup, unknown pincode)
+};
+
+// Administrative scopes from narrowest to widest (scopeFilter keys).
+const SCOPE_LEVELS = ['zone', 'city', 'state'];
+
+// Structural escalation destinations on an Issue (escalatedTo field).
+const ESCALATION_TARGETS = {
+  NONE: null,
+  CITY_ADMIN: 'city_admin',
+  SUPER_ADMIN: 'super_admin',
 };
 
 // Canonical admin areas / citizen location choices. The platform targets the
@@ -229,6 +284,11 @@ function calculatePriorityScore({
 
 module.exports = {
   ROLES,
+  ROLE_RANK,
+  ESCALATION,
+  ROUTING_STATUS,
+  SCOPE_LEVELS,
+  ESCALATION_TARGETS,
   STATUS_LIFECYCLE,
   STATUS_COLORS,
   CATEGORIES,

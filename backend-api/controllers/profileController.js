@@ -1,10 +1,13 @@
 const Admin = require('../models/Admin');
 const Worker = require('../models/Worker');
 const ProfileRequest = require('../models/ProfileRequest');
+const { ROLES } = require('../../shared/constants');
+
+const ADMIN_ROLES = [ROLES.SUPER_ADMIN, ROLES.CITY_ADMIN, ROLES.DISTRICT_ADMIN];
 
 // Helper to get the correct model based on role
 const getModel = (role) => {
-  return (role === 'district_admin' || role === 'city_admin') ? Admin : Worker;
+  return ADMIN_ROLES.includes(role) ? Admin : Worker;
 };
 
 // @desc    Get user profile
@@ -52,8 +55,8 @@ const updateProfile = async (req, res, next) => {
       return res.status(400).json({ success: false, message: 'No valid fields provided for update' });
     }
 
-    // If city_admin (Super Admin), update immediately
-    if (req.user.role === 'city_admin') {
+    // Super Admins update immediately (provisioning-tier account).
+    if (req.user.role === ROLES.SUPER_ADMIN || req.user.role === ROLES.CITY_ADMIN) {
       const updatedUser = await Admin.findByIdAndUpdate(
         req.user.id,
         { $set: requestedChanges },
@@ -78,7 +81,7 @@ const updateProfile = async (req, res, next) => {
       // Create new request
       await ProfileRequest.create({
         requesterId: req.user.id,
-        requesterModel: (req.user.role === 'district_admin' || req.user.role === 'city_admin') ? 'Admin' : 'Worker',
+        requesterModel: ADMIN_ROLES.includes(req.user.role) ? 'Admin' : 'Worker',
         requestedChanges
       });
     }
@@ -93,19 +96,37 @@ const updateProfile = async (req, res, next) => {
   }
 };
 
-// @desc    Get all pending profile requests (Super Admin only)
+// @desc    Get all pending profile requests (scoped to the caller's admin scope)
 // @route   GET /api/v1/profile/requests
-// @access  Private (city_admin)
+// @access  Private (super_admin | city_admin)
 const getPendingRequests = async (req, res, next) => {
   try {
-    const requests = await ProfileRequest.find({ status: 'pending' })
-      .populate('requesterId', 'name email workerId adminId role department') // populate basic info
-      .sort('-createdAt');
-      
+    const requests = await ProfileRequest.find({ status: 'pending' }).sort('-createdAt').lean();
+
+    // Scope the queue: super_admin sees their state's requests; city_admin sees
+    // only their city's (via the requester's denormalized scope). Cross-scope
+    // requests are invisible (never counted).
+    const inScope = [];
+    for (const request of requests) {
+      const Model = request.requesterModel === 'Admin' ? Admin : Worker;
+      const account = await Model.findById(request.requesterId)
+        .select('stateCode cityId zoneId role _id name email workerId adminId department')
+        .lean();
+      if (!account) continue;
+      const sameState =
+        req.user.role === ROLES.SUPER_ADMIN &&
+        String(account.stateCode || '') === String(req.user.stateCode || '');
+      const sameCity =
+        req.user.role === ROLES.CITY_ADMIN &&
+        String(account.cityId || '') === String(req.user.cityId || '');
+      if (!sameState && !sameCity) continue;
+      inScope.push({ ...request, requester: account });
+    }
+
     res.json({
       success: true,
-      count: requests.length,
-      data: requests
+      count: inScope.length,
+      data: inScope,
     });
   } catch (error) {
     next(error);

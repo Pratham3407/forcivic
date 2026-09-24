@@ -31,7 +31,7 @@ Body: `{ contact: "+91 98351 90214", otp: "123456", name?, pincode?, district?, 
 - Rate-limited per IP (15/5min).
 
 ### POST `/auth/admin-login` — rate-limited (20/5min/IP)
-Body: `{ email, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `district_admin`|`city_admin`). Password verified against bcrypt hash; default `admin` / `admin123` only on a fresh DB (see `seedData.js`).
+Body: `{ email, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `super_admin`|`city_admin`|`district_admin`; response also carries the account's scope: `stateCode`/`cityId`/`zoneId`, plus `isActive`). Password verified against bcrypt hash. **There are no default credentials** — the only seeded admin is the env-driven super admin from `SEED_SUPER_ADMIN_EMAIL`/`SEED_SUPER_ADMIN_PASSWORD` (see `seedData.js`); admin accounts are otherwise provisioned via the admin routes. A deactivated account (`isActive:false`) is refused with `401 ACCOUNT_DISABLED`.
 
 > **Identity rule:** JWT claims are the only source of truth. The API **never** accepts `userId` / `authorName` / `reportedBy` from the client — those are derived server-side from `req.user`. Every user-created issue stores `reportedBy.userId = <authenticated user's Mongo _id>`.
 

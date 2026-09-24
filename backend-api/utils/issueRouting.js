@@ -1,0 +1,110 @@
+const Zone = require('../models/Zone');
+const City = require('../models/City');
+const State = require('../models/State');
+const { lookupPincode } = require('./pincodeLookup');
+
+// Geo-routing for a newly reported issue into its administrative tier.
+// Resolution order (server-side only — the client can never choose its tier):
+//   1. Zone boundary match   -> routingStatus 'routed'    (zoneId + scope set)
+//   2. Nearest zone center   -> routingStatus 'nearest'   (within NEAREST_ZONE_MAX_METERS)
+//   3. Pincode lookup        -> routingStatus 'geolocated' (state/city known, no
+//                                                              zone boundary in the DB yet)
+//   4. Nothing resolvable    -> routingStatus 'unrouted'   (queued; no admin claims it)
+//
+// Coordinates are GeoJSON [longitude, latitude] (Mongo convention). A
+// `pincodeRecord` override is accepted so tests can inject an offline lookup.
+const NEAREST_ZONE_MAX_METERS = 25000;
+
+const NO_TIER = {
+  state: '',
+  stateCode: '',
+  city: '',
+  cityId: null,
+  zoneId: null,
+  routingStatus: 'unrouted',
+};
+
+async function tierFromZone(zone, routingStatus) {
+  let cityName = '';
+  if (zone.cityId) {
+    const city = await City.findById(zone.cityId).lean();
+    cityName = city ? city.name : '';
+  }
+  let stateName = zone.stateCode;
+  const state = await State.findOne({ code: zone.stateCode }).lean();
+  if (state) stateName = state.name;
+  return {
+    state: stateName,
+    stateCode: zone.stateCode,
+    city: cityName,
+    cityId: zone.cityId || null,
+    zoneId: zone._id,
+    routingStatus,
+  };
+}
+
+async function tierFromPincode(pincodeRecord) {
+  if (!pincodeRecord) return null;
+  const city = String(pincodeRecord.city || '').trim();
+  const state = String(pincodeRecord.state || '').trim();
+  if (!city || !state) return null;
+  const stateCode = state.toUpperCase();
+  let cityId = null;
+  try {
+    const cityDoc = await City.findOne({ name: city, stateCode }).lean();
+    cityId = cityDoc ? cityDoc._id : null;
+  } catch {
+    cityId = null;
+  }
+  return {
+    state,
+    stateCode,
+    city,
+    cityId,
+    zoneId: null,
+    routingStatus: 'geolocated',
+  };
+}
+
+async function routeIssueToTier({ pincode, longitude, latitude, pincodeRecord } = {}) {
+  const lon = Number(longitude);
+  const lat = Number(latitude);
+  const hasCoords = Number.isFinite(lon) && Number.isFinite(lat);
+  const point = hasCoords ? { type: 'Point', coordinates: [lon, lat] } : null;
+
+  try {
+    if (point) {
+      const zone = await Zone.findOne({
+        isActive: true,
+        boundary: { $geoIntersects: { $geometry: point } },
+      }).lean();
+      if (zone) {
+        return tierFromZone(zone, 'routed');
+      }
+
+      const nearest = await Zone.findOne({
+        isActive: true,
+        center: {
+          $near: { $geometry: point, $maxDistance: NEAREST_ZONE_MAX_METERS },
+        },
+      }).lean();
+      if (nearest) {
+        return tierFromZone(nearest, 'nearest');
+      }
+    }
+
+    const lookup =
+      pincodeRecord ||
+      (String(pincode || '').length === 6 ? await lookupPincode(String(pincode)).catch(() => null) : null);
+    if (lookup && lookup.state && lookup.city) {
+      return tierFromPincode(lookup);
+    }
+  } catch {
+    // Geo-query failures (e.g. no 2dsphere index in a test DB) must never block
+    // reporting — fall through to unrouted.
+  }
+
+  return { ...NO_TIER };
+}
+
+module.exports = { routeIssueToTier, NEAREST_ZONE_MAX_METERS, NO_TIER };

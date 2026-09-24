@@ -6,6 +6,10 @@ const Notification = require("../models/Notification");
 const { isValidPincode, fail } = require("../utils/validation");
 const { videoThumbnailUrl, videoDeliveryUrl } = require("../utils/mediaStorage");
 const { STATUS_LIFECYCLE, MEDIA_LIMITS, POINTS } = require("../../shared/constants");
+const { applyIssueScope, ADMIN_ROLES } = require("../utils/scope");
+const { routeIssueToTier } = require("../utils/issueRouting");
+const { decideEscalation, getEscalationConfig } = require("../utils/escalation");
+const { applyEscalation } = require("../cron/slaChecker");
 
 const MAX_MEDIA_FILES = MEDIA_LIMITS.MAX_FILES;
 
@@ -153,25 +157,15 @@ const getIssues = async (req, res, next) => {
       };
     }
 
-    // Role-Based Geographic Access Control for Zone Ministers
-    if (req.user && req.user.role === "district_admin") {
-      const admin = await Admin.findById(req.user.id);
-      if (admin && admin.assignedArea && admin.assignedArea.startsWith("{")) {
-        try {
-          const geoJSON = JSON.parse(admin.assignedArea);
-          // If lat/lng was provided, this will overwrite it, which is the correct RBAC behavior
-          query.location = {
-            $geoWithin: {
-              $geometry: geoJSON,
-            },
-          };
-        } catch (e) {
-          console.error("Failed to parse assignedArea for admin", req.user.id, e);
-        }
-      }
+    // Server-side administrative scope: super_admin/city_admin/district_admin
+    // only ever see their own scope. A scoped admin with no usable scope gets
+    // NOT_FOUND (cross-scope data never leaks; nothing reveals another scope).
+    const scopedQuery = applyIssueScope(req.user, query);
+    if (scopedQuery === null) {
+      return fail(res, 404, "NOT_FOUND", "Issue not found");
     }
 
-    const issues = await Issue.find(query)
+    const issues = await Issue.find(scopedQuery)
       .maxTimeMS(5000)
       .sort({ priorityScore: -1, createdAt: -1 })
       .lean();
@@ -199,24 +193,15 @@ const getIssueById = async (req, res, next) => {
       return fail(res, 400, "INVALID_ISSUE_ID", "Invalid issue ID provided");
     }
 
-    // Role-Based Geographic Access Control for Zone Ministers
-    if (req.user && req.user.role === "district_admin") {
-      const admin = await Admin.findById(req.user.id);
-      if (admin && admin.assignedArea && admin.assignedArea.startsWith("{")) {
-        try {
-          const geoJSON = JSON.parse(admin.assignedArea);
-          query.location = {
-            $geoWithin: {
-              $geometry: geoJSON,
-            },
-          };
-        } catch (e) {
-          console.error("Failed to parse assignedArea for admin", req.user.id, e);
-        }
-      }
+    // Role-Based Geographic Access Control: a scoped admin (super/city/district)
+    // only ever sees issues inside their own administrative scope, and a scoped
+    // admin with no usable scope never observes anything (404).
+    const scopedQuery = applyIssueScope(req.user, query);
+    if (scopedQuery === null) {
+      return fail(res, 404, "NOT_FOUND", "Issue not found");
     }
 
-    const issue = await Issue.findOne(query).lean();
+    const issue = await Issue.findOne(scopedQuery).lean();
 
     if (!issue) {
       return fail(res, 404, "NOT_FOUND", "Issue not found");
@@ -306,6 +291,15 @@ const createIssue = async (req, res, next) => {
       isSafetyHazard,
     });
 
+    // Server-side geo-routing into the administrative tier: zone boundary →
+    // nearest zone → pincode (state/city) → unrouted queue. The reporter never
+    // chooses their tier; the client only supplies coords + pincode.
+    const routing = await routeIssueToTier({
+      pincode: issuePincode,
+      longitude,
+      latitude,
+    });
+
     // The 3-digit suffix is random (readable human IDs); on the rare collision
     // with an existing ticketId, retry once with a fresh suffix.
     const makeTicketId = () =>
@@ -324,6 +318,12 @@ const createIssue = async (req, res, next) => {
           department: department || "PWD / Roads",
           locationName: locationName || "Main Road, Ranchi",
           pincode: issuePincode,
+          state: routing.state,
+          stateCode: routing.stateCode,
+          city: routing.city,
+          cityId: routing.cityId,
+          zoneId: routing.zoneId,
+          routingStatus: routing.routingStatus,
           location: {
             type: "Point",
             coordinates: [parseFloat(longitude), parseFloat(latitude)],
@@ -495,7 +495,7 @@ const updateIssueStatus = async (req, res, next) => {
       return fail(res, 404, "NOT_FOUND", "Issue not found");
     }
 
-    const isAdmin = role === "district_admin" || role === "city_admin";
+    const isAdmin = ADMIN_ROLES.includes(role);
     const isReporter = String(issue.reportedBy?.userId || "") === String(req.user.id);
 
     if (isAdmin) {
@@ -532,6 +532,23 @@ const updateIssueStatus = async (req, res, next) => {
 
     const oldStatus = issue.status;
     const wasVerified = issue.status === "Verified/Closed";
+
+    // Reopen accounting (Phase 2 escalation): every citizen reopen from
+    // Resolved counts; crossing the threshold escalates to the City Admin on
+    // the spot (idempotent — level never decreases).
+    const isReopen =
+      oldStatus === "Resolved" &&
+      (status === "Reported" || status === "In Progress");
+    if (isReopen) {
+      issue.reopenCount = (issue.reopenCount || 0) + 1;
+    }
+
+    // Any administrative mutation refreshes lastAdminActionAt so the
+    // city-no-action escalation rule has a truthful clock.
+    if (isAdmin) {
+      issue.lastAdminActionAt = new Date();
+    }
+
     issue.status = status;
     issue.timeline.push({
       status,
@@ -551,6 +568,17 @@ const updateIssueStatus = async (req, res, next) => {
     });
 
     await issue.save();
+
+    // Reopen-threshold escalation (Phase 2): reopenCount >= ZONE_REOPEN_THRESHOLD
+    // routes a still-zone-owned issue to the City Admin immediately, instead of
+    // waiting for the hourly cron.
+    if (isReopen && !isAdmin) {
+      const cfg = await getEscalationConfig();
+      const decision = decideEscalation(issue, cfg);
+      if (decision) {
+        await applyEscalation(issue, decision, req.app.get("socketio"));
+      }
+    }
 
     // Points + verified count fire only on the reporter's verify transition.
     if (!isAdmin && status === "Verified/Closed" && !wasVerified) {
@@ -612,6 +640,7 @@ const assignWorker = async (req, res, next) => {
 
     const previousWorker = issue.assignedWorker?.name || "Unassigned";
 
+    issue.lastAdminActionAt = new Date();
     issue.assignedWorker = {
       name: worker ? worker.name : workerName,
       contact: worker ? worker.contact : workerContact || "",

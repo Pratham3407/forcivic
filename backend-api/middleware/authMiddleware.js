@@ -1,28 +1,92 @@
 const jwt = require('jsonwebtoken');
+const User = require('../models/User');
+const Admin = require('../models/Admin');
+const Worker = require('../models/Worker');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'forcivic_jwt_secret_dev_2026';
 
-const protect = (req, res, next) => {
-  let token;
+// Role -> account collection. Every JWT must resolve to a live account whose
+// `isActive` is true and whose `tokenVersion` matches the token's `v` claim —
+// otherwise the request is refused. This is what makes role-scope revocations
+// and account deactivation (Phase 2 RBAC) actually take effect.
+const ACCOUNT_MODELS = {
+  civilian: User,
+  super_admin: Admin,
+  city_admin: Admin,
+  district_admin: Admin,
+  worker: Worker,
+};
 
+const escalate = (res, status, code, message) => {
+  res.status(status);
+  const err = new Error(message);
+  err.code = code;
+  return err;
+};
+
+async function loadAccount(role, id) {
+  const Model = ACCOUNT_MODELS[role];
+  if (!Model || !id) return null;
+  return Model.findById(id).lean();
+}
+
+const protect = async (req, res, next) => {
+  let token;
   if (
     req.headers.authorization &&
     req.headers.authorization.startsWith('Bearer')
   ) {
-    try {
-      token = req.headers.authorization.split(' ')[1];
-      const decoded = jwt.verify(token, JWT_SECRET);
-      req.user = decoded;
-      return next();
-    } catch (error) {
-      res.status(401);
-      return next(new Error('Not authorized, token failed'));
-    }
+    token = req.headers.authorization.split(' ')[1];
+  }
+  if (!token) {
+    return next(escalate(res, 401, 'NO_TOKEN', 'Not authorized, no token provided'));
   }
 
-  if (!token) {
-    res.status(401);
-    return next(new Error('Not authorized, no token provided'));
+  try {
+    const decoded = jwt.verify(token, JWT_SECRET);
+    const account = await loadAccount(decoded.role, decoded.id);
+
+    if (!account) {
+      return next(escalate(res, 401, 'ACCOUNT_NOT_FOUND', 'Authenticated account no longer exists'));
+    }
+    if (account.isActive === false) {
+      return next(escalate(res, 401, 'ACCOUNT_DISABLED', 'This account has been deactivated. Contact the state admin.'));
+    }
+    if ((decoded.v ?? 0) !== (account.tokenVersion ?? 1)) {
+      return next(escalate(res, 401, 'SESSION_EXPIRED', 'Session is no longer valid. Please log in again.'));
+    }
+
+    req.user = {
+      id: decoded.id,
+      contact: decoded.contact,
+      email: decoded.email,
+      workerId: decoded.workerId,
+      role: decoded.role,
+      department: decoded.department,
+      pincode: decoded.pincode,
+      // Scope fields come from the live account (never stale token claims) so a
+      // scope reassignment takes effect immediately without waiting for expiry.
+      stateCode: account.stateCode || decoded.stateCode || '',
+      cityId: account.cityId || null,
+      zoneId: account.zoneId || null,
+      isActive: account.isActive,
+      tokenVersion: account.tokenVersion,
+    };
+
+    // Legacy backstop: district admins whose scope is still a raw GeoJSON
+    // polygon string in assignedArea (pre-Phase-2 zone seeds).
+    if (decoded.role === 'district_admin' && account.assignedArea && String(account.assignedArea).startsWith('{')) {
+      try {
+        req.user.assignedAreaGeo = JSON.parse(account.assignedArea);
+      } catch {
+        // ignore malformed polygons; scope falls back to zoneId only
+      }
+    }
+
+    return next();
+  } catch (error) {
+    if (error.code) return next(error);
+    return next(escalate(res, 401, 'INVALID_TOKEN', 'Not authorized, token failed'));
   }
 };
 
@@ -33,7 +97,18 @@ const optionalProtect = (req, res, next) => {
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
     try {
       const decoded = jwt.verify(req.headers.authorization.split(' ')[1], JWT_SECRET);
-      req.user = decoded;
+      req.user = {
+        id: decoded.id,
+        contact: decoded.contact,
+        email: decoded.email,
+        workerId: decoded.workerId,
+        role: decoded.role,
+        department: decoded.department,
+        pincode: decoded.pincode,
+        stateCode: decoded.stateCode || '',
+        cityId: decoded.cityId || null,
+        zoneId: decoded.zoneId || null,
+      };
     } catch (error) {
       // ignore invalid/expired token on optional routes
     }

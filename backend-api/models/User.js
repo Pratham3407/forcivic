@@ -5,6 +5,8 @@ const UserSchema = new mongoose.Schema(
     name: { type: String, required: true, trim: true },
     contact: { type: String, required: true, unique: true, trim: true },
     role: { type: String, enum: ['civilian'], default: 'civilian' },
+    isActive: { type: Boolean, default: true },
+    tokenVersion: { type: Number, default: 1 },
     pincode: { type: String, default: '', trim: true },
     district: { type: String, default: 'Ranchi' },
     state: { type: String, default: 'Jharkhand' },
