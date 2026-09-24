@@ -182,10 +182,6 @@ class AdminApiService {
     });
   }
 
-  async getIssueStats() {
-    return this.request('/issues/stats');
-  }
-
   // Workers
   async getWorkers(params = {}) {
     const query = new URLSearchParams();
@@ -238,10 +234,6 @@ class AdminApiService {
     return this.request(`/admins${queryString ? `?${queryString}` : ''}`);
   }
 
-  async getAdminById(id) {
-    return this.request(`/admins/${id}`);
-  }
-
   async createAdmin(adminData) {
     return this.request('/admins', {
       method: 'POST',
@@ -262,48 +254,9 @@ class AdminApiService {
     });
   }
 
-  // Departments
-  async getDepartments() {
-    return this.request('/departments');
-  }
-
-  async getDepartmentById(id) {
-    return this.request(`/departments/${id}`);
-  }
-
   // Analytics
   async getDashboardAnalytics() {
     return this.request('/analytics/dashboard');
-  }
-
-  async getIssueTrends(params = {}) {
-    const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') {
-        query.append(key, value);
-      }
-    });
-    const queryString = query.toString();
-    return this.request(`/analytics/issues/trends${queryString ? `?${queryString}` : ''}`);
-  }
-
-  async getDepartmentPerformance() {
-    return this.request('/analytics/departments/performance');
-  }
-
-  async getWorkerPerformance() {
-    return this.request('/analytics/workers/performance');
-  }
-
-  async getSlaMetrics(params = {}) {
-    const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') {
-        query.append(key, value);
-      }
-    });
-    const queryString = query.toString();
-    return this.request(`/analytics/sla${queryString ? `?${queryString}` : ''}`);
   }
 
   // Notifications
