@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Switch, Image, Alert, ActivityIndicator, Animated, Platform } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Switch, Image, Alert, ActivityIndicator, Animated, Platform, Linking } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { getThumbnailAsync } from 'expo-video-thumbnails';
 import MapView from '../components/MapViewShim';
@@ -13,15 +13,11 @@ import { api } from '../services/api';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
 import { localizedTimeAgo } from '../utils/feedUtils';
+import { MAX_VIDEO_SECONDS, compressImage, isVideoAsset, toMediaEntry } from '../utils/mediaUtils';
 
 const MAX_MEDIA = MEDIA_LIMITS?.MAX_FILES || 6;
 const TOTAL_STEPS = 5;
 const IS_WEB = Platform.OS === 'web';
-
-function isVideoAsset(asset) {
-  const mime = asset?.mimeType || '';
-  return mime.startsWith('video') || /\.(mp4|mov|webm)$/i.test(asset?.fileName || asset?.uri || '');
-}
 
 // Local (pre-upload) video preview: generates a real frame thumbnail from the
 // picked video file via expo-video-thumbnails, so the tile is never a generic
@@ -188,49 +184,143 @@ export default function ReportIssueScreen({
     };
   }, [coordinates, locationName]);
 
-  const addPickedAssets = (assets) => {
+  // Recover a capture whose activity was killed mid-recording (Android). The
+  // picker result is delivered on relaunch via getPendingResultAsync, so the
+  // wizard no longer silently loses the evidence.
+  useEffect(() => {
+    if (IS_WEB) return undefined;
+    let active = true;
+    (async () => {
+      try {
+        const pending = await ImagePicker.getPendingResultAsync();
+        if (active && pending && !pending.canceled && pending.assets && pending.assets.length > 0) {
+          await addPickedAssets(pending.assets);
+        }
+      } catch {}
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const addPickedAssets = async (assets) => {
     if (!assets || assets.length === 0) return;
+    let prepared = [];
+    for (const a of assets) {
+      if (isVideoAsset(a) || IS_WEB) {
+        prepared.push(toMediaEntry(a));
+      } else {
+        const compressed = await compressImage(a.uri, { fileName: a.fileName || 'evidence.jpg' });
+        prepared.push(compressed || toMediaEntry(a));
+      }
+    }
     setMedia((prev) => {
       const remaining = MAX_MEDIA - prev.length;
       if (remaining <= 0) {
         Alert.alert(t('common.error'), t('report.maxFilesReached', { max: MAX_MEDIA }));
         return prev;
       }
-      const add = assets.slice(0, remaining).map((a) => ({
-        uri: a.uri,
-        fileName: a.fileName || (isVideoAsset(a) ? 'evidence.mp4' : 'evidence.jpg'),
-        mimeType: a.mimeType || (isVideoAsset(a) ? 'video/mp4' : 'image/jpeg'),
-      }));
-      if (assets.length > remaining) {
+      const add = prepared.slice(0, remaining);
+      if (prepared.length > remaining) {
         Alert.alert(t('common.error'), t('report.maxFilesReached', { max: MAX_MEDIA }));
       }
       return [...prev, ...add];
     });
   };
 
-  const pickFromLibrary = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaType.All,
-      allowsMultipleSelection: true,
-      selectionLimit: MAX_MEDIA,
-      quality: 0.7,
-    });
-    if (!res.canceled) addPickedAssets(res.assets);
+  const promptPermission = (perm, kind) => {
+    const title = kind === 'camera' ? t('report.cameraPermissionTitle') : t('report.libraryPermissionTitle');
+    const body = kind === 'camera' ? t('report.cameraPermissionDenied') : t('report.libraryPermissionDenied');
+    if (perm.canAskAgain) {
+      Alert.alert(title, t('report.permissionRequired'));
+    } else {
+      Alert.alert(title, body, [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('report.openSettings'), onPress: () => Linking.openSettings() },
+      ]);
+    }
+  };
+
+  const ensureCameraPermission = async () => {
+    if (IS_WEB) return true;
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (perm.granted) return true;
+    promptPermission(perm, 'camera');
+    return false;
+  };
+
+  const ensureLibraryPermission = async () => {
+    if (IS_WEB) return true;
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (perm.granted) return true;
+    promptPermission(perm, 'library');
+    return false;
+  };
+
+  // A picker rejection must never be silent — the pre-fix app swallowed every
+  // rejection and rendered all three capture buttons "dead".
+  const handlePickerError = (err) => {
+    const message =
+      err?.code === 'ERR_CAMERA_UNAVAILABLE' || err?.code === 'ERR_CAMERA_CANNOT_BE_OPENED'
+        ? t('report.cameraOpenError')
+        : err?.message || t('report.mediaActionFailed');
+    Alert.alert(t('common.error'), message);
+  };
+
+  const pickFromLibrary = async (mediaTypes = ImagePicker.MediaType.All) => {
+    const allowed = await ensureLibraryPermission();
+    if (!allowed) return;
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync({
+        mediaTypes,
+        allowsMultipleSelection: true,
+        selectionLimit: MAX_MEDIA,
+        quality: 0.7,
+      });
+      if (!res.canceled) await addPickedAssets(res.assets);
+    } catch (err) {
+      handlePickerError(err);
+    }
   };
 
   const takePhoto = async () => {
-    const res = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaType.Images,
-      quality: 0.7,
-    });
-    if (!res.canceled) addPickedAssets(res.assets);
+    // Browsers have no reliable programmatic camera UI — web pickers can't
+    // guarantee a capture source, so fall back to the gallery input.
+    if (IS_WEB) {
+      await pickFromLibrary(ImagePicker.MediaType.Images);
+      return;
+    }
+    const allowed = await ensureCameraPermission();
+    if (!allowed) return;
+    try {
+      const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaType.Images,
+        quality: 0.7,
+      });
+      if (!res.canceled) await addPickedAssets(res.assets);
+    } catch (err) {
+      handlePickerError(err);
+    }
   };
 
   const recordVideo = async () => {
-    const res = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaType.Videos,
-    });
-    if (!res.canceled) addPickedAssets(res.assets);
+    if (IS_WEB) {
+      await pickFromLibrary(ImagePicker.MediaType.Videos);
+      return;
+    }
+    const allowed = await ensureCameraPermission();
+    if (!allowed) return;
+    try {
+      const res = await ImagePicker.launchCameraAsync({
+        mediaTypes: ImagePicker.MediaType.Videos,
+        videoMaxDuration: MAX_VIDEO_SECONDS,
+        quality: 0.7,
+      });
+      if (!res.canceled) await addPickedAssets(res.assets);
+    } catch (err) {
+      handlePickerError(err);
+    }
   };
 
   const removeMedia = (index) => setMedia((prev) => prev.filter((_, i) => i !== index));
@@ -304,7 +394,14 @@ export default function ReportIssueScreen({
       } catch (err) {
         setUploading(false);
         setSubmitting(false);
-        Alert.alert(t('common.error'), err?.message || 'Evidence upload failed.');
+        const code = err?.code;
+        const message =
+          code === 'FILE_TOO_LARGE'
+            ? t('report.mediaTooLarge')
+            : code === 'INVALID_MEDIA_TYPE'
+            ? t('report.mediaInvalidType')
+            : err?.message || 'Evidence upload failed.';
+        Alert.alert(t('common.error'), message);
         return;
       } finally {
         setUploadDone(media.length);
@@ -465,14 +562,14 @@ export default function ReportIssueScreen({
             </View>
 
             <View style={styles.captureRow}>
-              <TouchableOpacity style={styles.captureSide} onPress={pickFromLibrary} activeOpacity={0.7}>
+              <TouchableOpacity style={styles.captureSide} onPress={pickFromLibrary} activeOpacity={0.7} accessibilityLabel={t('report.chooseFromLibrary')}>
                 <Icon name="photo_library" size={22} color={COLORS.onSurfaceVariant} />
                 <Text style={styles.captureLabel}>{t('report.chooseFromLibrary')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.shutter} onPress={takePhoto} activeOpacity={0.85}>
+              <TouchableOpacity style={styles.shutter} onPress={takePhoto} activeOpacity={0.85} accessibilityLabel={t('report.takePhoto')}>
                 <View style={styles.shutterInner} />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.captureSide} onPress={recordVideo} activeOpacity={0.7}>
+              <TouchableOpacity style={styles.captureSide} onPress={recordVideo} activeOpacity={0.7} accessibilityLabel={t('report.takeVideo')}>
                 <Icon name="videocam" size={22} color={COLORS.onSurfaceVariant} />
                 <Text style={styles.captureLabel}>{t('report.takeVideo')}</Text>
               </TouchableOpacity>

@@ -242,7 +242,40 @@ OTP_REQUEST_WINDOW_MINUTES=10
  
 ## 13. Context Log (append-only — newest entry on top)
 
-### [2026-09-20 00:00] - Codex - Citizen resolution notifications clarified
+### [2026-09-24] — opencode — Camera/evidence flow fixed end-to-end (root cause: no permission request + silent picker failures) + Jest test harness for mobile
+
+**User-reported:** on the report flow's Media step, gallery, record-video, and camera taps all "do nothing"; nothing ever opens. User confirmed running in **Expo Go (Play Store build)**, so the camera native module IS present — the pickers were being launched but **rejecting/cancelling silently**.
+
+**Root cause (verified by static evidence):** `ReportIssueScreen.js` called `launchCameraAsync`/`launchImageLibraryAsync` with **no permission request** (`requestCameraPermissionsAsync`/`requestMediaLibraryPermissionsAsync` were never called), **no try/catch** (a rejection = silent no-op), and no feedback surfaced. On Android with camera denied (or media-library denied on ≤12), the picker rejects instantly → looks exactly like "buttons do nothing." Secondary issues fixed in the same pass: photos >5 MB hit the backend's `413 FILE_TOO_LARGE` with no explanation; `ImagePicker.getPendingResultAsync` was never recovered (system-camera apps kill the JS context on Android); no video-length cap; the step-1 "viewfinder" was a static mock-up that users mistook for a broken live preview. Diagnostics ruled out version mismatch: `npx expo install --check` → up to date; `npx expo-doctor` → **18/18 passes**.
+
+**Done (`mobile-app/`):**
+1. **Permissions-first capture.** `takePhoto`/`recordVideo`/`pickFromLibrary` now request camera or media-library permission before launching the picker. Permanent denial (`canAskAgain:false`) → localized Alert with an **Open Settings** button (`Linking.openSettings`), never silent. Web falls back to the gallery picker (`MediaType.Images`/`.Videos`) — no native camera on web.
+2. **Error surfacing.** All three handlers wrapped in try/catch; `ERR_CAMERA_UNAVAILABLE`/`ERR_CAMERA_CANNOT_BE_OPENED` → `report.cameraOpenError`, anything else → `report.mediaActionFailed` localized alerts. Cancel (`canceled:true`) adds nothing; `Next Step` stays disabled.
+3. **Compression (kills the 413).** New `src/utils/mediaUtils.js`: `MAX_PHOTO_WIDTH=1280`, `MAX_PHOTO_QUALITY=0.6`, `MAX_VIDEO_SECONDS=60`, `isVideoAsset`, `compressImage(...)` (downscales >1280 via `expo-image-manipulator ~14.0.8`, re-encodes smaller photos, no-op on web, failure → null so the caller keeps the original), `toMediaEntry(a)`.
+4. **Pending-result recovery.** Mount effect calls `ImagePicker.getPendingResultAsync()` (non-web) and replays any recovered assets through the same `addPickedAssets` path — after the OS camera returns, taps made while JS was suspended are still delivered. `videoMaxDuration: MAX_VIDEO_SECONDS` caps long recordings at the picker.
+5. **Honest framing guide.** Step-1 viewfinder is NOT a preview (still the OS camera on shutter tap — per user decision, no in-app camera lib); its caption changed to "Framing guide — the system camera opens when you tap the shutter." in en/hi/gu.
+6. **i18n + a11y.** 11 new keys ×3 (en/hi/gu parity kept): `mediaTooLarge`, `mediaInvalidType`, `cameraPermissionTitle`, `cameraPermissionDenied`, `libraryPermissionTitle`, `libraryPermissionDenied`, `permissionRequired`, `openSettings`, `cameraOpenError`, `mediaActionFailed`; `report.takePhoto`/`takeVideo`/`chooseFromLibrary` now also set as `accessibilityLabel` on the shutter + side buttons (fixes the unlabeled shutter — it had no text child at all).
+7. **Backend mapping.** `handleSubmit` catch maps `FILE_TOO_LARGE` → `mediaTooLarge`, `INVALID_MEDIA_TYPE` → `mediaInvalidType` (was raw server text).
+
+**Test harness (new, `mobile-app/`):**
+- Installed `jest-expo ~54.0.18`, `jest ^29.7.0`, `@testing-library/react-native ^14.0.1`, `react-test-renderer ^19.1.0` (+ explicit `expo-constants ~18.0.14` — it was only nested under `expo/` and broke Jest resolution). `jest` config in package.json (preset `jest-expo`, `setupFilesAfterEnv`, `__tests__/**/*.test.js`); `jest.setup.js` sets `IS_REACT_ACT_ENVIRONMENT` and filters the one known-cross-package `act(...)` environment warning (React 19 + RNTL v14 nested reconciler timing; the flag is provably `true` after setup).
+- `__tests__/mediaUtils.test.js`: isVideoAsset / toMediaEntry / compressImage (downscale, re-encode, web no-op, failure falls back to original) / `MAX_VIDEO_SECONDS=60`.
+- `__tests__/ReportIssueScreen.media.test.js` (7 cases): permanent camera denial → Open Settings alert, never launches picker; can-ask-again → prompt shown; picker rejection surfaced as localized alert; captured photo compressed before adding; cancel adds nothing + Next Step stays disabled; `getPendingResultAsync` assets reclaimed; library permission requested before gallery picker. RNTL v14 note: `render()` is **async** (must `await`) and expose queries via global `screen`.
+- **Verification: `npx jest --ci` → 2 suites / 17 tests, all pass, exit 0.** `expo export --platform android` clean (2.24 MB hbc) and `--platform web` clean (914 kB, index.html) — both bundles build with the new code.
+
+**Decisions:**
+- Camera stays the **OS camera** via `expo-image-picker` (no expo-camera/in-app preview; per user). Combo fix = request permissions + openSettings on perma-deny + try/catch + getPendingResultAsync + >1280px/0.6 JPEG compression + 60s video cap + localized `FILE_TOO_LARGE`/`INVALID_MEDIA_TYPE` mapping + honest "framing guide" copy.
+- No client-side video compression: picker-level `videoMaxDuration: 60` + the backend's 50 MB video cap are the guardrails (uploading a <60s video over videoMaxDuration isn't possible via picker).
+- Step-1 `cameraCenterHint` text now reads as a framing guide (was "Center the issue in the frame." which implied a live preview).
+- New mobile deps are additive (expo-image-manipulator, expo-constants, jest tooling); prod bundle size +~0 bytes for the manifest change only.
+
+**Checklist updates:** none (§6 unchanged; camera fix was a repair to an already-checked baseline item).
+
+**Open issues / blockers:**
+- **Hardware confirmation pending (this machine can't do it):** user to run the device checklist — Expo Go: `Settings → Apps → Expo Go → Permissions` (Camera + Storage), then, on a tap, watch the **Metro console** for the failure line, then retest all three buttons after this fix. Results reported under "not verified" until done.
+- Two `forcivic_*` reference folders and a second `AGENTS.md` were asserted in a prior audit but **do not exist on disk** — recorded as contradiction-log items; never recreate them.
+
+**Next suggested step:** Phase 2 — multi-state/multi-city domain + RBAC (roles `super_admin`/`city_admin`/`district_admin`/`worker`/`civilian`, `scopeFilter` server-side, State/City/Zone models, escalation defaults) — per user priority on this branch (`feature/multi-state-multicity`).
 
 **Did:**
 - Added explicit notification types for the fix-review flow: `resolution_submitted`, `resolution_approved`, and `resolution_reopened`.
