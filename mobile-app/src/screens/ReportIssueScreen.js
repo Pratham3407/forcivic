@@ -562,14 +562,19 @@ export default function ReportIssueScreen({
             </View>
 
             <View style={styles.captureRow}>
-              <TouchableOpacity style={styles.captureSide} onPress={pickFromLibrary} activeOpacity={0.7} accessibilityLabel={t('report.chooseFromLibrary')}>
+              {/* The capture handlers are async; wrapping the call (instead of
+                  passing the fn directly) keeps their returned Promise out of
+                  RN's responder system — otherwise the returned value combined
+                  with the native camera suspending JS mid-press triggers the
+                  "synthetic event reused" pooling warnings on resume. */}
+              <TouchableOpacity style={styles.captureSide} onPress={() => pickFromLibrary()} activeOpacity={0.7} accessibilityLabel={t('report.chooseFromLibrary')}>
                 <Icon name="photo_library" size={22} color={COLORS.onSurfaceVariant} />
                 <Text style={styles.captureLabel}>{t('report.chooseFromLibrary')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.shutter} onPress={takePhoto} activeOpacity={0.85} accessibilityLabel={t('report.takePhoto')}>
+              <TouchableOpacity style={styles.shutter} onPress={() => takePhoto()} activeOpacity={0.85} accessibilityLabel={t('report.takePhoto')}>
                 <View style={styles.shutterInner} />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.captureSide} onPress={recordVideo} activeOpacity={0.7} accessibilityLabel={t('report.takeVideo')}>
+              <TouchableOpacity style={styles.captureSide} onPress={() => recordVideo()} activeOpacity={0.7} accessibilityLabel={t('report.takeVideo')}>
                 <Icon name="videocam" size={22} color={COLORS.onSurfaceVariant} />
                 <Text style={styles.captureLabel}>{t('report.takeVideo')}</Text>
               </TouchableOpacity>
