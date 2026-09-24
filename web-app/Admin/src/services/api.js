@@ -120,15 +120,30 @@ class AdminApiService {
     }
   }
 
-  // Authentication
-  async adminLogin(email, password) {
+  // Authentication. Admin identifier may be an email or an adminId
+  // (legacy district-admin accounts) — the backend accepts either.
+  async adminLogin(identifier, password) {
+    const isEmail = String(identifier).includes('@');
     const data = await this.request('/auth/admin-login', {
       method: 'POST',
-      body: { email, password },
+      body: isEmail
+        ? { email: identifier, password }
+        : { adminId: identifier, password },
     });
 
     this.setToken(data.token);
     this.setAdmin(data.admin);
+    return data;
+  }
+
+  async workerLogin(workerId, password) {
+    const data = await this.request('/auth/worker-login', {
+      method: 'POST',
+      body: { workerId, password },
+    });
+
+    this.setToken(data.token);
+    this.setAdmin(data.worker);
     return data;
   }
 

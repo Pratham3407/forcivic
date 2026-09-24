@@ -10,6 +10,7 @@ const { applyIssueScope, ADMIN_ROLES } = require("../utils/scope");
 const { routeIssueToTier } = require("../utils/issueRouting");
 const { decideEscalation, getEscalationConfig } = require("../utils/escalation");
 const { applyEscalation } = require("../cron/slaChecker");
+const { logAudit } = require("../utils/audit");
 
 const MAX_MEDIA_FILES = MEDIA_LIMITS.MAX_FILES;
 
@@ -604,6 +605,18 @@ const updateIssueStatus = async (req, res, next) => {
       io.emit("issue_status_updated", issue);
     }
 
+    logAudit({
+      req,
+      action: "issue.status_changed",
+      entityType: "Issue",
+      entityId: issue._id,
+      before: { status: oldStatus },
+      after: { status },
+      note: isReopen
+        ? `Citizen reopen #${issue.reopenCount} (${oldStatus} -> ${status})`
+        : `Status changed from "${oldStatus}" to "${status}"`,
+    });
+
     res.json(issue);
   } catch (error) {
     next(error);
@@ -694,6 +707,16 @@ const assignWorker = async (req, res, next) => {
     if (io) {
       io.emit("issue_status_updated", issue);
     }
+
+    logAudit({
+      req,
+      action: "issue.worker_assigned",
+      entityType: "Issue",
+      entityId: issue._id,
+      before: { worker: previousWorker },
+      after: { worker: issue.assignedWorker.name },
+      note: `Assignment by ${req.user.role}`,
+    });
 
     res.json(issue);
   } catch (error) {

@@ -1,13 +1,16 @@
 import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
 import './Layout.css';
 
 export default function Layout({ children }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const { pathname } = useLocation();
-  const currentUser = api.getAdmin();
-  const isSuperAdmin = currentUser?.role === 'city_admin';
+  const { user } = useAuth();
+  const role = user?.role;
+  const isSuperAdmin = role === 'super_admin';
+  const canApprove = role === 'super_admin' || role === 'city_admin';
 
   const navItems = [
     { path: '/', label: 'Dashboard', icon: 'dashboard' },
@@ -16,10 +19,14 @@ export default function Layout({ children }) {
     { path: '/workers', label: 'Workforce', icon: 'engineering' },
   ];
 
+  // Backend route guards: /admins CRUD is super_admin-only, so zone management
+  // (which provisions district admins) and system settings must stay behind it.
   if (isSuperAdmin) {
     navItems.push({ path: '/zone-management', label: 'City Zone Management', icon: 'admin_panel_settings' });
-    navItems.push({ path: '/approvals', label: 'Approvals', icon: 'fact_check' });
     navItems.push({ path: '/settings', label: 'Settings', icon: 'settings' });
+  }
+  if (canApprove) {
+    navItems.push({ path: '/approvals', label: 'Approvals', icon: 'fact_check' });
   }
 
   const handleLogout = (e) => {

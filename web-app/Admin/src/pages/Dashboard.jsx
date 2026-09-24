@@ -170,7 +170,7 @@ export default function Dashboard() {
         activeWorkers: {
           value: workersData?.length || 0,
           change: 'Live',
-          units: workersData?.filter(w => w.status === 'AVAILABLE' || w.status === 'BUSY').length || 0,
+          units: workersData?.filter(w => w.status === 'active').length || 0,
           sparkline: generateSparkline(50),
         },
       });
@@ -232,7 +232,6 @@ export default function Dashboard() {
     } catch (err) {
       console.error('Dashboard fetch error:', err);
       setError(err instanceof AdminApiError ? err.message : 'Failed to load dashboard data');
-      // Keep mock data as fallback
     } finally {
       setLoading(false);
     }

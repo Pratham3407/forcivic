@@ -249,6 +249,35 @@ OTP_REQUEST_WINDOW_MINUTES=10
  
 ## 13. Context Log (append-only — newest entry on top)
 
+### [2026-09-24] — opencode — Phase 3: AuditLog governance trail wired into every mutating controller + admin-portal live wiring (JWT login, worker login, role-correct gating, Dashboard mock removed). All live-verified against the running :5000 backend + Atlas.
+
+**Did (3A — AuditLog, `backend-api/`):**
+1. **New `utils/audit.js`** (`logAudit`): best-effort, never throws; derives `actorId`/`actorRole` from `req.user` and `ip` from `x-forwarded-for`/`socket.remoteAddress`; writes one `AuditLog` row (`actor, actorRole, action, entityType, entityId, before/after, note, ip`).
+2. **Wiring:** `issueController.js` → `issue.status_changed` in `updateIssueStatus` (before/after status, reopen-aware note `Citizen reopen #n (old -> new)`) and `issue.worker_assigned` in `assignWorker` (worker before/after); `adminController.js` → `admin.created` (post-create snapshot) / `admin.updated` (true **pre-mutation** `beforeSnapshot`) / `admin.deleted`; `workerController.js` → `worker.created` (scope-inherited note) / `worker.updated` (pre-mutation snapshot) / `worker.deleted`; `cron/slaChecker.js` → `issue.escalated` in `applyEscalation` (system actor, old/new level) and `issue.sla_breached` in the cron breach pass.
+3. **Bug found via live `verify-suite.js` (real 500 "issue is not defined"):** a misplaced edit had overwritten `createIssue`'s ending with `updateIssueStatus`'s `res.json(issue)` block (references to `issue`/`oldStatus`/`status` that don't exist in createIssue scope), breaking every create-based check downstream. Fixed by restoring createIssue's `io.emit("new_issue")` + `res.status(201).json(newIssue)` ending and applying the `issue.status_changed` audit to the correct handler (diff verified against `git HEAD`). **`node --check` clean; verify-suite re-ran → 50/51.**
+4. **Live smoke:** `logAudit` row persisted on Atlas (`smoke.audit_write`, then cleaned up); a real **`issue.escalated` AuditLog row appeared from the running server** (proof the escalation path writes the governance trail); escalation decision pass ran clean against 18 open issues (0 pending escalations).
+
+**Did (3B — admin-portal live wiring, `web-app/Admin/`):**
+- `services/api.js`: `adminLogin(identifier, password)` now sends `{email}` or `{adminId}` depending on whether the identifier contains `@` (backend supports both — legacy district admins log in by Admin ID, Phase-2 admins by email); new `workerLogin(workerId, password)` → `/auth/worker-login`, stores `data.worker` as the session user.
+- `context/AuthContext.jsx`: `login()` param renamed to identifier; new `loginWorker()`; `initAuth` now **validates the cached token** with a light scoped `getIssues({limit:1})` read before restoring the session (bad/revoked token → auto-logout, no phantom session).
+- `pages/Login.jsx`: switched from raw `fetch("http://localhost:5000"...)` + `localStorage` + `window.location.href="/"` reload hack to the context (`login`/`loginWorker`) + `useNavigate`; field relabeled "Email / Admin ID" (placeholder `name@forlok.gov.in`), worker tab "Worker ID" (`WRK-2026-0001`); respects `VITE_API_BASE_URL` via the service.
+- `components/Layout.jsx`: privileged nav gated on the **correct** backend roles — `zone-management` + `settings` only for `super_admin` (those routes are `authorize('super_admin')`), `approvals` for `super_admin`/`city_admin` (was gated on `city_admin` only). Reads user reactively via `useAuth()` instead of non-reactive `api.getAdmin()`.
+- `pages/Dashboard.jsx`: active-worker "units" count now matches the backend status value (`w.status === 'active'` — backend uses `active|on_leave|left`, not `AVAILABLE/BUSY`); removed the stale "Keep mock data as fallback" comment (no mock fallback remains).
+- **Verified:** `npm run build` clean (vite 8, 96 modules). **Live e2e against :5000:** provisioned a JH `super_admin` fixture (`phase3.super@forlok.test`), then proved the whole portal contract: admin login by email **and** by adminId → 200; scoped issue feed → array; `POST /admins` (district_admin) → 201 + **`admin.created` AuditLog row**; `getAdmins?role=district_admin` lists it; `POST /workers` (scope inherited from zone admin) → 201; worker-login by workerId → 200; worker token only ever sees its own-scope issues (data has many `zoneId:null` rows, so a zone-less worker legitimately sees those — cross-scope data never leaks).
+- Manual portal creds for the user (fixtures live in Atlas): super `phase3.super@forlok.test` / `Phase3Super#2026`, zone `phase3.zone1@forlok.test` / `Phase3Zone#2026`, worker `WRK-2026-2780` / `Phase3Worker#2026`.
+
+**Decisions:** the governance trail is best-effort (never fails the primary mutation). Audit snapshot for updates is taken **before** the mutation (diff-able). `Settings.jsx` stays localStorage-only — there is no `/settings` API (escalation config is env/`Setting`-driven), wiring it would be a new feature, out of Phase-3 scope. Login identifier auto-detection (email vs adminId) keeps both account vintages working without separate fields.
+
+**Checklist updates:** §5 AuditLog row updated (was "model exists; controller wiring staged" → now wired). No §6 boxes changed.
+
+**Open issues / blockers:**
+- verify-suite 1 known failure is **test-data accumulation, not a bug**: the leaderboard top-10 (limit) is saturated with 25-pt "User B" rows from repeated runs, pushing the fresh B out; assertion intentionally left strict.
+- Settings page still localStorage-only (no backend `/settings` endpoint exists).
+- Physical-device camera checklist from Phase 1 still "not verified" on the user's machine.
+- Backend left running detached on :5000 (Atlas, cloudinary mode) with the Phase-3 code.
+
+**Next suggested step:** Phase 4 — replacement (untested deletion) review of `mobile-app/dist-android/*`, `web-app/Admin/src/utils/helpers.js`, and the 16 unused `web-app/Admin/src/services/api.js` methods; then Phase 5 cleanup.
+
 ### [2026-09-24] — opencode — Phase 2: multi-state/multi-city domain + RBAC (super_admin/city_admin/district_admin/worker/civilian), server-side scopeFilter, geo routing into Zones, escalation engine, hardened DB-backed auth, seed/backfill + tests green
 
 **Did (major):**

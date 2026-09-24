@@ -31,7 +31,10 @@ Body: `{ contact: "+91 98351 90214", otp: "123456", name?, pincode?, district?, 
 - Rate-limited per IP (15/5min).
 
 ### POST `/auth/admin-login` — rate-limited (20/5min/IP)
-Body: `{ email, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `super_admin`|`city_admin`|`district_admin`; response also carries the account's scope: `stateCode`/`cityId`/`zoneId`, plus `isActive`). Password verified against bcrypt hash. **There are no default credentials** — the only seeded admin is the env-driven super admin from `SEED_SUPER_ADMIN_EMAIL`/`SEED_SUPER_ADMIN_PASSWORD` (see `seedData.js`); admin accounts are otherwise provisioned via the admin routes. A deactivated account (`isActive:false`) is refused with `401 ACCOUNT_DISABLED`.
+Body: `{ email, password }` **or** `{ adminId, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `super_admin`|`city_admin`|`district_admin`; response also carries the account's scope: `stateCode`/`cityId`/`zoneId`, plus `isActive`). The server matches on `email` when the identifier contains `@`, else on `adminId` (legacy district-admin accounts have no email) — the admin portal's login sends whichever identifier the user typed. Password verified against bcrypt hash. **There are no default credentials** — the only seeded admin is the env-driven super admin from `SEED_SUPER_ADMIN_EMAIL`/`SEED_SUPER_ADMIN_PASSWORD` (see `seedData.js`); admin accounts are otherwise provisioned via the admin routes. A deactivated account (`isActive:false`) is refused with `401 ACCOUNT_DISABLED`.
+
+### POST `/auth/worker-login` — rate-limited (20/5min/IP)
+Body: `{ workerId, password }` → `{ token, worker }` (7-day JWT; `worker` carries `id, name, department, status, stateCode, cityId, zoneId, isActive`). Match by `workerId` (`WRK-YYYY-NNNN` format); disabled/left-workers (`isActive:false` / `status:'left'`) are refused with `401 ACCOUNT_DISABLED`. Worker tokens are scope-limited: `GET /issues` / `GET /workers/*` return only the worker's `zoneId` rows (per `applyIssueScope`).
 
 > **Identity rule:** JWT claims are the only source of truth. The API **never** accepts `userId` / `authorName` / `reportedBy` from the client — those are derived server-side from `req.user`. Every user-created issue stores `reportedBy.userId = <authenticated user's Mongo _id>`.
 

@@ -1,6 +1,7 @@
 const cron = require('node-cron');
 const Issue = require('../models/Issue');
 const { decideEscalation, getEscalationConfig, OPEN_STATUSES } = require('../utils/escalation');
+const { logAudit } = require('../utils/audit');
 
 // Apply the escalation decision to an issue (timeline + auditTrail + event out).
 async function applyEscalation(issue, decision, io) {
@@ -31,6 +32,16 @@ async function applyEscalation(issue, decision, io) {
   });
 
   await issue.save();
+
+  await logAudit({
+    actorRole: 'system',
+    action: 'issue.escalated',
+    entityType: 'Issue',
+    entityId: issue._id,
+    before: { escalationLevel: prevTier, escalatedTo: null },
+    after: { escalationLevel: decision.level, escalatedTo: decision.escalateTo },
+    note: `Auto-escalated ${decision.reason} to tier ${decision.level} (${decision.escalateTo}).`,
+  });
 
   if (io) {
     io.emit('issue_escalated', {
@@ -72,6 +83,16 @@ const startSlaChecker = (io) => {
           });
 
           await issue.save();
+
+          await logAudit({
+            actorRole: 'system',
+            action: 'issue.sla_breached',
+            entityType: 'Issue',
+            entityId: issue._id,
+            before: { slaBreached: false, priorityScore: issue.priorityScore - 1.0 },
+            after: { slaBreached: true, priorityScore: issue.priorityScore },
+            note: `SLA deadline (${issue.slaDeadline}) breached; priority raised.`,
+          });
 
           // Emit real-time event to dashboard
           if (io) {

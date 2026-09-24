@@ -1,7 +1,11 @@
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import './Login.css';
 
 export default function Login() {
+  const navigate = useNavigate();
+  const { login, loginWorker } = useAuth();
   const [loginType, setLoginType] = useState('admin');
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
@@ -15,39 +19,17 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const endpoint = loginType === 'admin' 
-        ? '/api/v1/auth/admin-login' 
-        : '/api/v1/auth/worker-login';
-      
-      const payload = loginType === 'admin' 
-        ? { adminId: userId, password } 
-        : { workerId: userId, password };
+      const result = loginType === 'admin'
+        ? await login(userId, password)
+        : await loginWorker(userId, password);
 
-      // Make API call assuming backend runs on same domain or proxy is set in Vite
-      const response = await fetch(`http://localhost:5000${endpoint}`, {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(payload)
-      });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.message || 'Login failed');
+      if (result.success) {
+        navigate('/', { replace: true });
+      } else {
+        setError(result.error);
       }
-
-      // Save token to localStorage (matching what api.js expects)
-      localStorage.setItem('admin_token', data.token);
-      localStorage.setItem('admin_data', JSON.stringify(data.admin || data.worker));
-
-      // Force a reload so AuthContext picks up the new localStorage items
-      // (Alternatively, we could wire this up through the context properly)
-      window.location.href = '/';
-      
     } catch (err) {
-      setError(err.message);
+      setError(err.message || 'Login failed');
     } finally {
       setLoading(false);
     }
@@ -105,12 +87,12 @@ export default function Login() {
           <form className="login-form" onSubmit={handleSubmit}>
             <div className="form-group">
               <label htmlFor="userId">
-                <span className="material-symbols-outlined icon">badge</span> {loginType === 'admin' ? 'Admin ID' : 'Worker ID'}
+                <span className="material-symbols-outlined icon">badge</span> {loginType === 'admin' ? 'Email / Admin ID' : 'Worker ID'}
               </label>
               <input 
                 className="form-control" 
                 id="userId" 
-                placeholder={loginType === 'admin' ? 'e.g. CITY-ADMIN-01' : 'e.g. WORKER-01'} 
+                placeholder={loginType === 'admin' ? 'e.g. name@forlok.gov.in' : 'e.g. WRK-2026-0001'} 
                 type="text" 
                 value={userId}
                 onChange={(e) => setUserId(e.target.value)}

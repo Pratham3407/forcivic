@@ -13,13 +13,18 @@ export function AuthProvider({ children }) {
     const initAuth = async () => {
       try {
         const token = api.getToken();
-        const admin = api.getAdmin();
+        const storedUser = api.getAdmin();
 
-        if (token && admin) {
-          // Verify token is still valid by making a test request
-          // We'll just set the user from localStorage for now
-          // The backend will reject invalid tokens on subsequent requests
-          setUser(admin);
+        if (token && storedUser) {
+          // Validate the token still works before trusting the cached session.
+          // The scoped issue feed is the lightest role-agnostic read and will
+          // 401 (or 404 the scope) once the token is invalid/disabled.
+          const issues = await api.getIssues({ limit: 1 });
+          if (issues && !issues.error) {
+            setUser(storedUser);
+          } else {
+            api.logout();
+          }
         }
       } catch (err) {
         console.error('Auth init error:', err);
@@ -41,11 +46,24 @@ export function AuthProvider({ children }) {
     return unsubscribe;
   }, []);
 
-  const login = useCallback(async (email, password) => {
+  const login = useCallback(async (identifier, password) => {
     setError(null);
     try {
-      const data = await api.adminLogin(email, password);
+      const data = await api.adminLogin(identifier, password);
       setUser(data.admin);
+      return { success: true };
+    } catch (err) {
+      const message = err instanceof AdminApiError ? err.message : 'Login failed. Please try again.';
+      setError(message);
+      return { success: false, error: message };
+    }
+  }, []);
+
+  const loginWorker = useCallback(async (workerId, password) => {
+    setError(null);
+    try {
+      const data = await api.workerLogin(workerId, password);
+      setUser(data.worker);
       return { success: true };
     } catch (err) {
       const message = err instanceof AdminApiError ? err.message : 'Login failed. Please try again.';
@@ -69,6 +87,7 @@ export function AuthProvider({ children }) {
     loading,
     error,
     login,
+    loginWorker,
     logout,
     clearError,
     isAuthenticated: !!user,

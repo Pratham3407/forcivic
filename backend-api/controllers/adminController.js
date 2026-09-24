@@ -2,6 +2,7 @@ const Admin = require('../models/Admin');
 const { fail } = require('../utils/validation');
 const { ROLES } = require('../../shared/constants');
 const { scopeFilterQuery } = require('../utils/scope');
+const { logAudit } = require('../utils/audit');
 
 // A super_admin's scope is their stateCode; every admin JSON response stays
 // inside it. No cross-state admin data is ever observable.
@@ -92,6 +93,15 @@ const createAdmin = async (req, res, next) => {
     const doc = admin.toObject();
     delete doc.password;
     res.status(201).json(doc);
+
+    logAudit({
+      req,
+      action: 'admin.created',
+      entityType: 'Admin',
+      entityId: admin._id,
+      after: { adminId, name, role: effectiveRole, stateCode: admin.stateCode, cityId: admin.cityId, zoneId: admin.zoneId },
+      note: `Admin created by ${req.user.role} within state ${scope.stateCode}`,
+    });
   } catch (error) {
     if (error.code === 11000) {
       return fail(res, 400, 'DUPLICATE', 'An admin with this email or ID already exists');
@@ -116,6 +126,14 @@ const updateAdmin = async (req, res, next) => {
     if (!admin) {
       return fail(res, 404, 'NOT_FOUND', 'Admin not found');
     }
+
+    const beforeSnapshot = {
+      name: admin.name,
+      role: admin.role,
+      cityId: admin.cityId,
+      zoneId: admin.zoneId,
+      isActive: admin.isActive,
+    };
 
     if (name) admin.name = name;
     if (email) admin.email = email;
@@ -147,6 +165,16 @@ const updateAdmin = async (req, res, next) => {
     const doc = admin.toObject();
     delete doc.password;
     res.json(doc);
+
+    logAudit({
+      req,
+      action: 'admin.updated',
+      entityType: 'Admin',
+      entityId: admin._id,
+      before: beforeSnapshot,
+      after: { name: admin.name, role: admin.role, cityId: admin.cityId, zoneId: admin.zoneId, isActive: admin.isActive },
+      note: `Admin profile updated by ${req.user.role}`,
+    });
   } catch (error) {
     if (error.code === 11000) {
       return fail(res, 400, 'DUPLICATE', 'An admin with this email already exists');
@@ -177,6 +205,15 @@ const deleteAdmin = async (req, res, next) => {
 
     await admin.deleteOne();
     res.json({ message: 'Admin deleted successfully' });
+
+    logAudit({
+      req,
+      action: 'admin.deleted',
+      entityType: 'Admin',
+      entityId: admin._id,
+      before: { adminId: admin.adminId, name: admin.name, role: admin.role, stateCode: admin.stateCode },
+      note: `Admin account hard-deleted by ${req.user.role} (self-deletion is blocked)`,
+    });
   } catch (error) {
     next(error);
   }
