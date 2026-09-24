@@ -249,6 +249,25 @@ OTP_REQUEST_WINDOW_MINUTES=10
  
 ## 13. Context Log (append-only — newest entry on top)
 
+### [2026-09-24] — opencode — Phase 4/5: dead-code review + cleanup (confirmed by user). Removed tracked expo export artifact, an empty helpers stub, and 17 unreferenced Admin API client methods.
+
+**Phase 4 review (analysis, no deletion):**
+- `mobile-app/dist-android/` — tracked `expo export` output committed in `1f825c9b` (Hermes `.hbc`, 2.2 MB + `metadata.json`); never imported, regenerable on demand.
+- `web-app/Admin/src/utils/helpers.js` — an empty stub (`export function formatDate(date) {}` with a comment, no body, zero imports).
+- `web-app/Admin/src/services/api.js` — **17 methods referenced nowhere** in `src`: `getIssueStats`, `getAdminById`, `getDepartments`, `getDepartmentById`, `getIssueTrends`, `getDepartmentPerformance`, `getWorkerPerformance`, `getSlaMetrics`, `getNotifications`, `markNotificationRead`, `markAllNotificationsRead`, `getUsers`, `getUserById`, `getLeaderboard`, `getStates`, `getCities`, `healthCheck`. (`isAuthenticated` kept — it backs `notifyListeners`.) Several target backend endpoints that don't exist (`.stats`, `/departments`, `/analytics/*`, civilian list/leaderboard, `/location/*`), so they were forward-looking stubs.
+- `dist/` in the root `.gitignore` never matched `dist-android/` (name-literal pattern) — that's why the artifact got in.
+
+**Phase 5 cleanup (user confirmed):**
+- `git rm --cached`-style removal of `mobile-app/dist-android/*` (both files), deletion of `utils/helpers.js`, and stripping of the 17 dead methods from `api.js`. Root `.gitignore` gained `mobile-app/dist-*/` so future `expo export` outputs can't be re-added. Kept: `isAuthenticated`, `getProfile`/`updateProfile`/`getPendingProfileRequests`/`reviewProfileRequest` (Profile + Approvals pages), all CRUD methods actually used by the portal.
+
+**Verification:** zero references to any removed method remain; `npm run build` (vite 8) clean — 96 modules. Backend untouched (no restart, still on :5000).
+
+**Checklist updates:** none.
+
+**Open issues / blockers:** unchanged from the Phase 3 entry — verify-suite leaderboard assertion is saturated by shared-DB test rows (not a bug), Settings page remains localStorage-only (no `/settings` API), Android device camera checklist still "not verified". `docs/agents.md` §4 repo-structure sketch still lists `/admin-portal` while the live portal lives at `web-app/Admin` (cosmetic, pre-existing).
+
+**Next suggested step:** Phase 6 — final consolidated report for the user (camera explanation + all phases shipped this branch), and optionally restore/adjust the verify-suite leaderboard assertion so re-runs aren't red on a shared DB.
+
 ### [2026-09-24] — opencode — Phase 3: AuditLog governance trail wired into every mutating controller + admin-portal live wiring (JWT login, worker login, role-correct gating, Dashboard mock removed). All live-verified against the running :5000 backend + Atlas.
 
 **Did (3A — AuditLog, `backend-api/`):**
