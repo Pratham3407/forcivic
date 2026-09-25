@@ -11,12 +11,18 @@ import CityZoneManagement from '../pages/CityZoneManagement';
 import ZoneAdminForm from '../pages/ZoneAdminForm';
 import WorkerForm from '../pages/WorkerForm';
 import Settings from '../pages/Settings';
+import NotFound from '../pages/NotFound';
 
-function ProtectedRoute({ children }) {
+const ADMIN_ROLES = ['super_admin', 'city_admin', 'district_admin'];
+
+function ProtectedRoute({ children, roles }) {
   const { user, loading } = useAuth();
 
   if (loading) return <div>Loading...</div>; // Avoid redirecting while initializing auth state
   if (!user) return <Navigate to="/login" replace />;
+  // Role-scoped route guard (mirrors the backend authorize()): worker-login
+  // accounts (D5) only reach their own surface, even by direct URL.
+  if (roles && !roles.includes(user.role)) return <Navigate to="/" replace />;
 
   return children;
 }
@@ -44,7 +50,7 @@ export default function AppRoutes() {
       <Route
         path="/workers"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute roles={ADMIN_ROLES}>
             <WorkforceOperations />
           </ProtectedRoute>
         }
@@ -52,7 +58,7 @@ export default function AppRoutes() {
       <Route
         path="/workers/create"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute roles={ADMIN_ROLES}>
             <WorkerForm />
           </ProtectedRoute>
         }
@@ -60,7 +66,7 @@ export default function AppRoutes() {
       <Route
         path="/workers/edit/:id"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute roles={ADMIN_ROLES}>
             <WorkerForm />
           </ProtectedRoute>
         }
@@ -68,7 +74,7 @@ export default function AppRoutes() {
       <Route
         path="/verification"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute roles={ADMIN_ROLES}>
             <VerificationQueue />
           </ProtectedRoute>
         }
@@ -76,7 +82,7 @@ export default function AppRoutes() {
       <Route
         path="/zone-management"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute roles={['super_admin']}>
             <CityZoneManagement />
           </ProtectedRoute>
         }
@@ -84,7 +90,7 @@ export default function AppRoutes() {
       <Route
         path="/zone-management/create"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute roles={['super_admin']}>
             <ZoneAdminForm />
           </ProtectedRoute>
         }
@@ -92,7 +98,7 @@ export default function AppRoutes() {
       <Route
         path="/zone-management/edit/:id"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute roles={['super_admin']}>
             <ZoneAdminForm />
           </ProtectedRoute>
         }
@@ -108,7 +114,7 @@ export default function AppRoutes() {
       <Route
         path="/approvals"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute roles={['super_admin', 'city_admin']}>
             <Approvals />
           </ProtectedRoute>
         }
@@ -116,12 +122,20 @@ export default function AppRoutes() {
       <Route
         path="/settings"
         element={
-          <ProtectedRoute>
+          <ProtectedRoute roles={['super_admin']}>
             <Settings />
           </ProtectedRoute>
         }
       />
-      <Route path="*" element={<Navigate to="/" replace />} />
+      <Route
+        path="*"
+        element={
+          <ProtectedRoute>
+            <NotFound />
+          </ProtectedRoute>
+        }
+      />
     </Routes>
   );
 }
+

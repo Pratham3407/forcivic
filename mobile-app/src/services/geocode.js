@@ -2,11 +2,64 @@
 // so they stay unit-testable in plain Node).
 
 import { isValidPincode } from '../utils/validation';
+import { api } from './api';
 
 // Only reverse-geocode when the user has moved meaningfully AND the last call
 // happened at least a debounce interval ago — avoids firing a network call for
 // every tiny GPS wobble. A failed attempt can be retried sooner (see
 // RETRY_INTERVAL_MS) so a transient outage doesn't leave the pincode stuck.
+// Debounce window for address/pincode edits before a geocode request fires.
+export const GEOCODE_DEBOUNCE_MS = 650;
+
+// Normalize a forward-geocode response into a single authoritative location.
+// Throws a typed error on failure instead of silently keeping stale coords.
+export function normalizeGeocodeResult(raw) {
+  if (!raw || typeof raw.latitude !== 'number' || typeof raw.longitude !== 'number') {
+    return null;
+  }
+  return {
+    latitude: raw.latitude,
+    longitude: raw.longitude,
+    pincode: raw.pincode && isValidPincode(String(raw.pincode)) ? String(raw.pincode) : null,
+    state: raw.state || null,
+    city: raw.city || null,
+    district: raw.district || null,
+    displayName: raw.displayName || null,
+  };
+}
+
+// Shared forward-geocoding entry point (D1): a manually entered address or
+// pincode is the authoritative source for coordinates. Used by BOTH the
+// signup flow and the report flow — never bid farewell to a second path.
+// Returns { latitude, longitude, pincode, state, city, district, displayName }
+// or throws an Error with code GEOCODE_NOT_FOUND / GEOCODE_TOO_SHORT.
+export async function resolveTypedLocation(query) {
+  const q = String(query || '').trim();
+  if (q.length < 3) {
+    const err = new Error('Enter at least 3 characters (street, area, city or pincode).');
+    err.code = 'GEOCODE_TOO_SHORT';
+    throw err;
+  }
+  let raw;
+  try {
+    raw = await api.geocodeAddress(q);
+  } catch (err) {
+    if (err && (err.code === 'GEOCODE_NOT_FOUND' || err.code === 'PINCODE_NOT_FOUND')) {
+      const e = new Error('No location matches that address or pincode. Try a nearby street, area or your pincode.');
+      e.code = 'GEOCODE_NOT_FOUND';
+      throw e;
+    }
+    throw err; // network / 5xx errors surface as-is to the caller
+  }
+  const result = normalizeGeocodeResult(raw);
+  if (!result) {
+    const e = new Error('No location matches that address or pincode. Try a nearby street, area or your pincode.');
+    e.code = 'GEOCODE_NOT_FOUND';
+    throw e;
+  }
+  return result;
+}
+
 export const REVERSE_GEOCODE_THRESHOLD_METERS = 300;
 export const REVERSE_GEOCODE_MIN_INTERVAL_MS = 30000;
 export const REVERSE_GEOCODE_RETRY_INTERVAL_MS = 15000;

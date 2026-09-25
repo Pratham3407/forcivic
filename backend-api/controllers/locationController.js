@@ -3,10 +3,36 @@
 // app never calls a third-party geocoder directly and never embeds a secret.
 
 const NOMINATIM_URL = 'https://nominatim.openstreetmap.org/reverse';
+const SEARCH_URL = 'https://nominatim.openstreetmap.org/search';
 const REQUEST_TIMEOUT_MS = 6000;
 const { getStates, getCitiesForState, normalizeStateName } = require('../utils/indiaLocations');
 const { lookupPincode } = require('../utils/pincodeLookup');
 const { fail } = require('../utils/validation');
+
+// Shared normalization for Nominatim address objects. Reverse and forward
+// geocoders must produce the same layout so the app has ONE geocoding shape.
+function normalizeNominatimAddress(address) {
+  const stateRaw = address.state || address.state_district || null;
+  const state = stateRaw ? normalizeStateName(stateRaw) : null;
+  const district = address.county || address.state_district || state || null;
+  const city = address.city || address.town || address.village || district || null;
+  const pincode = address.postcode ? String(address.postcode).trim() : null;
+  return { state, district, city, pincode };
+}
+
+// India Post is authoritative for pincode -> state/city/district labels;
+// Nominatim supplies the coordinates. When one is missing we prefer the other.
+async function validatePincodeAgainstIndiaPost(pincode) {
+  if (!pincode || !/^\d{6}$/.test(pincode)) {
+    return { validatedLocation: null, pincodeValidated: false };
+  }
+  try {
+    const validatedLocation = await lookupPincode(pincode);
+    return { validatedLocation, pincodeValidated: true };
+  } catch {
+    return { validatedLocation: null, pincodeValidated: false };
+  }
+}
 
 // @desc    Canonical Indian states/UTs (no dataset dependency — shared list)
 // @route   GET /api/v1/location/states
@@ -109,30 +135,8 @@ const reverseGeocode = async (req, res, next) => {
     }
 
     const address = (data && data.address) || {};
-    const pincode = address.postcode ? String(address.postcode).trim() : null;
-
-    // Nominatim state spellings vary; normalize to our canonical list so the
-    // signup flow can validate whatever we send back.
-    const stateRaw = address.state || address.state_district || null;
-    const state = stateRaw ? normalizeStateName(stateRaw) : null;
-    const district = address.county || address.state_district || state || null;
-    const city = address.city || address.town || address.village || district || null;
-
-    // When a postcode came back AND it resolves through the India Post lookup,
-    // that record is authoritative for the state/city/district combo — a
-    // Nominatim label alone is not reliable enough to pre-fill a signup.
-    let pincodeValidated = false;
-    let validatedLocation = null;
-    if (pincode && /^\d{6}$/.test(pincode)) {
-      try {
-        validatedLocation = await lookupPincode(pincode);
-        pincodeValidated = true;
-      } catch {
-        // Lookup unavailable or pincode unknown — keep the raw Nominatim
-        // values; the app treats this as "not validated" and lets the user
-        // confirm or correct manually. Never blocks signup.
-      }
-    }
+    const { pincode, state, district, city } = normalizeNominatimAddress(address);
+    const { validatedLocation, pincodeValidated } = await validatePincodeAgainstIndiaPost(pincode);
 
     res.json({
       latitude: parseFloat(lat),
@@ -149,4 +153,83 @@ const reverseGeocode = async (req, res, next) => {
   }
 };
 
-module.exports = { reverseGeocode, listStates, listCities, lookupPincodeController };
+// @desc    Forward geocode a free-text Indian address/pincode into coordinates
+// @route   GET /api/v1/location/search?q=<query>
+// @access  Public
+const forwardGeocode = async (req, res, next) => {
+  try {
+    const q = String(req.query.q || '').trim();
+    if (q.length < 3) {
+      return fail(res, 400, 'INVALID_PARAMETERS', 'q must be at least 3 characters (street, area, city or pincode).');
+    }
+
+    const isPincode = /^\d{6}$/.test(q);
+    const params = new URLSearchParams({
+      q,
+      format: 'jsonv2',
+      'accept-language': 'en',
+      addressdetails: '1',
+      limit: '3',
+      countrycodes: 'in',
+    });
+    const url = `${SEARCH_URL}?${params.toString()}`;
+
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    let data;
+    try {
+      const response = await fetch(url, {
+        headers: {
+          'User-Agent': 'ForLokCivic/1.0 (SIH-25031 hackathon demo)',
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      });
+      if (!response.ok) {
+        res.status(502);
+        throw new Error('Forward-geocoding service returned an error.');
+      }
+      data = await response.json();
+    } catch (fetchErr) {
+      if (res.statusCode === 200) res.status(502);
+      throw fetchErr;
+    } finally {
+      clearTimeout(timeout);
+    }
+
+    const results = Array.isArray(data) ? data : [];
+    const best = results[0] || null;
+    if (!best) {
+      return fail(
+        res,
+        404,
+        isPincode ? 'PINCODE_NOT_FOUND' : 'GEOCODE_NOT_FOUND',
+        `No location found for "${q}".`,
+      );
+    }
+
+    const address = best.address && typeof best.address === 'object' ? best.address : {};
+    const { pincode, state, district, city } = normalizeNominatimAddress(address);
+    const pincodeSource = pincode || (isPincode ? q : null);
+    const { validatedLocation, pincodeValidated } = await validatePincodeAgainstIndiaPost(pincodeSource);
+
+    res.json({
+      latitude: parseFloat(best.lat),
+      longitude: parseFloat(best.lon),
+      displayName: best.display_name || null,
+      pincode: pincodeSource,
+      pincodeValidated,
+      state: validatedLocation ? validatedLocation.state : state,
+      city: validatedLocation ? validatedLocation.city : city,
+      district: validatedLocation ? validatedLocation.district : district,
+      address,
+      matches: results.length,
+      source: 'nominatim',
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+module.exports = { reverseGeocode, forwardGeocode, listStates, listCities, lookupPincodeController };

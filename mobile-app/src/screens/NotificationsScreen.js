@@ -3,6 +3,8 @@ import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } fr
 import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import { api } from '../services/api';
+import { subscribeSocket } from '../services/socket';
+import { SOCKET_EVENTS } from '../shared/constants';
 import { useI18n } from '../i18n/LanguageContext';
 import { localizedTimeAgo } from '../utils/feedUtils';
 
@@ -34,6 +36,14 @@ export default function NotificationsScreen({ onClose, onOpenIssue }) {
 
   useEffect(() => {
     load();
+  }, [load]);
+
+  // Refresh in real time when the server pushes a new notification to the
+  // citizen's socket room (escalation, status change, resolution, ...).
+  useEffect(() => {
+    return subscribeSocket((event) => {
+      if (event === SOCKET_EVENTS.NOTIFICATION) load();
+    });
   }, [load]);
 
   const handleRefresh = async () => {

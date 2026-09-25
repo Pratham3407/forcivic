@@ -112,6 +112,7 @@ export default function IssueManagementAudit() {
     'In Progress': '#0c56d0',
     'Resolved': '#006d41',
     'Verified/Closed': '#6750a4',
+    'Flagged': '#ba1a1a',
   }[status] || '#666');
 
   const formatSLA = (hours) => {
@@ -135,7 +136,7 @@ export default function IssueManagementAudit() {
     [...new Set(issues.map(i => i.department).filter(Boolean))].sort()
   , [issues]);
 
-  const STATUSES = ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed'];
+  const STATUSES = ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed', 'Flagged'];
   const PRIORITIES = ['Critical', 'High', 'Medium', 'Low'];
 
   // ─── Loading state ───

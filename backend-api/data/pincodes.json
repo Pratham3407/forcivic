@@ -1,5 +1,5 @@
 {
-  "savedAt": "2026-09-22T16:19:57.252Z",
+  "savedAt": "2026-09-25T16:09:30.241Z",
   "pincodes": {
     "380006": {
       "pincode": "380006",
@@ -7,6 +7,13 @@
       "city": "Ahmedabad",
       "district": "Ahmedabad",
       "checkedAt": "2026-08-15T13:27:15.421Z"
+    },
+    "380052": {
+      "pincode": "380052",
+      "state": "Gujarat",
+      "city": "Ahmedabad",
+      "district": "Ahmedabad",
+      "checkedAt": "2026-09-25T16:09:11.507Z"
     },
     "380061": {
       "pincode": "380061",
@@ -29,6 +36,13 @@
       "district": "Anand",
       "checkedAt": "2026-09-22T16:13:04.242Z"
     },
+    "388421": {
+      "pincode": "388421",
+      "state": "Gujarat",
+      "city": "Kheda",
+      "district": "Kheda",
+      "checkedAt": "2026-09-24T07:05:44.040Z"
+    },
     "389340": {
       "pincode": "389340",
       "state": "Gujarat",
@@ -42,6 +56,20 @@
       "city": "Vadodara",
       "district": "Vadodara",
       "checkedAt": "2026-09-16T07:53:36.240Z"
+    },
+    "395008": {
+      "pincode": "395008",
+      "state": "Gujarat",
+      "city": "Surat",
+      "district": "Surat",
+      "checkedAt": "2026-09-25T16:09:30.241Z"
+    },
+    "826001": {
+      "pincode": "826001",
+      "state": "Jharkhand",
+      "city": "Dhanbad",
+      "district": "Dhanbad",
+      "checkedAt": "2026-09-24T14:58:53.600Z"
     },
     "831001": {
       "pincode": "831001",

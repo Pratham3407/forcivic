@@ -5,6 +5,8 @@
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1';
 
+const REQUEST_TIMEOUT_MS = 12000;
+
 class AdminApiError extends Error {
   constructor(message, status, code, details) {
     super(message);
@@ -20,6 +22,9 @@ class AdminApiService {
     this.token = null;
     this.admin = null;
     this.listeners = new Set();
+    this.onUnauthorizedHandler = null;
+    this.networkListeners = new Set();
+    this.networkDown = false;
   }
 
   // Token management
@@ -77,10 +82,40 @@ class AdminApiService {
     this.listeners.forEach(listener => listener(this.isAuthenticated()));
   }
 
+  setOnUnauthorized(fn) {
+    this.onUnauthorizedHandler = fn;
+  }
+
+  onNetworkChange(fn) {
+    this.networkListeners.add(fn);
+    return () => this.networkListeners.delete(fn);
+  }
+
+  _setNetworkDown(down) {
+    if (this.networkDown === down) return;
+    this.networkDown = down;
+    this.networkListeners.forEach((fn) => {
+      try {
+        fn(down);
+      } catch {}
+    });
+  }
+
   // Request helper
   async request(endpoint, options = {}) {
     const token = this.getToken();
     const url = `${API_BASE_URL}${endpoint}`;
+    const timeoutMs = typeof options.timeout === 'number' ? options.timeout : REQUEST_TIMEOUT_MS;
+
+    const controller =
+      typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const externalSignal = options.signal || null;
+    if (controller && externalSignal) {
+      if (externalSignal.aborted) controller.abort();
+      else externalSignal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+    const timeoutId =
+      timeoutMs > 0 && controller ? setTimeout(() => controller.abort(), timeoutMs) : null;
 
     const config = {
       headers: {
@@ -89,7 +124,9 @@ class AdminApiService {
         ...options.headers,
       },
       ...options,
+      signal: controller?.signal,
     };
+    delete config.timeout;
 
     if (options.body && typeof options.body === 'object') {
       config.body = JSON.stringify(options.body);
@@ -100,6 +137,14 @@ class AdminApiService {
       const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
+        if (response.status === 401 && token) {
+          const handler = this.onUnauthorizedHandler;
+          if (handler) {
+            try {
+              handler();
+            } catch {}
+          }
+        }
         throw new AdminApiError(
           data.message || data.error?.message || `Request failed with status ${response.status}`,
           response.status,
@@ -108,27 +153,51 @@ class AdminApiService {
         );
       }
 
+      this._setNetworkDown(false);
       return data;
     } catch (error) {
-      if (error instanceof AdminApiError) throw error;
+      if (error instanceof AdminApiError) {
+        if (error.code === 'NETWORK_ERROR') this._setNetworkDown(true);
+        throw error;
+      }
+      this._setNetworkDown(true);
       throw new AdminApiError(
-        error.message || 'Network error',
+        error.name === 'AbortError'
+          ? `Request timed out after ${timeoutMs}ms. Check that the backend is running.`
+          : error.message || 'Network error',
         0,
         'NETWORK_ERROR',
         { originalError: error }
       );
+    } finally {
+      if (timeoutId) clearTimeout(timeoutId);
     }
   }
 
-  // Authentication
-  async adminLogin(email, password) {
+  // Authentication. Admin identifier may be an email or an adminId
+  // (legacy district-admin accounts) — the backend accepts either.
+  async adminLogin(identifier, password) {
+    const isEmail = String(identifier).includes('@');
     const data = await this.request('/auth/admin-login', {
       method: 'POST',
-      body: { email, password },
+      body: isEmail
+        ? { email: identifier, password }
+        : { adminId: identifier, password },
     });
 
     this.setToken(data.token);
     this.setAdmin(data.admin);
+    return data;
+  }
+
+  async workerLogin(workerId, password) {
+    const data = await this.request('/auth/worker-login', {
+      method: 'POST',
+      body: { workerId, password },
+    });
+
+    this.setToken(data.token);
+    this.setAdmin(data.worker);
     return data;
   }
 
@@ -146,7 +215,9 @@ class AdminApiService {
       }
     });
     const queryString = query.toString();
-    return this.request(`/issues${queryString ? `?${queryString}` : ''}`);
+    const payload = await this.request(`/issues${queryString ? `?${queryString}` : ''}`);
+    if (payload && Array.isArray(payload.data) && payload.pagination) return payload.data;
+    return payload;
   }
 
   async getIssueById(id) {
@@ -165,10 +236,6 @@ class AdminApiService {
       method: 'PATCH',
       body: workerData,
     });
-  }
-
-  async getIssueStats() {
-    return this.request('/issues/stats');
   }
 
   // Workers
@@ -223,10 +290,6 @@ class AdminApiService {
     return this.request(`/admins${queryString ? `?${queryString}` : ''}`);
   }
 
-  async getAdminById(id) {
-    return this.request(`/admins/${id}`);
-  }
-
   async createAdmin(adminData) {
     return this.request('/admins', {
       method: 'POST',
@@ -247,48 +310,18 @@ class AdminApiService {
     });
   }
 
-  // Departments
-  async getDepartments() {
-    return this.request('/departments');
+  // Settings (escalation.defaults)
+  async getSettings() {
+    const res = await this.request('/settings');
+    return res?.data?.value || null;
   }
 
-  async getDepartmentById(id) {
-    return this.request(`/departments/${id}`);
-  }
-
-  // Analytics
-  async getDashboardAnalytics() {
-    return this.request('/analytics/dashboard');
-  }
-
-  async getIssueTrends(params = {}) {
-    const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') {
-        query.append(key, value);
-      }
+  async updateSettings(value) {
+    const res = await this.request('/settings', {
+      method: 'PUT',
+      body: JSON.stringify({ value }),
     });
-    const queryString = query.toString();
-    return this.request(`/analytics/issues/trends${queryString ? `?${queryString}` : ''}`);
-  }
-
-  async getDepartmentPerformance() {
-    return this.request('/analytics/departments/performance');
-  }
-
-  async getWorkerPerformance() {
-    return this.request('/analytics/workers/performance');
-  }
-
-  async getSlaMetrics(params = {}) {
-    const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') {
-        query.append(key, value);
-      }
-    });
-    const queryString = query.toString();
-    return this.request(`/analytics/sla${queryString ? `?${queryString}` : ''}`);
+    return res?.data || null;
   }
 
   // Notifications

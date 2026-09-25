@@ -2,6 +2,7 @@ const mongoose = require('mongoose');
 const Worker = require('../models/Worker');
 const Issue = require('../models/Issue');
 const { fail } = require('../utils/validation');
+const { logAudit } = require('../utils/audit');
 
 // @desc    Get all workers
 // @route   GET /api/v1/workers
@@ -94,6 +95,21 @@ const createWorker = async (req, res, next) => {
 
     const zoneAdminId = (req.user && req.user.role === 'district_admin') ? req.user.id : bodyZoneAdminId;
 
+    // Denormalize scope from the owning zone admin (Phase 2): a worker's
+    // state/city/zone come from their zoneAdmin, so scope queries are index-only.
+    let workerScope = { stateCode: '', cityId: null, zoneId: null };
+    if (zoneAdminId) {
+      const Admin = require('../models/Admin');
+      const zoneAdmin = await Admin.findById(zoneAdminId).select('stateCode cityId zoneId').lean();
+      if (zoneAdmin) {
+        workerScope = {
+          stateCode: zoneAdmin.stateCode || '',
+          cityId: zoneAdmin.cityId || null,
+          zoneId: zoneAdmin.zoneId || null,
+        };
+      }
+    }
+
     // Generate a unique worker ID (e.g. WRK-2026-1234)
     const randomNum = Math.floor(1000 + Math.random() * 9000);
     const workerId = `WRK-${new Date().getFullYear()}-${randomNum}`;
@@ -109,11 +125,23 @@ const createWorker = async (req, res, next) => {
       assignedArea,
       photoUrl,
       zoneAdminId,
+      stateCode: workerScope.stateCode,
+      cityId: workerScope.cityId,
+      zoneId: workerScope.zoneId,
     });
 
     const doc = worker.toObject();
     delete doc.password;
     res.status(201).json(doc);
+
+    logAudit({
+      req,
+      action: 'worker.created',
+      entityType: 'Worker',
+      entityId: worker._id,
+      after: { workerId, department, stateCode: worker.stateCode, cityId: worker.cityId, zoneId: worker.zoneId },
+      note: `Worker provisioned by ${req.user.role} (scope inherited from zoneAdmin ${zoneAdminId || 'none'})`,
+    });
   } catch (error) {
     if (error.code === 11000) {
       return fail(res, 400, 'DUPLICATE', 'A worker with this ID or contact already exists');
@@ -138,6 +166,13 @@ const updateWorker = async (req, res, next) => {
       return fail(res, 403, 'FORBIDDEN', 'Not authorized to modify this worker');
     }
 
+    const beforeSnapshot = {
+      name: worker.name,
+      contact: worker.contact,
+      department: worker.department,
+      status: worker.status,
+    };
+
     if (name) worker.name = name;
     if (contact) worker.contact = contact;
     if (department) worker.department = department;
@@ -152,6 +187,16 @@ const updateWorker = async (req, res, next) => {
     const doc = worker.toObject();
     delete doc.password;
     res.json(doc);
+
+    logAudit({
+      req,
+      action: 'worker.updated',
+      entityType: 'Worker',
+      entityId: worker._id,
+      before: beforeSnapshot,
+      after: { name: worker.name, contact: worker.contact, department: worker.department, status: worker.status },
+      note: `Worker profile updated by ${req.user.role}`,
+    });
   } catch (error) {
     next(error);
   }
@@ -173,6 +218,15 @@ const deleteWorker = async (req, res, next) => {
 
     await worker.deleteOne();
     res.json({ message: 'Worker removed' });
+
+    logAudit({
+      req,
+      action: 'worker.deleted',
+      entityType: 'Worker',
+      entityId: worker._id,
+      before: { workerId: worker.workerId, name: worker.name, department: worker.department },
+      note: `Worker account removed by ${req.user.role}`,
+    });
   } catch (error) {
     next(error);
   }

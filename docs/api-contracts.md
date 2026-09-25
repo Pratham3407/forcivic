@@ -8,7 +8,7 @@ Auth: `Authorization: Bearer <JWT>`. Errors are always `{ "error": { "code", "me
 | `400` | `INVALID_*` — bad params/reason/status/id |
 | `401` | `UNAUTHORIZED` — missing/invalid/expired token |
 | `403` | `FORBIDDEN_*` — role not allowed or protected field |
-| `404` | `NOT_FOUND` |
+| `404` | `NOT_FOUND` · request-otp mode gates: `ACCOUNT_NOT_FOUND` (login on unregistered number), `ACCOUNT_EXISTS` (signup on registered number) |
 | `409` | `DUPLICATE_*` — already upvoted/flagged |
 | `413` | `FILE_TOO_LARGE` |
 | `422` | `VALIDATION_ERROR` — body shape/value wrong |
@@ -19,6 +19,7 @@ Auth: `Authorization: Bearer <JWT>`. Errors are always `{ "error": { "code", "me
 
 ### POST `/auth/request-otp` — rate-limited (15/5min/IP)
 Body: `{ contact: "+91 98351 90214", mode?: "signup"|"login" }` (`contact` normalized: strips `+91`/`0`; must be a 10-digit Indian mobile starting 6-9 → else `400 INVALID_CONTACT`)
+- **`mode` gates (server-side, fail-fast — before any OTP is minted):** `mode:"login"` with an **unregistered** number → `404 ACCOUNT_NOT_FOUND` ("No account found for this number. Sign up to create an account."); `mode:"signup"` with an **already-registered** number → `404 ACCOUNT_EXISTS` ("An account already exists for this number. Log in instead."). Both carry the same `{ error: { code, message } }` shape on 404. A blocked request mints no OTP, so it consumes **no** per-contact cooldown/budget — an immediate repeat returns 404 (never 429) and a same-number request in the other mode succeeds right away. The per-IP limiter (15/5min) still counts every HTTP request as coarse anti-enumeration. Omitted/unknown `mode` keeps the legacy behavior (no lookup); the app always sends `mode` since the account-gate UI landed.
 - OTP is 6-digit, sha256-hashed, **single-use**, 5-min TTL (`OTP_TTL_MINUTES`), max 3 attempts (`OTP_MAX_ATTEMPTS`).
 - Per-contact anti-spam: `OTP_RESEND_COOLDOWN_SECONDS` (default 30) between requests; `OTP_MAX_REQUESTS_PER_WINDOW` (default 5) per `OTP_REQUEST_WINDOW_MINUTES` (default 10). Exceeded → `429` with `{ error: { code: "RATE_LIMITED"|"TOO_MANY_REQUESTS", message, retryAfter: <seconds> } }` (message includes the wait in seconds).
 - Success `200`: `{ message, contact, isNewUser: bool, expiresInMinutes: <OTP_TTL_MINUTES> }`. **Demo mode only** (`SMS_PROVIDER=none` + `SMS_DEMO_MODE=1`): adds `otpDemo: "123456"` so local testers can type the code. With a real provider (`SMS_PROVIDER=fast2sms`) the code is texted via Fast2SMS and **never** appears in the response.
@@ -31,7 +32,10 @@ Body: `{ contact: "+91 98351 90214", otp: "123456", name?, pincode?, district?, 
 - Rate-limited per IP (15/5min).
 
 ### POST `/auth/admin-login` — rate-limited (20/5min/IP)
-Body: `{ email, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `district_admin`|`city_admin`). Password verified against bcrypt hash; default `admin` / `admin123` only on a fresh DB (see `seedData.js`).
+Body: `{ email, password }` **or** `{ adminId, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `super_admin`|`city_admin`|`district_admin`; response also carries the account's scope: `stateCode`/`cityId`/`zoneId`, plus `isActive`). The server matches on `email` when the identifier contains `@`, else on `adminId` (legacy district-admin accounts have no email) — the admin portal's login sends whichever identifier the user typed. Password verified against bcrypt hash. **There are no default credentials** — the only seeded admin is the env-driven super admin from `SEED_SUPER_ADMIN_EMAIL`/`SEED_SUPER_ADMIN_PASSWORD` (see `seedData.js`); admin accounts are otherwise provisioned via the admin routes. A deactivated account (`isActive:false`) is refused with `401 ACCOUNT_DISABLED`.
+
+### POST `/auth/worker-login` — rate-limited (20/5min/IP)
+Body: `{ workerId, password }` → `{ token, worker }` (7-day JWT; `worker` carries `id, name, department, status, stateCode, cityId, zoneId, isActive`). Match by `workerId` (`WRK-YYYY-NNNN` format); disabled/left-workers (`isActive:false` / `status:'left'`) are refused with `401 ACCOUNT_DISABLED`. Worker tokens are scope-limited: `GET /issues` / `GET /workers/*` return only the worker's `zoneId` rows (per `applyIssueScope`).
 
 > **Identity rule:** JWT claims are the only source of truth. The API **never** accepts `userId` / `authorName` / `reportedBy` from the client — those are derived server-side from `req.user`. Every user-created issue stores `reportedBy.userId = <authenticated user's Mongo _id>`.
 
@@ -43,14 +47,14 @@ Body: `{ email, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `d
 
 | Endpoint | Auth | Notes |
 |---|---|---|
-| `GET /issues` | public (optional) | Filters (AND): `pincode`, `category`, `status`, `lat`+`lng`+`radiusKm` (default 10). With a JWT each issue gains `hasUpvoted`. Sorted `priorityScore desc, createdAt desc`. |
+| `GET /issues` | public (optional) | Filters (AND): `pincode`, `category`, `status`, `lat`+`lng`+`radiusKm` (default 10). With a JWT each issue gains `hasUpvoted`. Sorted `priorityScore desc, createdAt desc`. **Pagination (opt-in):** passing `page` and/or `limit` (`limit` 1–100, `page` ≥1) switches the response to an envelope `{ success, data: [...], count, pagination: { page, limit, total, totalPages, hasMore } }`; with neither param the legacy bare array is returned (mobile feed/map contract unchanged). **Scope:** `super_admin`/`city_admin`/`district_admin` and `worker` (portal worker-login) accounts are scope-governed — a worker without a `zoneId` sees only their own `assignedWorker.workerId` issues; a scoped account with no usable scope gets `404 NOT_FOUND`. An issue row's `stateCode` is the **canonical 2-letter State code** (e.g. `JH` — never the display name, which lives in `state`), matching the account scope `stateCode` exactly. |
 | `GET /issues/:id` | public (optional) | by `ticketId` or Mongo `_id`. |
 | `POST /issues` | civilian | Body: `title, description, category|categoryId, pincode, latitude, longitude, locationName?, department?, isSafetyHazard?, slaHours?, photoUrl?, media?: [{type:"image"|"video", url, ...}]` (media ≤6 refs). Awards **+25 points**, creates an **acknowledged** notification + socket `new_issue`. Creator's vote is pre-recorded: starts at `upvotes: 1` with `upvotedBy: [<creator id>]`, so `hasUpvoted: true` immediately and the creator toggling it OFF removes it (never double-counts). |
 | `POST /issues/:id/upvote` | civilian | Body `{ asDuplicate?: bool }`. **Toggles** per user (adds/removes from `upvotedBy`). +5 points only on the on-transition. `asDuplicate: true` (duplicate-merge flow) also bumps `duplicateReports` to raise priority — merge path keeps increment semantics. |
 | `PATCH /issues/:id/status` | civilian or admin | Body `{ status, note? }`. Admins drive the full lifecycle. Civilian **reporter only** (403 otherwise) may go `Resolved → Verified/Closed` (+10 points, `verifiedReports+1`) or `Resolved → Reported` (reopen). Timeline entry appended every move + notification to the reporter. When an officer/contractor marks work `Resolved`, the reporter receives `resolution_submitted` asking them to review the proof. When the reporter confirms or an admin closes, they receive `resolution_approved`; when a resolved issue is sent back, they receive `resolution_reopened`. |
 | `GET /issues/:id/comments` | public | Newest-first. Each: `{ _id, issueId, userId, authorName, text, createdAt }`. |
 | `POST /issues/:id/comments` | civilian | `{ text }` (≤500 chars, trimmed, no empty). `authorName` looked up from DB. `commentCount` incremented. |
-| `POST /issues/:id/flag` | civilian | `{ reason, note? }`; `reason` ∈ `spam_duplicate|offensive|wrong_location|fake_report|other` (canonical list in `/shared`). Note ≤500. One flag per issue+user → `409 DUPLICATE_FLAG`. |
+| `POST /issues/:id/flag` | civilian | `{ reason, note? }`; `reason` ∈ `spam_duplicate|offensive|wrong_location|fake_report|other` (canonical list in `/shared`). Note ≤500. One flag per issue+user → `409 DUPLICATE_FLAG`. **A successful flag flips the issue into the moderation `status: "Flagged"` and increments `flagCount`** (201 body adds `issue: { id, status: "Flagged", flagCount }`). `Flagged` is NOT part of the lifecycle enum (`PATCH /:id/status` only accepts lifecycle statuses) — an admin clears it by setting a lifecycle status or assigning a worker. |
 
 ---
 
@@ -61,6 +65,21 @@ Body: `{ email, password }` → `{ token, admin }` (7-day JWT; `admin.role` = `d
 | `GET /users/me` | civilian | Sanitized profile (no contact leakage to others). Includes `latitude`/`longitude` (Number or `null`, set only at registration). |
 | `PATCH /users/me` | civilian | Editable: `name`, `pincode`, `district`, `state`, `city`, `avatarUrl`. **`pincode` no longer re-derives `district`/`state`** (citizen-owned fields since 2026-08-14); unknown district/state → `422 VALIDATION_ERROR`. **`city` must belong to the effective state** (the new `state` if changing it, else the current one) — changing state while a stale city is set → `422` `"Choose a city in <new state> — \"<old city>\" does not belong there"`. **`latitude`/`longitude` are write-once** — PATCH attempts → `403 FORBIDDEN_FIELD`. |
 | `GET /users/leaderboard` | public | Points desc. Entries include `id` (= Mongo `_id`), `name`, `points`, `verifiedReports` — the app dedups the authenticated user against the board by `id`. |
+
+---
+
+## Profile (portal) (`/profile`) — admin/worker only
+
+The Admin Portal reads/writes the **logged-in account's own** profile through this seam (the mobile civilian app uses `GET/PATCH /users/me` instead). `protect` (any valid Admin/Worker JWT; civilians never reach these routes — they're mounted for the portal role set).
+
+| Endpoint | Auth | Notes |
+|---|---|---|
+| `GET /profile` | portal account (Admin/Worker) | Returns the caller's own account doc (no scope enforcement — this is the portal's auth/initAuth probe so a valid token always restores the session even for a no-scope legacy admin). |
+| `PUT /profile` | portal account (Admin/Worker) | Updates the caller's own profile. |
+
+**Profile parity matrix (two client surfaces, one person):**
+- Mobile civilian → `GET /users/me` + `PATCH /users/me` (read/write), `authorize('civilian')`, mutable `name/pincode/district/state/city/avatarUrl`, write-once `latitude/longitude`.
+- Portal admin/worker → `GET /profile` + `PUT /profile` (read/write) — distinct route, distinct controllers; never call `authorize('civilian')` endpoints from the portal. `clientTokenVersion`/login-token mechanics are unchanged — any account restoring a session uses `GET /profile` (portal) or `GET /users/me` (civilian), both scope-independent.
 
 ---
 
@@ -101,6 +120,8 @@ Response `201`:
 
 `GET /location/pincode/:code` (public) → `{ pincode, state, city, district }` resolved via **India Post** (`api.postalpincode.in`, free, keyless; results file-cached 180 days at `backend-api/data/pincodes.json`). `400 INVALID_PINCODE` (not a 6-digit code), `404 PINCODE_NOT_FOUND` (valid format, unknown to India Post), `502 PINCODE_LOOKUP_FAILED` (upstream unreachable). This is the same authoritative source the signup flow validates against.
 
+`GET /location/search?q=<address|pincode>` (public, since 2026-09-25) → **forward geocode** a free-text Indian address or 6-digit pincode into coordinates, via the same backend Nominatim proxy as `/location/reverse` — the app never queries a geocoder directly. Query is India-only (`countrycodes=in`), top 3 matches fetched but only the best is returned. `200` → `{ latitude, longitude, displayName, pincode, pincodeValidated, state, city, district, address, matches, source: "nominatim" }`. Rules: when the address carries a postcode **or** `q` is a bare 6-digit pincode, that pincode is validated through India Post (`lookupPincode`) and, when found, is **authoritative** for `{pincode, state, city, district}` (same canonicalization as `/reverse`); when the pincode is absent/unknown, the raw Nominatim labels stand with `pincodeValidated: false`. `400 INVALID_PARAMETERS` (`q` < 3 chars), `404 GEOCODE_NOT_FOUND` (no Nominatim result for a non-pincode `q`), `404 PINCODE_NOT_FOUND` (no result for a pincode `q`), `502` upstream failure. **Use this as the single "typed address/pincode → coordinates" authority** — a manually entered location overrides the GPS fix before any signup/issue is submitted.
+
 `GET /location/states` (public) → `{ states: [<canonical 36 Indian states>] }` — served from the backend's cached dataset (CountriesNow, persisted to `backend-api/data/india-locations.json`, 90-day TTL).
 
 `GET /location/cities?state=Gujarat` (public) → `{ state, cities: [...] }` (Gujarat 221, Maharashtra 313, Jharkhand 87). `404 UNKNOWN_STATE` for an uncanonical state; `503 LOCATIONS_UNAVAILABLE` if the dataset isn't loaded. City validation on signup/PATCH uses exactly this list, so the UI (which renders it) can never offer an invalid choice. Note: dataset quirks — e.g. Dhanbad missing from Jharkhand's list, 'Ahmadabad'/'Ahmedabad' both present; validation is exact-match against the same source.
@@ -109,7 +130,7 @@ Response `201`:
 
 ## Shared enums
 - Status lifecycle: `Reported → Acknowledged → Assigned → In Progress → Resolved → Verified/Closed`.
-- Roles: `civilian | district_admin | city_admin`.
+- Roles: `civilian | worker | district_admin | city_admin | super_admin` (RBAC; admin/worker lists are scope-governed server-side — see `GET /issues` scope note).
 - Categories (13) + priority formula: source of truth in `/shared/constants.js`.
 
 ## Priority scoring (documented weights)

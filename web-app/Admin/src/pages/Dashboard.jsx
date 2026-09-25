@@ -1,6 +1,7 @@
-import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo } from 'react';
 import Layout from '../components/Layout';
 import { api, AdminApiError } from '../services/api';
+import { subscribeEvents } from '../services/socket';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import './Dashboard.css';
@@ -19,7 +20,6 @@ function MapController({ hotspot }) {
 }
 
 export default function Dashboard() {
-  const canvasRefs = [useRef(null), useRef(null), useRef(null), useRef(null)];
   const [kpis, setKpis] = useState({
     totalIssues: { value: 0, change: '+0%', open: 0 },
     criticalHazards: { value: 0, change: '+0', active: 0 },
@@ -54,60 +54,6 @@ export default function Dashboard() {
     return { lat: 20.5937, lng: 78.9629 };
   }, [mapMarkers]);
 
-  // Draw sparkline on canvas
-  const drawSparkline = useCallback((canvas, color, points) => {
-    if (!canvas) return;
-    const ctx = canvas.getContext('2d');
-    const rect = canvas.getBoundingClientRect();
-    const dpr = window.devicePixelRatio || 1;
-
-    canvas.width = rect.width * dpr;
-    canvas.height = rect.height * dpr;
-    ctx.scale(dpr, dpr);
-
-    ctx.strokeStyle = color;
-    ctx.lineWidth = 2;
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
-
-    const step = rect.width / (points.length - 1);
-    const heightScale = (rect.height - 4) / 100;
-
-    ctx.beginPath();
-    points.forEach((p, i) => {
-      const x = i * step;
-      const y = rect.height - (p * heightScale) - 2;
-      if (i === 0) ctx.moveTo(x, y);
-      else ctx.lineTo(x, y);
-    });
-    ctx.stroke();
-
-    ctx.lineTo(rect.width, rect.height);
-    ctx.lineTo(0, rect.height);
-    ctx.closePath();
-    const gradient = ctx.createLinearGradient(0, 0, 0, rect.height);
-    gradient.addColorStop(0, color + '22');
-    gradient.addColorStop(1, color + '00');
-    ctx.fillStyle = gradient;
-    ctx.fill();
-  }, []);
-
-  // Render sparklines when data or refs change
-  useEffect(() => {
-    if (kpis.totalIssues.sparkline) {
-      drawSparkline(canvasRefs[0].current, '#003d9b', kpis.totalIssues.sparkline);
-    }
-    if (kpis.criticalHazards.sparkline) {
-      drawSparkline(canvasRefs[1].current, '#ba1a1a', kpis.criticalHazards.sparkline);
-    }
-    if (kpis.resolvedToday.sparkline) {
-      drawSparkline(canvasRefs[2].current, '#006d41', kpis.resolvedToday.sparkline);
-    }
-    if (kpis.activeWorkers.sparkline) {
-      drawSparkline(canvasRefs[3].current, '#0c56d0', kpis.activeWorkers.sparkline);
-    }
-  }, [kpis, drawSparkline]);
-
   // Fetch all dashboard data
   const fetchDashboardData = useCallback(async (isBackground = false) => {
     if (!isBackground) {
@@ -120,11 +66,9 @@ export default function Dashboard() {
       const [
         issuesData,
         workersData,
-        analyticsData,
       ] = await Promise.all([
         api.getIssues({ limit: 50 }),
         api.getWorkers({ limit: 50 }),
-        api.getDashboardAnalytics().catch(() => null), // May not exist yet
       ]);
 
       // Process issues for KPIs
@@ -141,37 +85,26 @@ export default function Dashboard() {
         return false;
       }).length;
 
-      // Generate sparkline data from issue trends (simplified - using recent history)
-      const generateSparkline = (baseValue, count = 10) => {
-        return Array.from({ length: count }, (_, i) =>
-          Math.max(0, Math.min(100, baseValue + (Math.random() - 0.3) * 15))
-        );
-      };
-
       setKpis({
         totalIssues: {
           value: totalIssues,
-          change: totalIssues > 0 ? `+${Math.floor(Math.random() * 20)}%` : '+0%',
+          change: totalIssues > 0 ? '—' : '0',
           open: openIssues,
-          sparkline: generateSparkline(40),
         },
         criticalHazards: {
           value: criticalIssues,
-          change: criticalIssues > 0 ? `+${Math.floor(Math.random() * 10)}` : '+0',
+          change: criticalIssues > 0 ? '—' : '0',
           active: criticalIssues,
-          sparkline: generateSparkline(60),
         },
         resolvedToday: {
           value: resolvedToday,
-          change: resolvedToday > 0 ? `${Math.floor(Math.random() * 20) + 80}%` : '0%',
+          change: resolvedToday > 0 ? '—' : '0',
           tickets: resolvedToday,
-          sparkline: generateSparkline(45),
         },
         activeWorkers: {
           value: workersData?.length || 0,
           change: 'Live',
-          units: workersData?.filter(w => w.status === 'AVAILABLE' || w.status === 'BUSY').length || 0,
-          sparkline: generateSparkline(50),
+          units: workersData?.filter(w => w.status === 'active').length || 0,
         },
       });
 
@@ -184,9 +117,9 @@ export default function Dashboard() {
           id: issue.ticketId || issue._id,
           priority: issue.priorityScore >= 4.5 ? 'CRITICAL' : issue.priorityScore >= 3.5 ? 'HIGH' : issue.priorityScore >= 2.5 ? 'MEDIUM' : 'LOW',
           title: issue.title,
+          department: issue.department,
           location: issue.locationName,
           timeAgo: formatTimeAgo(issue.createdAt),
-          matchScore: Math.floor(50 + Math.random() * 50),
         }));
 
       setPriorityQueue(queue);
@@ -232,7 +165,6 @@ export default function Dashboard() {
     } catch (err) {
       console.error('Dashboard fetch error:', err);
       setError(err instanceof AdminApiError ? err.message : 'Failed to load dashboard data');
-      // Keep mock data as fallback
     } finally {
       setLoading(false);
     }
@@ -244,6 +176,14 @@ export default function Dashboard() {
     // Set up real-time updates via polling (or Socket.io later)
     const interval = setInterval(() => fetchDashboardData(true), 30000); // Every 30 seconds
     return () => clearInterval(interval);
+  }, [fetchDashboardData]);
+
+  // Live updates: real-time events arrive on scope rooms (Socket.io), each
+  // triggering a silent background refresh. Polling stays as a fallback.
+  useEffect(() => {
+    return subscribeEvents(() => {
+      fetchDashboardData(true);
+    });
   }, [fetchDashboardData]);
 
   // Helper to format time ago
@@ -282,6 +222,7 @@ export default function Dashboard() {
       'In Progress': 'status-in-progress',
       'Resolved': 'status-resolved',
       'Verified/Closed': 'status-verified',
+      'Flagged': 'status-flagged',
     };
     return classes[status] || 'status-default';
   }
@@ -356,7 +297,6 @@ export default function Dashboard() {
                   <div className="skeleton-text large"></div>
                   <div className="skeleton-text small"></div>
                 </div>
-                <div className="sparkline-canvas skeleton"></div>
               </div>
             ))}
           </div>
@@ -409,7 +349,6 @@ export default function Dashboard() {
               <span className="kpi-value">{kpis.totalIssues.value.toLocaleString()}</span>
               <span className="kpi-unit">{kpis.totalIssues.open} Open</span>
             </div>
-            <canvas ref={canvasRefs[0]} className="sparkline-canvas"></canvas>
           </div>
           <div className="bento-card kpi-card">
             <div className="kpi-header">
@@ -420,7 +359,6 @@ export default function Dashboard() {
               <span className="kpi-value error">{kpis.criticalHazards.value}</span>
               <span className="kpi-unit">{kpis.criticalHazards.active} Active</span>
             </div>
-            <canvas ref={canvasRefs[1]} className="sparkline-canvas"></canvas>
           </div>
           <div className="bento-card kpi-card">
             <div className="kpi-header">
@@ -431,7 +369,6 @@ export default function Dashboard() {
               <span className="kpi-value">{kpis.resolvedToday.value}</span>
               <span className="kpi-unit">{kpis.resolvedToday.tickets} Tickets</span>
             </div>
-            <canvas ref={canvasRefs[2]} className="sparkline-canvas"></canvas>
           </div>
           <div className="bento-card kpi-card">
             <div className="kpi-header">
@@ -442,7 +379,6 @@ export default function Dashboard() {
               <span className="kpi-value">{kpis.activeWorkers.value}</span>
               <span className="kpi-unit">{kpis.activeWorkers.units} Units</span>
             </div>
-            <canvas ref={canvasRefs[3]} className="sparkline-canvas"></canvas>
           </div>
         </div>
 
@@ -589,7 +525,7 @@ export default function Dashboard() {
                 <div key={item.id} className="queue-item">
                   <div className="queue-item-header">
                     <span className={`priority-badge ${getPriorityClass(item.priority)}`}>{item.priority}</span>
-                    <span className="match-score">{item.matchScore} Match</span>
+                    <span className="queue-dept">{item.department || 'Unassigned'}</span>
                   </div>
                   <h4>{item.title}</h4>
                   <div className="queue-meta">
@@ -622,24 +558,7 @@ export default function Dashboard() {
                   <div className="bar-track"><div className="bar-fill" style={{width: `${dept.rate}%`, backgroundColor: `var(--color-${['primary', 'secondary', 'tertiary', 'error'][i % 4]})`}}></div></div>
                 </div>
               )) : (
-                <>
-                  <div className="bar-group">
-                    <div className="bar-header"><span>Public Works</span><strong>92%</strong></div>
-                    <div className="bar-track"><div className="bar-fill" style={{width: '92%', backgroundColor: 'var(--color-secondary)'}}></div></div>
-                  </div>
-                  <div className="bar-group">
-                    <div className="bar-header"><span>Sanitation</span><strong>78%</strong></div>
-                    <div className="bar-track"><div className="bar-fill" style={{width: '78%', backgroundColor: 'var(--color-primary)'}}></div></div>
-                  </div>
-                  <div className="bar-group">
-                    <div className="bar-header"><span>Power & Grid</span><strong>85%</strong></div>
-                    <div className="bar-track"><div className="bar-fill" style={{width: '85%', backgroundColor: 'var(--color-tertiary)'}}></div></div>
-                  </div>
-                  <div className="bar-group">
-                    <div className="bar-header"><span>Public Safety</span><strong>64%</strong></div>
-                    <div className="bar-track"><div className="bar-fill" style={{width: '64%', backgroundColor: 'var(--color-error)'}}></div></div>
-                  </div>
-                </>
+                <div className="bars-empty">No department data yet</div>
               )}
             </div>
           </div>

@@ -15,6 +15,29 @@ const IssueSchema = new mongoose.Schema(
     description: { type: String, required: true },
     locationName: { type: String, required: true },
     pincode: { type: String, required: true, index: true },
+    // Denormalized administrative scope (Phase 2) — filled at creation by
+    // routeIssueToTier and by scripts/backfill-issue-scope.js for legacy rows.
+    // Admin scopeFilter queries hit these indexes directly (no joins).
+    state: { type: String, default: '', trim: true },
+    stateCode: { type: String, default: '', uppercase: true, trim: true, index: true },
+    city: { type: String, default: '', trim: true },
+    cityId: { type: mongoose.Schema.Types.ObjectId, ref: 'City', default: null },
+    zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null },
+    // Server-side routing outcome: 'routed' (zone boundary matched),
+    // 'geolocated' (state+city only), 'nearest' (nearest-zone fallback),
+    // 'unrouted' (nothing resolvable).
+    routingStatus: {
+      type: String,
+      enum: ['routed', 'geolocated', 'nearest', 'unrouted'],
+      default: 'unrouted',
+      index: true,
+    },
+    // Escalation state (defaults from shared/constants ESCALATION / Setting).
+    escalatedTo: { type: String, enum: ['city_admin', 'super_admin'], default: null },
+    escalatedAt: { type: Date, default: null },
+    escalationLevel: { type: Number, default: 0 },
+    reopenCount: { type: Number, default: 0 },
+    lastAdminActionAt: { type: Date, default: null },
     location: {
       type: {
         type: String,
@@ -44,10 +67,15 @@ const IssueSchema = new mongoose.Schema(
     ],
     status: {
       type: String,
-      enum: ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed'],
+      enum: ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed', 'Flagged'],
       default: 'Reported',
       index: true,
     },
+    // Moderation flag counter (incremented by POST /:id/flag). The lifecycle
+    // status is flipped to 'Flagged' on the first flag and an admin resolves
+    // moderation by moving the issue to a lifecycle status; flagCount persists
+    // so the "flagged" indicator survives an admin re-assignment.
+    flagCount: { type: Number, default: 0, min: 0 },
     priorityScore: { type: Number, default: 3.0, index: true },
     isSafetyHazard: { type: Boolean, default: false },
     reportedBy: {
@@ -93,5 +121,8 @@ const IssueSchema = new mongoose.Schema(
 
 // 2dsphere index for geospatial location queries
 IssueSchema.index({ location: '2dsphere' });
+IssueSchema.index({ state: 1, city: 1, status: 1 });
+IssueSchema.index({ zoneId: 1, status: 1 });
+IssueSchema.index({ escalatedTo: 1, status: 1 });
 
 module.exports = mongoose.model('Issue', IssueSchema);

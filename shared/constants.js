@@ -1,14 +1,86 @@
 // ForLok Shared Constants - Canonical Source of Truth
 // CommonJS export so the Node backend can require() this directly.
-// The Expo app keeps a Metro-local ESM copy at mobile-app/src/shared/constants.js
-// (Metro cannot cross the repo package boundary) — keep the two in sync
-// (AGENTS.md §4). The mobile copy enriches FLAG_REASONS with UI labels/icons;
-// the canonical key list lives here.
+// The Expo app's Metro-local ESM copy at mobile-app/src/shared/constants.js is
+// AUTO-GENERATED from this file — never hand-edit it. Regenerate with:
+//   node scripts/sync-shared-constants.js      (from repo root)
+// and run `... --check` in CI to fail on drift (AGENTS.md §4). The generated
+// mobile copy enriches FLAG_REASONS with UI labels/icons; the canonical key
+// list lives here.
 
 const ROLES = {
-  CIVILIAN: 'civilian',
-  DISTRICT_ADMIN: 'district_admin',
+  SUPER_ADMIN: 'super_admin',
   CITY_ADMIN: 'city_admin',
+  DISTRICT_ADMIN: 'district_admin', // UI label "Zone Admin"
+  WORKER: 'worker',
+  CIVILIAN: 'civilian',
+};
+
+// Escalation ordering (higher outranks lower; a suspended/deleted admin bubbles
+// one tier up). Used by scopeFilter + escalation rules, never trusted from the
+// client.
+const ROLE_RANK = {
+  super_admin: 5,
+  city_admin: 4,
+  district_admin: 3,
+  worker: 2,
+  civilian: 1,
+};
+
+// Server-side escalation defaults (source of truth). Overridable at runtime via
+// the `escalation.defaults` Setting document — the cron reads Setting first and
+// falls back to these constants. SLA timestamps are stored in UTC and displayed
+// in IST (Asia/Kolkata) by clients.
+const ESCALATION = {
+  // A citizen reopens an issue >= this many times -> escalate to city_admin.
+  ZONE_REOPEN_THRESHOLD: 2,
+  // A zone-level SLA breach that stays unresolved past its deadline + this grace
+  // period -> escalate to super_admin.
+  CITY_BREACH_GRACE_HOURS: 24,
+  // No admin action (status change / worker assignment) on an escalated issue
+  // for this many hours -> escalate to super_admin.
+  CITY_INACTION_HOURS: 24,
+  // A critical issue (priorityScore >= CRITICAL_PRIORITY) unresolved this long
+  // -> escalate directly to super_admin.
+  CRITICAL_UNRESOLVED_HOURS: 12,
+  // Issues with priorityScore >= this are "critical" for escalation purposes.
+  CRITICAL_PRIORITY: 4.5,
+  // Clients render SLA timestamps in Indian Standard Time regardless of where
+  // the backend runs (backend always stores/compares UTC).
+  DISPLAY_TZ: 'Asia/Kolkata',
+};
+
+// Socket.io event catalog shared by the backend (emitter) and both clients
+// (portal + mobile listeners). Values are the wire event names — change a value
+// only if the consumers are updated in the same change. The backend never emits
+// to the broadcast namespace: events target room(s) via utils/socketRooms.js.
+const SOCKET_EVENTS = {
+  ISSUE_CREATED: 'new_issue',
+  ISSUE_UPDATED: 'issue_status_updated',
+  ISSUE_UPVOTED: 'issue_upvoted',
+  ISSUE_ESCALATED: 'issue_escalated',
+  SLA_BREACHED: 'sla_breached',
+  NOTIFICATION: 'notification',
+  AUTH_OK: 'socket:authenticated',
+  AUTH_FAILED: 'socket:auth_failed',
+};
+
+// Server-side routing outcome for an issue's tier assignment, set at creation
+// time (see issueController.createIssue -> routeIssueToTier).
+const ROUTING_STATUS = {
+  ROUTED: 'routed', // matched a seeded zone boundary -> district_admin of that zone
+  GEOLOCATED: 'geolocated', // state+city resolved but no zone boundary matched
+  NEAREST: 'nearest', // fell back to the nearest zone center
+  UNROUTED: 'unrouted', // nothing resolvable (offline lookup, unknown pincode)
+};
+
+// Administrative scopes from narrowest to widest (scopeFilter keys).
+const SCOPE_LEVELS = ['zone', 'city', 'state'];
+
+// Structural escalation destinations on an Issue (escalatedTo field).
+const ESCALATION_TARGETS = {
+  NONE: null,
+  CITY_ADMIN: 'city_admin',
+  SUPER_ADMIN: 'super_admin',
 };
 
 // Canonical admin areas / citizen location choices. The platform targets the
@@ -66,6 +138,9 @@ const STATUS_COLORS = {
   'In Progress': { bg: '#FDE68A', text: '#78350F', badge: 'Warning' },
   Resolved: { bg: '#DCFCE7', text: '#166534', badge: 'Success' },
   'Verified/Closed': { bg: '#8BFE32', text: '#012D1D', badge: 'Verified' },
+  // Moderation status set by POST /:id/flag (not a lifecycle step — admin
+  // clears it by assigning a worker or PATCHing to a lifecycle status).
+  Flagged: { bg: '#FEE2E2', text: '#991B1B', badge: 'Flagged' },
 };
 
 const CATEGORIES = [
@@ -229,6 +304,12 @@ function calculatePriorityScore({
 
 module.exports = {
   ROLES,
+  ROLE_RANK,
+  ESCALATION,
+  SOCKET_EVENTS,
+  ROUTING_STATUS,
+  SCOPE_LEVELS,
+  ESCALATION_TARGETS,
   STATUS_LIFECYCLE,
   STATUS_COLORS,
   CATEGORIES,

@@ -27,6 +27,104 @@ function AnimatedCard({ index, children }) {
   return <Animated.View style={{ opacity, transform: [{ translateY }] }}>{children}</Animated.View>;
 }
 
+// The feed header — a stable module-level component, NOT an inline function.
+// Passing ListHeaderComponent an inline function re-creates the component type
+// on every render, so VirtualizedList remounts the header each keystroke and
+// drops the search input's focus ("only one character at a time"). Keeping the
+// type stable lets React reconcile the TextInput in place and preserve it.
+function HomeHeader({
+  firstName,
+  pincode,
+  search,
+  onChangeSearch,
+  onClearSearch,
+  onReport,
+  feedStatus,
+  hasActiveFilters,
+  filterSummary,
+  shownCount,
+  totalCount,
+  onShowMap,
+  onClearFilters,
+}) {
+  const { t } = useI18n();
+  return (
+    <View>
+      <View style={styles.welcomeRow}>
+        <View style={styles.welcomeText}>
+          <Text style={styles.welcomeTitle}>{firstName ? `${t('home.greeting')}, ${firstName}` : t('home.greeting')}</Text>
+          <View style={styles.locationRow}>
+            <Icon name="near_me" size={14} color={COLORS.onSurfaceVariant} />
+            <Text style={styles.locationText}>
+              {pincode ? `${pincode} • Ward Area` : t('home.detectingLocation')}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.avatar}>
+          <Icon name="person" size={22} color={COLORS.primary} />
+        </View>
+      </View>
+
+      <View style={[styles.searchBar, SHADOWS.card]}>
+        <Icon name="search" size={20} color={COLORS.outline} />
+        <TextInput
+          style={styles.searchInput}
+          placeholder={t('home.searchPlaceholder')}
+          placeholderTextColor={COLORS.outline}
+          value={search}
+          onChangeText={onChangeSearch}
+          returnKeyType="search"
+        />
+        {search.length > 0 && (
+          <TouchableOpacity onPress={onClearSearch} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <Icon name="close" size={18} color={COLORS.outline} />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      <TouchableOpacity style={styles.reportBtn} activeOpacity={0.85} onPress={onReport}>
+        <Icon name="add_circle" size={26} color={COLORS.onPrimary} />
+        <Text style={styles.reportBtnText}>{t('home.reportCta')}</Text>
+      </TouchableOpacity>
+
+      {feedStatus === 'error' && (
+        <View style={styles.errorBanner}>
+          <Icon name="report" size={16} color={COLORS.onErrorContainer} />
+          <Text style={styles.errorBannerText}>
+            {t('home.errorBanner')}
+          </Text>
+        </View>
+      )}
+
+      {hasActiveFilters && (
+        <View style={styles.filterRow}>
+          <TouchableOpacity style={styles.filterRowBody} activeOpacity={0.7} onPress={onShowMap}>
+            <Icon name="filter_list" size={15} color={COLORS.primary} />
+            <Text style={styles.filterRowText} numberOfLines={1}>
+              {t('home.activeFilters')}: {filterSummary}
+            </Text>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={styles.filterRowClear}
+            onPress={onClearFilters}
+            activeOpacity={0.7}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+          >
+            <Text style={styles.filterRowLink}>{t('map.clear')}</Text>
+          </TouchableOpacity>
+        </View>
+      )}
+
+      <View style={styles.resultsRow}>
+        <Text style={styles.resultsText}>
+          {t('home.resultsOf', { shown: shownCount, total: totalCount })}
+        </Text>
+        <Text style={styles.sortNote}>{t('home.nearbyPriorityRecent')}</Text>
+      </View>
+    </View>
+  );
+}
+
 // Social feed — the ONLY consumer of the pre-ordered, pre-filtered issue
 // dataset (computed once in App.js). Local search is a thin client-side filter
 // on top of that shared dataset; it never re-reads the backend.
@@ -91,88 +189,6 @@ export default function HomeScreen({
     }
   };
 
-  const renderHeader = () => (
-    <View>
-      {/* Welcome */}
-      <View style={styles.welcomeRow}>
-        <View style={styles.welcomeText}>
-          <Text style={styles.welcomeTitle}>{firstName ? `${t('home.greeting')}, ${firstName}` : t('home.greeting')}</Text>
-          <View style={styles.locationRow}>
-            <Icon name="near_me" size={14} color={COLORS.onSurfaceVariant} />
-            <Text style={styles.locationText}>
-              {pincode ? `${pincode} • Ward Area` : t('home.detectingLocation')}
-            </Text>
-          </View>
-        </View>
-        <View style={styles.avatar}>
-          <Icon name="person" size={22} color={COLORS.primary} />
-        </View>
-      </View>
-
-      {/* Search */}
-      <View style={[styles.searchBar, SHADOWS.card]}>
-        <Icon name="search" size={20} color={COLORS.outline} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder={t('home.searchPlaceholder')}
-          placeholderTextColor={COLORS.outline}
-          value={search}
-          onChangeText={setSearch}
-          returnKeyType="search"
-        />
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch('')} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-            <Icon name="close" size={18} color={COLORS.outline} />
-          </TouchableOpacity>
-        )}
-      </View>
-
-      {/* Report CTA */}
-      <TouchableOpacity style={styles.reportBtn} activeOpacity={0.85} onPress={onReport}>
-        <Icon name="add_circle" size={26} color={COLORS.onPrimary} />
-        <Text style={styles.reportBtnText}>{t('home.reportCta')}</Text>
-      </TouchableOpacity>
-
-      {/* Error banner (data still shown underneath) */}
-      {feedStatus === 'error' && (
-        <View style={styles.errorBanner}>
-          <Icon name="report" size={16} color={COLORS.onErrorContainer} />
-          <Text style={styles.errorBannerText}>
-            {t('home.errorBanner')}
-          </Text>
-        </View>
-      )}
-
-      {/* Active filter summary — shared with the map */}
-      {hasActiveFilters && (
-        <View style={styles.filterRow}>
-          <TouchableOpacity style={styles.filterRowBody} activeOpacity={0.7} onPress={onShowMap}>
-            <Icon name="filter_list" size={15} color={COLORS.primary} />
-            <Text style={styles.filterRowText} numberOfLines={1}>
-              {t('home.activeFilters')}: {filterSummary}
-            </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.filterRowClear}
-            onPress={onClearFilters}
-            activeOpacity={0.7}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <Text style={styles.filterRowLink}>{t('map.clear')}</Text>
-          </TouchableOpacity>
-        </View>
-      )}
-
-      {/* Results strip */}
-      <View style={styles.resultsRow}>
-        <Text style={styles.resultsText}>
-          {t('home.resultsOf', { shown: visibleIssues.length, total: totalIssues })}
-        </Text>
-        <Text style={styles.sortNote}>{t('home.nearbyPriorityRecent')}</Text>
-      </View>
-    </View>
-  );
-
   const renderEmpty = () => {
     if (feedStatus === 'loading' && issues.length === 0) {
       return (
@@ -222,12 +238,29 @@ export default function HomeScreen({
             />
           </AnimatedCard>
         )}
-        ListHeaderComponent={renderHeader}
+        ListHeaderComponent={
+          <HomeHeader
+            firstName={firstName}
+            pincode={pincode}
+            search={search}
+            onChangeSearch={setSearch}
+            onClearSearch={() => setSearch('')}
+            onReport={onReport}
+            feedStatus={feedStatus}
+            hasActiveFilters={hasActiveFilters}
+            filterSummary={filterSummary}
+            shownCount={visibleIssues.length}
+            totalCount={totalIssues}
+            onShowMap={onShowMap}
+            onClearFilters={onClearFilters}
+          />
+        }
         ListEmptyComponent={renderEmpty}
         ListFooterComponent={<View style={{ height: 24 }} />}
         refreshing={refreshing}
         onRefresh={onRefresh}
         contentContainerStyle={styles.content}
+        keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       />
       <FlagModal

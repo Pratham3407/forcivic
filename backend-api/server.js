@@ -6,6 +6,7 @@ const dotenv = require("dotenv");
 const { Server } = require("socket.io");
 const connectDB = require("./config/db");
 const { errorHandler } = require("./middleware/errorMiddleware");
+const { requestId } = require("./middleware/requestId");
 
 // Load env vars from backend-api/.env first, then atlas-credentials.env as fallback
 dotenv.config({ path: path.join(__dirname, ".env") });
@@ -30,6 +31,7 @@ const io = new Server(server, {
 app.set("socketio", io);
 
 // Middleware
+app.use(requestId);
 app.use(cors());
 app.use(express.json());
 
@@ -47,6 +49,7 @@ app.use("/api/v1/workers", require("./routes/workerRoutes"));
 app.use("/api/v1/admins", require("./routes/adminRoutes"));
 app.use("/api/v1/analytics", require("./routes/analyticsRoutes"));
 app.use("/api/v1/profile", require("./routes/profileRoutes"));
+app.use("/api/v1/settings", require("./routes/settingsRoutes"));
 
 // Health check endpoint
 app.get("/health", (req, res) => {
@@ -60,25 +63,30 @@ app.get("/health", (req, res) => {
   });
 });
 
+// JSON 404 for unmatched routes. Any unknown path (including typo'd API routes)
+// returns the standard { error: { code, message, requestId } } shape instead of
+// Express's default HTML 404, which would break both clients' response parsing.
+app.use((req, res) => {
+  res.status(404).json({
+    error: {
+      code: "NOT_FOUND",
+      message: "Endpoint not found",
+      requestId: req.requestId || null,
+    },
+  });
+});
+
 // Error handling middleware
 app.use(errorHandler);
 
-// Socket.io connection handling
+// Socket.io connection handling — real-time events go to scope rooms, never the
+// global namespace. Each client authenticates with its JWT and is joined to the
+// rooms matching its role/scope (see utils/socketRooms.js), so a citizen hears
+// their own issue/notification events and every admin hears only their scope.
 io.on("connection", (socket) => {
   console.log(`[Socket.io] Client connected: ${socket.id}`);
-  // Clients join a per-user room so notifications can be delivered to exactly
-  // the right citizen (room name: user:<userId>). The app emits its JWT here.
-  socket.on("authenticate", (token) => {
-    try {
-      const jwt = require("jsonwebtoken");
-      const { JWT_SECRET } = require("./middleware/authMiddleware");
-      const decoded = jwt.verify(String(token || ""), JWT_SECRET);
-      socket.join(`user:${String(decoded.id)}`);
-      console.log(`[Socket.io] ${socket.id} joined room user:${decoded.id}`);
-    } catch (err) {
-      // ignore invalid tokens — the client just won't get push-style events
-    }
-  });
+  const { attachSocketAuth } = require("./utils/socketRooms");
+  attachSocketAuth(socket, io);
   socket.on("disconnect", () => {
     console.log(`[Socket.io] Client disconnected: ${socket.id}`);
   });

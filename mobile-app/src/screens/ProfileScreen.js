@@ -5,7 +5,7 @@ import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
 import Icon from '../components/Icon';
 import OptionPicker from '../components/OptionPicker';
 import LanguageSelectionScreen from './LanguageSelectionScreen';
-import { INDIAN_STATES } from '../shared/constants';
+import { INDIAN_STATES, JHARKHAND_DISTRICTS } from '../shared/constants';
 import { api } from '../services/api';
 import { getCitiesCached } from '../utils/cityCache';
 import { useI18n } from '../i18n/LanguageContext';
@@ -110,11 +110,34 @@ export default function ProfileScreen({ user, userIssues = [], onUpdateProfile, 
   const saveEdit = async () => {
     setSaving(true);
     setSaveError('');
+    // A changed pincode also carries its canonical location. Resolve it (India
+    // Post via the backend) and submit state/city/district alongside the pincode
+    // — district stays a citizen choice, but choosing a pincode now confirms its
+    // district rather than silently keeping a stale one.
+    let resolved = null;
+    const pinChanged = !!editPincode.trim() && editPincode.trim() !== user?.pincode;
+    if (pinChanged) {
+      try {
+        resolved = await api.lookupPincode(editPincode.trim());
+      } catch {
+        resolved = null;
+      }
+    }
+    const nextState =
+      editState && editState !== user?.state ? editState : resolved?.state || user?.state || '';
+    const nextCity =
+      editCity && editCity !== user?.city ? editCity : resolved?.city || user?.city || '';
+    const nextDistrict =
+      resolved?.district && JHARKHAND_DISTRICTS.includes(resolved.district)
+        ? resolved.district
+        : user?.district || '';
+
     const patch = {};
     if (editName.trim() && editName.trim() !== user?.name) patch.name = editName.trim();
-    if (editPincode.trim() && editPincode.trim() !== user?.pincode) patch.pincode = editPincode.trim();
-    if (editState && editState !== user?.state) patch.state = editState;
-    if (editCity && editCity !== user?.city) patch.city = editCity;
+    if (pinChanged) patch.pincode = editPincode.trim();
+    if (nextState && nextState !== user?.state) patch.state = nextState;
+    if (nextCity && nextCity !== user?.city) patch.city = nextCity;
+    if (nextDistrict && nextDistrict !== user?.district) patch.district = nextDistrict;
     try {
       await onUpdateProfile(patch);
       setEditing(false);

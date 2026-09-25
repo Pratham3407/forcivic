@@ -10,6 +10,7 @@ const STATUS_STYLES = {
   'In Progress': { bg: COLORS.secondaryContainer, text: COLORS.onSecondaryContainer },
   Resolved: { bg: COLORS.secondaryContainer, text: COLORS.onSecondaryContainer },
   'Verified/Closed': { bg: COLORS.secondaryContainer, text: COLORS.onSecondaryContainer },
+  Flagged: { bg: COLORS.surfaceContainerHighest, text: COLORS.error },
 };
 
 const STATUS_KEY = {
@@ -19,6 +20,7 @@ const STATUS_KEY = {
   'In Progress': 'detail.statusInProgress',
   Resolved: 'detail.statusResolved',
   'Verified/Closed': 'detail.statusVerified',
+  Flagged: 'detail.statusFlagged',
 };
 
 export default function StatusBadge({ status }) {

@@ -29,6 +29,7 @@ const STATUS_KEY = {
   "In Progress": "detail.statusInProgress",
   Resolved: "detail.statusResolved",
   "Verified/Closed": "detail.statusVerified",
+  Flagged: "detail.statusFlagged",
 };
 
 // Evidence video: shows the Cloudinary first-frame poster (thumbnailUrl) with a
@@ -274,6 +275,14 @@ export default function IssueDetailScreen({
             <Icon name="construction" size={24} color={COLORS.onPrimaryContainer} />
           </View>
         </View>
+
+        {/* Moderation flag banner */}
+        {issue.status === "Flagged" && (
+          <View style={styles.flaggedBanner}>
+            <Icon name="flag" size={16} color={COLORS.error} />
+            <Text style={styles.flaggedBannerText}>{t("detail.flaggedNotice")}</Text>
+          </View>
+        )}
 
         {/* Engagement row */}
         <View style={styles.engageRow}>
@@ -619,6 +628,21 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.primaryContainer,
     alignItems: "center",
     justifyContent: "center",
+  },
+  flaggedBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+    backgroundColor: COLORS.errorContainer,
+    borderRadius: RADIUS.lg,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    marginBottom: 16,
+  },
+  flaggedBannerText: {
+    ...FONTS.bodyMd,
+    color: COLORS.onErrorContainer,
+    flex: 1,
   },
 
   // Engagement row

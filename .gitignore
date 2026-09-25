@@ -9,6 +9,7 @@ web-app/admin/node_modules/
 mobile-app/.expo/
 mobile-app/.expo-shared/
 mobile-app/.expo-export/
+mobile-app/dist-*/
 web-build/
 mobile-app/web-build/
 

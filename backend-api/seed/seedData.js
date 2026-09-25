@@ -4,6 +4,8 @@ const connectDB = require("../config/db");
 const Admin = require("../models/Admin");
 const Worker = require("../models/Worker");
 const Issue = require("../models/Issue");
+const Setting = require("../models/Setting");
+const { ESCALATION } = require("../../shared/constants");
 
 const seedIssues = [
   {
@@ -181,32 +183,67 @@ const seedData = async () => {
     const missing = seedIssues.filter((i) => !existingTickets.includes(i.ticketId));
     if (missing.length) {
       console.log(`Seeding ${missing.length} missing demo issue(s) into MongoDB...`);
-      await Issue.insertMany(missing);
+      // Attach denormalized RBAC scope so demo rows participate in the Phase 2
+      // multi-state routing/scope model (pincode -> state/city). Zone mapping is
+      // out of scope for a static seed; routingStatus stays 'unrouted' until the
+      // real geo-routing path assigns a zone.
+      const tagged = missing.map((issue) => ({
+        ...issue,
+        state: "Jharkhand",
+        stateCode: "JH",
+        city: "Ranchi",
+        routingStatus: "unrouted",
+      }));
+      await Issue.insertMany(tagged);
       console.log("Seed completed successfully!");
     } else {
       console.log("All demo issues already present. Skipping issue seed.");
     }
 
-    // NOTE: no default/demo user is seeded. Every citizen creates a real
-    // account via /auth/request-otp + /auth/verify-otp. Seed issues carry only
-    // historical reporter names (no userId), so they never appear in a real
-    // user's "My Reports".
+    // NOTE: no default/demo user is seeded, and no default admin/admin123 is
+    // created. Every citizen creates a real account via /auth/request-otp +
+    // /auth/verify-otp. Admin accounts are provisioned explicitly: the super
+    // admin exists only if SEED_SUPER_ADMIN_EMAIL + SEED_SUPER_ADMIN_PASSWORD
+    // are set (see .env.example), so an unconfigured install has zero standing
+    // credentials.
 
-    const adminCount = await Admin.countDocuments();
-    if (adminCount === 0) {
-      // Demo admin for the web portal (district_admin). The password here is
-      // plaintext but the Admin model's pre-save hook hashes it via bcrypt.
-      await Admin.create({
-        adminId: "ADM-RANCHI-001",
-        name: "Ranchi District Admin",
-        email: "admin@forlok.gov.in",
-        password: "admin123",
-        role: "district_admin",
-        assignedArea: "Ranchi District",
-        department: "Municipal Corporation",
-      });
-      console.log("Seeded default district admin (admin@forlok.gov.in / admin123).");
+    if (
+      process.env.SEED_SUPER_ADMIN_EMAIL &&
+      process.env.SEED_SUPER_ADMIN_PASSWORD &&
+      process.env.SEED_SUPER_ADMIN_PASSWORD.length >= 8
+    ) {
+      const superEmail = String(process.env.SEED_SUPER_ADMIN_EMAIL).toLowerCase().trim();
+      const superStateCode = String(process.env.SEED_SUPER_ADMIN_STATE || "JH").toUpperCase().trim();
+      const existingSuper = await Admin.findOne({ email: superEmail });
+      if (!existingSuper) {
+        await Admin.create({
+          adminId: `ADM-SUPER-${superStateCode}`,
+          name: "State Super Admin",
+          email: superEmail,
+          password: process.env.SEED_SUPER_ADMIN_PASSWORD,
+          role: "super_admin",
+          department: "State Administration",
+          stateCode: superStateCode,
+        });
+        console.log(`Seeded super admin for ${superStateCode} (${superEmail}).`);
+      } else {
+        console.log("Super admin already present. Skipping.");
+      }
+    } else {
+      console.log(
+        "SEED_SUPER_ADMIN_EMAIL/SEED_SUPER_ADMIN_PASSWORD not configured — no admin account will be created. " +
+          "Set them in .env to provision the state super admin (default demo creds admin@forlok.gov.in/admin123 have been removed)."
+      );
     }
+
+    // Upsert runtime escalation defaults (Setting-backed so admins can tune
+    // them without code changes; consumers fall back to shared constants).
+    await Setting.findOneAndUpdate(
+      { key: "escalation.defaults" },
+      { $set: { value: ESCALATION, description: "Server-side escalation thresholds (cron/slaChecker + issueController)." } },
+      { upsert: true, setDefaultsOnInsert: true }
+    );
+    console.log("Escalation defaults setting guaranteed present.");
   } catch (err) {
     console.error("Error seeding data:", err.message);
   }

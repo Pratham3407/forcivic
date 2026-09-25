@@ -18,6 +18,7 @@ const ICON_MAP = {
   near_me: '📌',
   directions: '🧭',
   search: '🔍',
+  search_off: '🔎',
   filter_list: '⚙',
   send: '➤',
   fullscreen: '⤢',

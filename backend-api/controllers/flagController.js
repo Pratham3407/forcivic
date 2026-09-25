@@ -40,7 +40,41 @@ const flagIssue = async (req, res, next) => {
       note: String(note || '').trim().slice(0, MAX_FLAG_NOTE_LENGTH),
     });
 
-    res.status(201).json({ message: 'Issue flagged for review', flag });
+    // Flagging flips the issue into the moderation 'Flagged' status (visible to
+    // every client via StatusBadge) and increments flagCount so the flagged
+    // indicator survives an admin re-assignment. Lifecycle statuses come from
+    // the admin's PATCH /:id/status; flagging is the ONLY gateway to Flagged.
+    const oldStatus = issue.status;
+    const flaggedIssue = await Issue.findOneAndUpdate(
+      { _id: issue._id },
+      {
+        $set: { status: 'Flagged' },
+        $inc: { flagCount: 1 },
+        $push: {
+          timeline: {
+            status: 'Flagged',
+            time: new Date().toLocaleString(),
+            note: `Flagged for moderation (${reason}).`,
+          },
+          auditTrail: {
+            action: 'issue_flagged',
+            actor: req.user.name || req.user.email || 'Civilian',
+            actorRole: 'civilian',
+            timestamp: new Date(),
+            note: `Flagged as ${reason}`,
+            oldValue: oldStatus,
+            newValue: 'Flagged',
+          },
+        },
+      },
+      { new: true }
+    ).lean();
+
+    res.status(201).json({
+      message: 'Issue flagged for review',
+      flag,
+      issue: { id: flaggedIssue._id, status: flaggedIssue.status, flagCount: flaggedIssue.flagCount },
+    });
   } catch (error) {
     next(error);
   }

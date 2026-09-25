@@ -15,8 +15,8 @@ router.route('/:id')
   .get(optionalProtect, getIssueById);
 
 router.post('/:id/upvote', protect, authorize('civilian'), upvoteIssue);
-router.patch('/:id/status', protect, authorize('civilian', 'district_admin', 'city_admin'), updateIssueStatus);
-router.patch('/:id/assign', protect, authorize('district_admin', 'city_admin'), assignWorker);
+router.patch('/:id/status', protect, authorize('civilian', 'district_admin', 'city_admin', 'super_admin'), updateIssueStatus);
+  router.patch('/:id/assign', protect, authorize('district_admin', 'city_admin', 'super_admin'), assignWorker);
 
 // Social: comments + moderation flag on an issue thread
 router.get('/:id/comments', getComments);

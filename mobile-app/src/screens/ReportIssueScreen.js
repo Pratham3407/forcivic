@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Switch, Image, Alert, ActivityIndicator, Animated, Platform } from 'react-native';
+import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Switch, Image, Alert, ActivityIndicator, Animated, Platform, Linking } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { getThumbnailAsync } from 'expo-video-thumbnails';
 import MapView from '../components/MapViewShim';
@@ -10,18 +10,21 @@ import { CATEGORIES, calculatePriorityScore, MEDIA_LIMITS, POINTS } from '../sha
 import { isValidDescription, isValidLocationName, isValidPincode } from '../utils/validation';
 import { findDuplicateIssues } from '../utils/duplicateDetection';
 import { api } from '../services/api';
+import { resolveTypedLocation, GEOCODE_DEBOUNCE_MS } from '../services/geocode';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
 import { localizedTimeAgo } from '../utils/feedUtils';
+import { compressImage, isVideoAsset, toMediaEntry } from '../utils/mediaUtils';
+import {
+  MAX_VIDEO_SECONDS,
+  MAX_VIDEO_SIZE_BYTES,
+  cameraOptions,
+  libraryOptions,
+} from '../utils/imagePicker';
 
 const MAX_MEDIA = MEDIA_LIMITS?.MAX_FILES || 6;
 const TOTAL_STEPS = 5;
 const IS_WEB = Platform.OS === 'web';
-
-function isVideoAsset(asset) {
-  const mime = asset?.mimeType || '';
-  return mime.startsWith('video') || /\.(mp4|mov|webm)$/i.test(asset?.fileName || asset?.uri || '');
-}
 
 // Local (pre-upload) video preview: generates a real frame thumbnail from the
 // picked video file via expo-video-thumbnails, so the tile is never a generic
@@ -136,6 +139,15 @@ export default function ReportIssueScreen({
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(null); // null | { type: 'submitted', issue } | { type: 'joined', issue }
   const addressAttempted = useRef(false);
+  // D1: ONE authoritative coordinate pair for the report. GPS seeds it, but a
+  // typed/edited address or pincode is forward-geocoded and OVERWRITES it — the
+  // submit payload always sends this resolved point, never the raw GPS capture.
+  const [resolvedCoords, setResolvedCoords] = useState(coordinates);
+  const [geoResolving, setGeoResolving] = useState(false);
+  const [geoResolveError, setGeoResolveError] = useState('');
+  const coordsLockedRef = useRef(false);
+  const geoSeqRef = useRef(0);
+  const geoDebounceRef = useRef(null);
 
   const clearError = (key) => setErrors((prev) => ({ ...prev, [key]: undefined }));
 
@@ -188,49 +200,194 @@ export default function ReportIssueScreen({
     };
   }, [coordinates, locationName]);
 
-  const addPickedAssets = (assets) => {
+  // Follow the live GPS fix only until the user has typed a location — a typed
+  // address/pincode becomes the report's authoritative coordinate (D1), so a
+  // later background GPS refresh must never replace it.
+  useEffect(() => {
+    if (coordinates && !coordsLockedRef.current) setResolvedCoords(coordinates);
+  }, [coordinates]);
+
+  useEffect(() => () => clearTimeout(geoDebounceRef.current), []);
+
+  // Forward-geocode a typed address/pincode and make it the report's location.
+  // Never silently keeps a stale coordinate: on failure the resolved point is
+  // cleared so submit is blocked until we can pin the user's chosen area.
+  const resolveFromText = (text) => {
+    const seq = ++geoSeqRef.current;
+    const q = String(text || '').trim();
+    if (q.length < 3) {
+      setGeoResolving(false);
+      setResolvedCoords(null);
+      setGeoResolveError('');
+      return;
+    }
+    setGeoResolving(true);
+    resolveTypedLocation(q)
+      .then((r) => {
+        if (seq !== geoSeqRef.current) return;
+        coordsLockedRef.current = true;
+        setResolvedCoords({ latitude: r.latitude, longitude: r.longitude });
+        if (r.pincode) setPincode(String(r.pincode));
+        setGeoResolveError('');
+      })
+      .catch((err) => {
+        if (seq !== geoSeqRef.current) return;
+        coordsLockedRef.current = true;
+        setResolvedCoords(null);
+        setGeoResolveError(
+          err?.code === 'GEOCODE_NOT_FOUND' || err?.code === 'GEOCODE_TOO_SHORT'
+            ? t('report.geocodeNotFound')
+            : t('report.geocodeFailed'),
+        );
+      })
+      .finally(() => {
+        if (seq === geoSeqRef.current) setGeoResolving(false);
+      });
+  };
+
+  const scheduleResolve = (text) => {
+    clearTimeout(geoDebounceRef.current);
+    setGeoResolving(true);
+    setGeoResolveError('');
+    geoDebounceRef.current = setTimeout(() => resolveFromText(text), GEOCODE_DEBOUNCE_MS);
+  };
+
+  // Recover a capture whose activity was killed mid-recording (Android). The
+  // picker result is delivered on relaunch via getPendingResultAsync, so the
+  // wizard no longer silently loses the evidence.
+  useEffect(() => {
+    if (IS_WEB) return undefined;
+    let active = true;
+    (async () => {
+      try {
+        const pending = await ImagePicker.getPendingResultAsync();
+        if (active && pending && !pending.canceled && pending.assets && pending.assets.length > 0) {
+          await addPickedAssets(pending.assets);
+        }
+      } catch {}
+    })();
+    return () => {
+      active = false;
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const addPickedAssets = async (assets) => {
     if (!assets || assets.length === 0) return;
+    let prepared = [];
+    for (const a of assets) {
+      if (isVideoAsset(a)) {
+        // A 60s 1080p clip can exceed the backend's 50MB cap while still
+        // fitting the duration limit — reject it before any upload starts.
+        // The server's FILE_TOO_LARGE mapping remains the fallback.
+        if (typeof a.fileSize === 'number' && a.fileSize > MAX_VIDEO_SIZE_BYTES) {
+          Alert.alert(t('common.error'), t('report.videoTooLarge', { seconds: MAX_VIDEO_SECONDS }));
+          continue;
+        }
+        prepared.push(toMediaEntry(a));
+      } else if (IS_WEB) {
+        prepared.push(toMediaEntry(a));
+      } else {
+        const compressed = await compressImage(a.uri, { fileName: a.fileName || 'evidence.jpg' });
+        prepared.push(compressed || toMediaEntry(a));
+      }
+    }
     setMedia((prev) => {
       const remaining = MAX_MEDIA - prev.length;
       if (remaining <= 0) {
         Alert.alert(t('common.error'), t('report.maxFilesReached', { max: MAX_MEDIA }));
         return prev;
       }
-      const add = assets.slice(0, remaining).map((a) => ({
-        uri: a.uri,
-        fileName: a.fileName || (isVideoAsset(a) ? 'evidence.mp4' : 'evidence.jpg'),
-        mimeType: a.mimeType || (isVideoAsset(a) ? 'video/mp4' : 'image/jpeg'),
-      }));
-      if (assets.length > remaining) {
+      const add = prepared.slice(0, remaining);
+      if (prepared.length > remaining) {
         Alert.alert(t('common.error'), t('report.maxFilesReached', { max: MAX_MEDIA }));
       }
       return [...prev, ...add];
     });
   };
 
-  const pickFromLibrary = async () => {
-    const res = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaType.All,
-      allowsMultipleSelection: true,
-      selectionLimit: MAX_MEDIA,
-      quality: 0.7,
-    });
-    if (!res.canceled) addPickedAssets(res.assets);
+  const promptPermission = (perm, kind) => {
+    const title = kind === 'camera' ? t('report.cameraPermissionTitle') : t('report.libraryPermissionTitle');
+    const body = kind === 'camera' ? t('report.cameraPermissionDenied') : t('report.libraryPermissionDenied');
+    if (perm.canAskAgain) {
+      Alert.alert(title, t('report.permissionRequired'));
+    } else {
+      Alert.alert(title, body, [
+        { text: t('common.cancel'), style: 'cancel' },
+        { text: t('report.openSettings'), onPress: () => Linking.openSettings() },
+      ]);
+    }
+  };
+
+  const ensureCameraPermission = async () => {
+    if (IS_WEB) return true;
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (perm.granted) return true;
+    promptPermission(perm, 'camera');
+    return false;
+  };
+
+  const ensureLibraryPermission = async () => {
+    if (IS_WEB) return true;
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (perm.granted) return true;
+    promptPermission(perm, 'library');
+    return false;
+  };
+
+  // A picker rejection must never be silent — the pre-fix app swallowed every
+  // rejection and rendered all three capture buttons "dead".
+  const handlePickerError = (err) => {
+    const message =
+      err?.code === 'ERR_CAMERA_UNAVAILABLE' || err?.code === 'ERR_CAMERA_CANNOT_BE_OPENED'
+        ? t('report.cameraOpenError')
+        : err?.message || t('report.mediaActionFailed');
+    Alert.alert(t('common.error'), message);
+  };
+
+  const pickFromLibrary = async (kind = 'gallery') => {
+    const allowed = await ensureLibraryPermission();
+    if (!allowed) return;
+    try {
+      const res = await ImagePicker.launchImageLibraryAsync(
+        libraryOptions(kind, { selectionLimit: MAX_MEDIA }),
+      );
+      if (!res.canceled) await addPickedAssets(res.assets);
+    } catch (err) {
+      handlePickerError(err);
+    }
   };
 
   const takePhoto = async () => {
-    const res = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaType.Images,
-      quality: 0.7,
-    });
-    if (!res.canceled) addPickedAssets(res.assets);
+    // Browsers have no reliable programmatic camera UI — web pickers can't
+    // guarantee a capture source, so fall back to the gallery input.
+    if (IS_WEB) {
+      await pickFromLibrary('photos');
+      return;
+    }
+    const allowed = await ensureCameraPermission();
+    if (!allowed) return;
+    try {
+      const res = await ImagePicker.launchCameraAsync(cameraOptions('photos'));
+      if (!res.canceled) await addPickedAssets(res.assets);
+    } catch (err) {
+      handlePickerError(err);
+    }
   };
 
   const recordVideo = async () => {
-    const res = await ImagePicker.launchCameraAsync({
-      mediaTypes: ImagePicker.MediaType.Videos,
-    });
-    if (!res.canceled) addPickedAssets(res.assets);
+    if (IS_WEB) {
+      await pickFromLibrary('videos');
+      return;
+    }
+    const allowed = await ensureCameraPermission();
+    if (!allowed) return;
+    try {
+      const res = await ImagePicker.launchCameraAsync(cameraOptions('videos'));
+      if (!res.canceled) await addPickedAssets(res.assets);
+    } catch (err) {
+      handlePickerError(err);
+    }
   };
 
   const removeMedia = (index) => setMedia((prev) => prev.filter((_, i) => i !== index));
@@ -254,10 +411,14 @@ export default function ReportIssueScreen({
     if (!isValidLocationName(locationName)) nextErrors.locationName = t('report.landmarkError');
     if (!isValidPincode(pincode)) nextErrors.pincode = t('report.pincodeError');
     if (!isValidDescription(description)) nextErrors.description = t('report.descriptionError');
+    if (!resolvedCoords) nextErrors.location = t('report.coordinatesRequired');
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    const found = findDuplicateIssues({ categoryId: category.id, pincode, coordinates }, existingIssues);
+    const found = findDuplicateIssues(
+      { categoryId: category.id, pincode, coordinates: resolvedCoords },
+      existingIssues,
+    );
     setDuplicates(found);
     setStep(found.length > 0 ? 4 : 5);
   };
@@ -304,7 +465,14 @@ export default function ReportIssueScreen({
       } catch (err) {
         setUploading(false);
         setSubmitting(false);
-        Alert.alert(t('common.error'), err?.message || 'Evidence upload failed.');
+        const code = err?.code;
+        const message =
+          code === 'FILE_TOO_LARGE'
+            ? t('report.mediaTooLarge')
+            : code === 'INVALID_MEDIA_TYPE'
+            ? t('report.mediaInvalidType')
+            : err?.message || 'Evidence upload failed.';
+        Alert.alert(t('common.error'), message);
         return;
       } finally {
         setUploadDone(media.length);
@@ -328,8 +496,8 @@ export default function ReportIssueScreen({
       description: description || '',
       locationName: locationName || '',
       pincode: pincode || '',
-      latitude: coordinates ? coordinates.latitude : undefined,
-      longitude: coordinates ? coordinates.longitude : undefined,
+      latitude: resolvedCoords ? resolvedCoords.latitude : undefined,
+      longitude: resolvedCoords ? resolvedCoords.longitude : undefined,
       media: uploadedMedia,
       status: 'Reported',
       priorityScore: calculatedScore,
@@ -465,14 +633,19 @@ export default function ReportIssueScreen({
             </View>
 
             <View style={styles.captureRow}>
-              <TouchableOpacity style={styles.captureSide} onPress={pickFromLibrary} activeOpacity={0.7}>
+              {/* The capture handlers are async; wrapping the call (instead of
+                  passing the fn directly) keeps their returned Promise out of
+                  RN's responder system — otherwise the returned value combined
+                  with the native camera suspending JS mid-press triggers the
+                  "synthetic event reused" pooling warnings on resume. */}
+              <TouchableOpacity style={styles.captureSide} onPress={() => pickFromLibrary()} activeOpacity={0.7} accessibilityLabel={t('report.chooseFromLibrary')}>
                 <Icon name="photo_library" size={22} color={COLORS.onSurfaceVariant} />
                 <Text style={styles.captureLabel}>{t('report.chooseFromLibrary')}</Text>
               </TouchableOpacity>
-              <TouchableOpacity style={styles.shutter} onPress={takePhoto} activeOpacity={0.85}>
+              <TouchableOpacity style={styles.shutter} onPress={() => takePhoto()} activeOpacity={0.85} accessibilityLabel={t('report.takePhoto')}>
                 <View style={styles.shutterInner} />
               </TouchableOpacity>
-              <TouchableOpacity style={styles.captureSide} onPress={recordVideo} activeOpacity={0.7}>
+              <TouchableOpacity style={styles.captureSide} onPress={() => recordVideo()} activeOpacity={0.7} accessibilityLabel={t('report.takeVideo')}>
                 <Icon name="videocam" size={22} color={COLORS.onSurfaceVariant} />
                 <Text style={styles.captureLabel}>{t('report.takeVideo')}</Text>
               </TouchableOpacity>
@@ -524,14 +697,14 @@ export default function ReportIssueScreen({
           <View style={styles.stepContainer}>
             <View style={styles.sectionCard}>
               <Text style={styles.sectionTitle}>{t('report.exactLocationTitle')}</Text>
-              {coordinates && !IS_WEB ? (
+              {(coordinates || resolvedCoords) && !IS_WEB ? (
                 <View style={styles.mapPreview}>
                   <MapView
-                    key={`${coordinates.latitude}-${coordinates.longitude}`}
+                    key={`${(resolvedCoords || coordinates).latitude}-${(resolvedCoords || coordinates).longitude}`}
                     style={styles.mapCanvas}
                     initialRegion={{
-                      latitude: coordinates.latitude,
-                      longitude: coordinates.longitude,
+                      latitude: (resolvedCoords || coordinates).latitude,
+                      longitude: (resolvedCoords || coordinates).longitude,
                       latitudeDelta: 0.008,
                       longitudeDelta: 0.008,
                     }}
@@ -539,7 +712,18 @@ export default function ReportIssueScreen({
                   <View style={styles.mapPinWrap} pointerEvents="none">
                     <Icon name="location_on" size={30} color={COLORS.primary} />
                   </View>
-                  <TouchableOpacity style={styles.mapRecenter} onPress={() => onDetectLocation && onDetectLocation()} activeOpacity={0.8}>
+                  <TouchableOpacity
+                    style={styles.mapRecenter}
+                    onPress={() => {
+                      coordsLockedRef.current = false;
+                      if (coordinates) {
+                        setResolvedCoords(coordinates);
+                        setGeoResolveError('');
+                      }
+                      if (onDetectLocation) onDetectLocation();
+                    }}
+                    activeOpacity={0.8}
+                  >
                     <Icon name="my_location" size={18} color={COLORS.primary} />
                   </TouchableOpacity>
                 </View>
@@ -560,7 +744,10 @@ export default function ReportIssueScreen({
                   value={locationName}
                   onChangeText={(v) => {
                     setLocationName(v);
+                    coordsLockedRef.current = true;
                     clearError('locationName');
+                    if (errors.location) setErrors((p) => ({ ...p, location: undefined }));
+                    scheduleResolve(v);
                   }}
                   placeholder={t('report.streetAddressPlaceholder')}
                   placeholderTextColor={COLORS.outline}
@@ -571,6 +758,29 @@ export default function ReportIssueScreen({
                     <Text style={styles.autoNoteText}>{t('report.addressDetected')}</Text>
                   </View>
                 ) : null}
+                {geoResolving ? (
+                  <View style={styles.autoNote}>
+                    <ActivityIndicator size="small" color={COLORS.secondary} />
+                    <Text style={styles.autoNoteText}>{t('report.pinResolving')}</Text>
+                  </View>
+                ) : geoResolveError ? (
+                  <View style={styles.autoNote}>
+                    <Icon name="error_outline" size={12} color={COLORS.error} />
+                    <Text style={[styles.autoNoteText, { color: COLORS.error }]}>
+                      {geoResolveError}
+                    </Text>
+                  </View>
+                ) : resolvedCoords ? (
+                  <View style={styles.autoNote}>
+                    <Icon name="location_on" size={12} color={COLORS.success} />
+                    <Text style={styles.autoNoteText}>
+                      {t('report.pinnedTo', {
+                        lat: resolvedCoords.latitude.toFixed(5),
+                        lng: resolvedCoords.longitude.toFixed(5),
+                      })}
+                    </Text>
+                  </View>
+                ) : null}
                 {errors.locationName ? <Text style={styles.errorText}>{errors.locationName}</Text> : null}
               </View>
               <View style={styles.fieldGroup}>
@@ -579,8 +789,12 @@ export default function ReportIssueScreen({
                   style={[styles.input, errors.pincode && styles.inputError]}
                   value={pincode}
                   onChangeText={(v) => {
-                    setPincode(v.replace(/\D/g, '').slice(0, 6));
+                    const next = v.replace(/\D/g, '').slice(0, 6);
+                    setPincode(next);
+                    coordsLockedRef.current = true;
                     clearError('pincode');
+                    if (errors.location) setErrors((p) => ({ ...p, location: undefined }));
+                    scheduleResolve(next);
                   }}
                   keyboardType="numeric"
                   maxLength={6}
@@ -588,6 +802,7 @@ export default function ReportIssueScreen({
                   placeholderTextColor={COLORS.outline}
                 />
                 {errors.pincode ? <Text style={styles.errorText}>{errors.pincode}</Text> : null}
+                {errors.location ? <Text style={styles.errorText}>{errors.location}</Text> : null}
               </View>
             </View>
 
