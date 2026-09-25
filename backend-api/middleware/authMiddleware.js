@@ -126,4 +126,4 @@ const authorize = (...roles) => {
   };
 };
 
-module.exports = { protect, optionalProtect, authorize, JWT_SECRET };
+module.exports = { protect, optionalProtect, authorize, loadAccount, JWT_SECRET };

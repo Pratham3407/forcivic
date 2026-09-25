@@ -7,6 +7,7 @@ export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+  const [sessionExpired, setSessionExpired] = useState(false);
 
   // Initialize auth state from localStorage
   useEffect(() => {
@@ -44,11 +45,19 @@ export function AuthProvider({ children }) {
       }
     });
 
+    api.setOnUnauthorized(() => {
+      setSessionExpired(true);
+      setError('Your session has expired. Please sign in again.');
+      api.logout();
+      setUser(null);
+    });
+
     return unsubscribe;
   }, []);
 
   const login = useCallback(async (identifier, password) => {
     setError(null);
+    setSessionExpired(false);
     try {
       const data = await api.adminLogin(identifier, password);
       setUser(data.admin);
@@ -62,6 +71,7 @@ export function AuthProvider({ children }) {
 
   const loginWorker = useCallback(async (workerId, password) => {
     setError(null);
+    setSessionExpired(false);
     try {
       const data = await api.workerLogin(workerId, password);
       setUser(data.worker);
@@ -77,20 +87,27 @@ export function AuthProvider({ children }) {
     api.logout();
     setUser(null);
     setError(null);
+    setSessionExpired(false);
   }, []);
 
   const clearError = useCallback(() => {
     setError(null);
   }, []);
 
+  const clearSessionExpired = useCallback(() => {
+    setSessionExpired(false);
+  }, []);
+
   const value = {
     user,
     loading,
     error,
+    sessionExpired,
     login,
     loginWorker,
     logout,
     clearError,
+    clearSessionExpired,
     isAuthenticated: !!user,
   };
 

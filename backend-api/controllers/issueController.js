@@ -5,8 +5,9 @@ const Admin = require("../models/Admin");
 const Notification = require("../models/Notification");
 const { isValidPincode, fail } = require("../utils/validation");
 const { videoThumbnailUrl, videoDeliveryUrl } = require("../utils/mediaStorage");
-const { STATUS_LIFECYCLE, MEDIA_LIMITS, POINTS } = require("../../shared/constants");
+const { STATUS_LIFECYCLE, MEDIA_LIMITS, POINTS, SOCKET_EVENTS } = require("../../shared/constants");
 const { applyIssueScope, ADMIN_ROLES } = require("../utils/scope");
+const { emitIssueEvent } = require("../utils/socketRooms");
 const { routeIssueToTier } = require("../utils/issueRouting");
 const { decideEscalation, getEscalationConfig } = require("../utils/escalation");
 const { applyEscalation } = require("../cron/slaChecker");
@@ -138,7 +139,7 @@ function getReporterStatusNotification(issue, oldStatus, newStatus, actorRole) {
 // @access  Public (optional auth: hasUpvoted derived from the JWT when present)
 const getIssues = async (req, res, next) => {
   try {
-    const { pincode, category, status, lat, lng, radiusKm = 10 } = req.query;
+    const { pincode, category, status, lat, lng, radiusKm = 10, page, limit } = req.query;
     let query = {};
 
     if (pincode) query.pincode = pincode;
@@ -159,25 +160,70 @@ const getIssues = async (req, res, next) => {
     }
 
     // Server-side administrative scope: super_admin/city_admin/district_admin
-    // only ever see their own scope. A scoped admin with no usable scope gets
-    // NOT_FOUND (cross-scope data never leaks; nothing reveals another scope).
+    // (and worker-login portal accounts) only ever see their own scope. A
+    // scoped account with no usable scope gets NOT_FOUND (cross-scope data
+    // never leaks; nothing reveals another scope).
     const scopedQuery = applyIssueScope(req.user, query);
     if (scopedQuery === null) {
       return fail(res, 404, "NOT_FOUND", "Issue not found");
+    }
+
+    // Pagination is opt-in (page OR limit present). Without it the response
+    // stays a bare array for the mobile feed/map. With it, the response is an
+    // envelope carrying pagination metadata. page >= 1, limit 1..100.
+    let pg = null;
+    if (page !== undefined || limit !== undefined) {
+      const pgNum = parseInt(page ?? "1", 10);
+      const limNum = parseInt(limit ?? "50", 10);
+      if (!Number.isInteger(pgNum) || pgNum < 1) {
+        return fail(res, 400, "VALIDATION_ERROR", "page must be a positive integer");
+      }
+      if (!Number.isInteger(limNum) || limNum < 1 || limNum > 100) {
+        return fail(res, 400, "VALIDATION_ERROR", "limit must be an integer between 1 and 100");
+      }
+      pg = { page: pgNum, limit: limNum };
+    }
+
+    const identity = req.user ? String(req.user.id) : null;
+    const enrich = (issue) => {
+      healReportedAt(issue);
+      enrichIssueMedia(issue);
+      if (identity) {
+        issue.hasUpvoted = (issue.upvotedBy || []).includes(identity);
+      }
+    };
+
+    if (pg) {
+      const [total, issues] = await Promise.all([
+        Issue.countDocuments(scopedQuery).maxTimeMS(5000),
+        Issue.find(scopedQuery)
+          .maxTimeMS(5000)
+          .sort({ priorityScore: -1, createdAt: -1 })
+          .skip((pg.page - 1) * pg.limit)
+          .limit(pg.limit)
+          .lean(),
+      ]);
+      issues.forEach(enrich);
+      const totalPages = Math.max(1, Math.ceil(total / pg.limit));
+      return res.json({
+        success: true,
+        count: issues.length,
+        data: issues,
+        pagination: {
+          page: pg.page,
+          limit: pg.limit,
+          total,
+          totalPages,
+          hasMore: pg.page < totalPages,
+        },
+      });
     }
 
     const issues = await Issue.find(scopedQuery)
       .maxTimeMS(5000)
       .sort({ priorityScore: -1, createdAt: -1 })
       .lean();
-    const identity = req.user ? String(req.user.id) : null;
-    for (const issue of issues) {
-      healReportedAt(issue);
-      enrichIssueMedia(issue);
-      if (identity) {
-        issue.hasUpvoted = (issue.upvotedBy || []).includes(identity);
-      }
-    }
+    issues.forEach(enrich);
     res.json(issues);
   } catch (error) {
     next(error);
@@ -383,10 +429,10 @@ const createIssue = async (req, res, next) => {
       req.app,
     );
 
-    // Emit Socket.io event if available
+    // Emit Socket.io event if available (scoped, never broadcast)
     const io = req.app.get("socketio");
     if (io) {
-      io.emit("new_issue", newIssue);
+      emitIssueEvent(io, SOCKET_EVENTS.ISSUE_CREATED, newIssue, newIssue);
     }
 
     res.status(201).json(newIssue);
@@ -451,11 +497,11 @@ const upvoteIssue = async (req, res, next) => {
 
     const io = req.app.get("socketio");
     if (io) {
-      io.emit("issue_upvoted", {
+      emitIssueEvent(io, SOCKET_EVENTS.ISSUE_UPVOTED, {
         issueId: issue.ticketId,
         upvotes: issue.upvotes,
         hasUpvoted,
-      });
+      }, issue);
     }
 
     res.json({
@@ -602,7 +648,7 @@ const updateIssueStatus = async (req, res, next) => {
 
     const io = req.app.get("socketio");
     if (io) {
-      io.emit("issue_status_updated", issue);
+      emitIssueEvent(io, SOCKET_EVENTS.ISSUE_UPDATED, issue, issue);
     }
 
     logAudit({
@@ -660,8 +706,9 @@ const assignWorker = async (req, res, next) => {
       workerId: worker ? worker._id : workerId,
     };
 
-    // Update status to 'Assigned' if currently 'Reported' or 'Acknowledged'
-    const autoTransition = ["Reported", "Acknowledged"];
+    // Update status to 'Assigned' if currently 'Reported', 'Acknowledged', or
+    // 'Flagged' (a worker assignment is an admin action that clears moderation).
+    const autoTransition = ["Reported", "Acknowledged", "Flagged"];
     if (autoTransition.includes(issue.status)) {
       const oldStatus = issue.status;
       issue.status = "Assigned";
@@ -705,7 +752,7 @@ const assignWorker = async (req, res, next) => {
 
     const io = req.app.get("socketio");
     if (io) {
-      io.emit("issue_status_updated", issue);
+      emitIssueEvent(io, SOCKET_EVENTS.ISSUE_UPDATED, issue, issue);
     }
 
     logAudit({

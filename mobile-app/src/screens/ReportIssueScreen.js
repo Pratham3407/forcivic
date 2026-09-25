@@ -10,6 +10,7 @@ import { CATEGORIES, calculatePriorityScore, MEDIA_LIMITS, POINTS } from '../sha
 import { isValidDescription, isValidLocationName, isValidPincode } from '../utils/validation';
 import { findDuplicateIssues } from '../utils/duplicateDetection';
 import { api } from '../services/api';
+import { resolveTypedLocation, GEOCODE_DEBOUNCE_MS } from '../services/geocode';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
 import { localizedTimeAgo } from '../utils/feedUtils';
@@ -138,6 +139,15 @@ export default function ReportIssueScreen({
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(null); // null | { type: 'submitted', issue } | { type: 'joined', issue }
   const addressAttempted = useRef(false);
+  // D1: ONE authoritative coordinate pair for the report. GPS seeds it, but a
+  // typed/edited address or pincode is forward-geocoded and OVERWRITES it — the
+  // submit payload always sends this resolved point, never the raw GPS capture.
+  const [resolvedCoords, setResolvedCoords] = useState(coordinates);
+  const [geoResolving, setGeoResolving] = useState(false);
+  const [geoResolveError, setGeoResolveError] = useState('');
+  const coordsLockedRef = useRef(false);
+  const geoSeqRef = useRef(0);
+  const geoDebounceRef = useRef(null);
 
   const clearError = (key) => setErrors((prev) => ({ ...prev, [key]: undefined }));
 
@@ -189,6 +199,58 @@ export default function ReportIssueScreen({
       cancelled = true;
     };
   }, [coordinates, locationName]);
+
+  // Follow the live GPS fix only until the user has typed a location — a typed
+  // address/pincode becomes the report's authoritative coordinate (D1), so a
+  // later background GPS refresh must never replace it.
+  useEffect(() => {
+    if (coordinates && !coordsLockedRef.current) setResolvedCoords(coordinates);
+  }, [coordinates]);
+
+  useEffect(() => () => clearTimeout(geoDebounceRef.current), []);
+
+  // Forward-geocode a typed address/pincode and make it the report's location.
+  // Never silently keeps a stale coordinate: on failure the resolved point is
+  // cleared so submit is blocked until we can pin the user's chosen area.
+  const resolveFromText = (text) => {
+    const seq = ++geoSeqRef.current;
+    const q = String(text || '').trim();
+    if (q.length < 3) {
+      setGeoResolving(false);
+      setResolvedCoords(null);
+      setGeoResolveError('');
+      return;
+    }
+    setGeoResolving(true);
+    resolveTypedLocation(q)
+      .then((r) => {
+        if (seq !== geoSeqRef.current) return;
+        coordsLockedRef.current = true;
+        setResolvedCoords({ latitude: r.latitude, longitude: r.longitude });
+        if (r.pincode) setPincode(String(r.pincode));
+        setGeoResolveError('');
+      })
+      .catch((err) => {
+        if (seq !== geoSeqRef.current) return;
+        coordsLockedRef.current = true;
+        setResolvedCoords(null);
+        setGeoResolveError(
+          err?.code === 'GEOCODE_NOT_FOUND' || err?.code === 'GEOCODE_TOO_SHORT'
+            ? t('report.geocodeNotFound')
+            : t('report.geocodeFailed'),
+        );
+      })
+      .finally(() => {
+        if (seq === geoSeqRef.current) setGeoResolving(false);
+      });
+  };
+
+  const scheduleResolve = (text) => {
+    clearTimeout(geoDebounceRef.current);
+    setGeoResolving(true);
+    setGeoResolveError('');
+    geoDebounceRef.current = setTimeout(() => resolveFromText(text), GEOCODE_DEBOUNCE_MS);
+  };
 
   // Recover a capture whose activity was killed mid-recording (Android). The
   // picker result is delivered on relaunch via getPendingResultAsync, so the
@@ -349,10 +411,14 @@ export default function ReportIssueScreen({
     if (!isValidLocationName(locationName)) nextErrors.locationName = t('report.landmarkError');
     if (!isValidPincode(pincode)) nextErrors.pincode = t('report.pincodeError');
     if (!isValidDescription(description)) nextErrors.description = t('report.descriptionError');
+    if (!resolvedCoords) nextErrors.location = t('report.coordinatesRequired');
     setErrors(nextErrors);
     if (Object.keys(nextErrors).length > 0) return;
 
-    const found = findDuplicateIssues({ categoryId: category.id, pincode, coordinates }, existingIssues);
+    const found = findDuplicateIssues(
+      { categoryId: category.id, pincode, coordinates: resolvedCoords },
+      existingIssues,
+    );
     setDuplicates(found);
     setStep(found.length > 0 ? 4 : 5);
   };
@@ -430,8 +496,8 @@ export default function ReportIssueScreen({
       description: description || '',
       locationName: locationName || '',
       pincode: pincode || '',
-      latitude: coordinates ? coordinates.latitude : undefined,
-      longitude: coordinates ? coordinates.longitude : undefined,
+      latitude: resolvedCoords ? resolvedCoords.latitude : undefined,
+      longitude: resolvedCoords ? resolvedCoords.longitude : undefined,
       media: uploadedMedia,
       status: 'Reported',
       priorityScore: calculatedScore,
@@ -631,14 +697,14 @@ export default function ReportIssueScreen({
           <View style={styles.stepContainer}>
             <View style={styles.sectionCard}>
               <Text style={styles.sectionTitle}>{t('report.exactLocationTitle')}</Text>
-              {coordinates && !IS_WEB ? (
+              {(coordinates || resolvedCoords) && !IS_WEB ? (
                 <View style={styles.mapPreview}>
                   <MapView
-                    key={`${coordinates.latitude}-${coordinates.longitude}`}
+                    key={`${(resolvedCoords || coordinates).latitude}-${(resolvedCoords || coordinates).longitude}`}
                     style={styles.mapCanvas}
                     initialRegion={{
-                      latitude: coordinates.latitude,
-                      longitude: coordinates.longitude,
+                      latitude: (resolvedCoords || coordinates).latitude,
+                      longitude: (resolvedCoords || coordinates).longitude,
                       latitudeDelta: 0.008,
                       longitudeDelta: 0.008,
                     }}
@@ -646,7 +712,18 @@ export default function ReportIssueScreen({
                   <View style={styles.mapPinWrap} pointerEvents="none">
                     <Icon name="location_on" size={30} color={COLORS.primary} />
                   </View>
-                  <TouchableOpacity style={styles.mapRecenter} onPress={() => onDetectLocation && onDetectLocation()} activeOpacity={0.8}>
+                  <TouchableOpacity
+                    style={styles.mapRecenter}
+                    onPress={() => {
+                      coordsLockedRef.current = false;
+                      if (coordinates) {
+                        setResolvedCoords(coordinates);
+                        setGeoResolveError('');
+                      }
+                      if (onDetectLocation) onDetectLocation();
+                    }}
+                    activeOpacity={0.8}
+                  >
                     <Icon name="my_location" size={18} color={COLORS.primary} />
                   </TouchableOpacity>
                 </View>
@@ -667,7 +744,10 @@ export default function ReportIssueScreen({
                   value={locationName}
                   onChangeText={(v) => {
                     setLocationName(v);
+                    coordsLockedRef.current = true;
                     clearError('locationName');
+                    if (errors.location) setErrors((p) => ({ ...p, location: undefined }));
+                    scheduleResolve(v);
                   }}
                   placeholder={t('report.streetAddressPlaceholder')}
                   placeholderTextColor={COLORS.outline}
@@ -678,6 +758,29 @@ export default function ReportIssueScreen({
                     <Text style={styles.autoNoteText}>{t('report.addressDetected')}</Text>
                   </View>
                 ) : null}
+                {geoResolving ? (
+                  <View style={styles.autoNote}>
+                    <ActivityIndicator size="small" color={COLORS.secondary} />
+                    <Text style={styles.autoNoteText}>{t('report.pinResolving')}</Text>
+                  </View>
+                ) : geoResolveError ? (
+                  <View style={styles.autoNote}>
+                    <Icon name="error_outline" size={12} color={COLORS.error} />
+                    <Text style={[styles.autoNoteText, { color: COLORS.error }]}>
+                      {geoResolveError}
+                    </Text>
+                  </View>
+                ) : resolvedCoords ? (
+                  <View style={styles.autoNote}>
+                    <Icon name="location_on" size={12} color={COLORS.success} />
+                    <Text style={styles.autoNoteText}>
+                      {t('report.pinnedTo', {
+                        lat: resolvedCoords.latitude.toFixed(5),
+                        lng: resolvedCoords.longitude.toFixed(5),
+                      })}
+                    </Text>
+                  </View>
+                ) : null}
                 {errors.locationName ? <Text style={styles.errorText}>{errors.locationName}</Text> : null}
               </View>
               <View style={styles.fieldGroup}>
@@ -686,8 +789,12 @@ export default function ReportIssueScreen({
                   style={[styles.input, errors.pincode && styles.inputError]}
                   value={pincode}
                   onChangeText={(v) => {
-                    setPincode(v.replace(/\D/g, '').slice(0, 6));
+                    const next = v.replace(/\D/g, '').slice(0, 6);
+                    setPincode(next);
+                    coordsLockedRef.current = true;
                     clearError('pincode');
+                    if (errors.location) setErrors((p) => ({ ...p, location: undefined }));
+                    scheduleResolve(next);
                   }}
                   keyboardType="numeric"
                   maxLength={6}
@@ -695,6 +802,7 @@ export default function ReportIssueScreen({
                   placeholderTextColor={COLORS.outline}
                 />
                 {errors.pincode ? <Text style={styles.errorText}>{errors.pincode}</Text> : null}
+                {errors.location ? <Text style={styles.errorText}>{errors.location}</Text> : null}
               </View>
             </View>
 

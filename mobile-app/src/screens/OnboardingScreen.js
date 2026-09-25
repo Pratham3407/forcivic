@@ -18,6 +18,7 @@ import OptionPicker from "../components/OptionPicker";
 import { INDIAN_STATES } from "../shared/constants";
 import { isValidMobileNumber, isValidPincode } from "../utils/validation";
 import { api } from "../services/api";
+import { resolveTypedLocation } from "../services/geocode";
 import { getCitiesCached } from "../utils/cityCache";
 import { useI18n } from "../i18n/LanguageContext";
 
@@ -33,6 +34,7 @@ const DEV_OTP = "123456";
 // arbitrary pairing.
 export default function OnboardingScreen({
   onAuthSuccess,
+  sessionExpired = false,
   detectedPincode = null,
   locationStatus = "idle",
   locationError = null,
@@ -52,6 +54,10 @@ export default function OnboardingScreen({
   const [errors, setErrors] = useState({});
   const [busy, setBusy] = useState(false);
   const [formError, setFormError] = useState("");
+  // Account-gate redirect (server refuses the OTP): 'signup' | 'login' | null.
+  // Entered phone is preserved when the user accepts — the account gates at
+  // request-otp return a pivot direction, never a dead end.
+  const [loginPivot, setLoginPivot] = useState(null);
   const [countdown, setCountdown] = useState(0);
   const [otpExpiryMinutes, setOtpExpiryMinutes] = useState(5);
   const timerRef = useRef(null);
@@ -74,8 +80,19 @@ export default function OnboardingScreen({
   const [cityLoading, setCityLoading] = useState(false);
   const [cityLoadError, setCityLoadError] = useState("");
   const [pickerOpen, setPickerOpen] = useState(null); // 'city' | 'state' | null
+  // Auto-detect request ownership: seq owns `detecting` so a superseded request
+  // can never leave the spinner stuck on; point dedupes watcher ticks.
+  const detectSeqRef = useRef(0);
+  const activeDetectPointRef = useRef(null);
+  const aliveRef = useRef(true);
 
-  useEffect(() => () => clearInterval(timerRef.current), []);
+  useEffect(
+    () => () => {
+      clearInterval(timerRef.current);
+      aliveRef.current = false;
+    },
+    [],
+  );
 
   useEffect(() => {
     if (mode !== "signup" || step !== 2 || locMode !== "auto" || locResult) {
@@ -100,20 +117,35 @@ export default function OnboardingScreen({
     }
   }, [detectedPincode, locMode, locResult, lookupCode, mode, step]);
 
-  // Auto-detect once: when the location step is reached and GPS coordinates are
+  // Auto-detect: when the location step is reached and GPS coordinates are
   // available, ask the backend to reverse-geocode them into a full location.
-  // Denied/absent GPS never blocks signup — the pincode fallback is always there.
+  // Signup NEVER completes without a resolved coordinate pair: GPS success
+  // supplies it, and GPS failure routes to the pincode/manual fallback which
+  // forward-geocodes the typed location before the account is created.
+  //
+  // The app-level watcher feeds a NEW `coordinates` object every ~5s, so this
+  // effect re-runs while a request is in flight. A per-run sequence id owns
+  // `detecting`: only the newest run may clear it, and same-point ticks are
+  // deduped — a superseded or duplicate re-run can never leave the spinner
+  // stuck on (regression: watcher tick cancelled the in-flight request and
+  // its `.finally` skipped setDetecting(false), deadlocking detection).
   useEffect(() => {
-    if (mode !== "signup" || step !== 2 || locMode !== "auto" || locResult || detecting)
-      return;
+    if (mode !== "signup" || step !== 2 || locMode !== "auto" || locResult) return;
     if (!coordinates) return;
-    let cancelled = false;
+    const point = { latitude: coordinates.latitude, longitude: coordinates.longitude };
+    const pending = activeDetectPointRef.current;
+    if (pending && pending.latitude === point.latitude && pending.longitude === point.longitude) {
+      return; // already resolving this same fix — don't spam the geocoder
+    }
+    const seq = ++detectSeqRef.current;
+    activeDetectPointRef.current = point;
     setDetecting(true);
     setDetectError("");
     api
-      .reverseGeocode(coordinates.latitude, coordinates.longitude)
+      .reverseGeocode(point.latitude, point.longitude)
       .then(async (res) => {
-        if (cancelled || !res) return;
+        if (!aliveRef.current) return;
+        if (!res) return;
         let resolved = res;
         if (res.pincode && (!res.state || !res.city)) {
           try {
@@ -128,15 +160,16 @@ export default function OnboardingScreen({
             resolved = res;
           }
         }
-        if (cancelled) return;
+        if (!aliveRef.current || detectSeqRef.current !== seq) return;
+        activeDetectPointRef.current = null;
         if (resolved.pincode && resolved.state && resolved.city) {
           setLocResult({
             pincode: resolved.pincode,
             state: resolved.state,
             city: resolved.city,
             district: resolved.district || resolved.city,
-            latitude: res.latitude ?? coordinates.latitude,
-            longitude: res.longitude ?? coordinates.longitude,
+            latitude: res.latitude ?? point.latitude,
+            longitude: res.longitude ?? point.longitude,
           });
         } else {
           setDetectError(t("auth.locationDetectFailed"));
@@ -144,18 +177,18 @@ export default function OnboardingScreen({
         }
       })
       .catch(() => {
-        if (cancelled) return;
+        if (!aliveRef.current || detectSeqRef.current !== seq) return;
+        activeDetectPointRef.current = null;
         setDetectError(t("auth.locationDetectFailed"));
         if (detectedPincode) setLookupCode(detectedPincode);
       })
       .finally(() => {
-        if (!cancelled) setDetecting(false);
+        if (!aliveRef.current || detectSeqRef.current !== seq) return;
+        activeDetectPointRef.current = null;
+        setDetecting(false);
       });
-    return () => {
-      cancelled = true;
-    };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [mode, step, locMode, locResult, detecting, coordinates]);
+  }, [mode, step, locMode, locResult, coordinates]);
 
   const startCountdown = (seconds) => {
     setCountdown(seconds);
@@ -221,13 +254,14 @@ export default function OnboardingScreen({
     const requestId = ++flowIdRef.current;
     setFormError("");
     if (step === 1 && !validateDetails()) return;
-    if (mode === "signup" && step === 2 && !locResult) {
+    if (mode === "signup" && step === 2 && !locResult?.latitude) {
       setErrors({ location: t("auth.locationRequired") });
       return;
     }
     setBusy(true);
+    setLoginPivot(null);
     try {
-      const res = await api.requestOtp(phone);
+      const res = await api.requestOtp(phone, mode);
       if (requestId !== flowIdRef.current) return;
       setDemoOtp(res?.otpDemo || "");
       if (Number(res?.expiresInMinutes) > 0)
@@ -241,6 +275,24 @@ export default function OnboardingScreen({
       startCountdown(retryAfter);
     } catch (err) {
       if (requestId !== flowIdRef.current) return;
+      if (err.code === "ACCOUNT_NOT_FOUND") {
+        setLoginPivot("signup");
+        setFormError(t("auth.noAccountFound"));
+        setStep(1);
+        setOtp("");
+        setCountdown(0);
+        clearInterval(timerRef.current);
+        return;
+      }
+      if (err.code === "ACCOUNT_EXISTS") {
+        setLoginPivot("login");
+        setFormError(t("auth.accountExists"));
+        setStep(1);
+        setOtp("");
+        setCountdown(0);
+        clearInterval(timerRef.current);
+        return;
+      }
       if (__DEV__) {
         setDemoOtp(DEV_OTP);
         setStep(fromStep || (mode === "signup" ? 3 : 2));
@@ -282,6 +334,10 @@ export default function OnboardingScreen({
       return;
     }
     const enteredOtp = otp.trim();
+    if (mode === "signup" && !locResult?.latitude) {
+      setErrors({ location: t("auth.locationRequired") });
+      return;
+    }
     if (__DEV__ && enteredOtp === DEV_OTP) {
       const profile = {
         id: `dev-user-${Date.now()}`,
@@ -332,7 +388,9 @@ export default function OnboardingScreen({
     }
   };
 
-  // Pincode fallback: India Post lookup resolves pincode → state/city/district.
+  // Pincode fallback: India Post lookup resolves pincode → state/city/district,
+  // then the SAME forward-geocoder pins it to real coordinates (D1/D2 — a
+  // typed pincode becomes the authoritative location, never a null-coords account).
   const handlePincodeLookup = async () => {
     const lookupId = ++flowIdRef.current;
     setLookupError("");
@@ -344,13 +402,22 @@ export default function OnboardingScreen({
     try {
       const res = await api.lookupPincode(lookupCode.trim());
       if (lookupId !== flowIdRef.current) return;
+      let coords;
+      try {
+        coords = await resolveTypedLocation(lookupCode.trim());
+      } catch {
+        if (lookupId !== flowIdRef.current) return;
+        setLookupError(t("auth.coordinateResolveFailed"));
+        return;
+      }
+      if (lookupId !== flowIdRef.current) return;
       setLocResult({
         pincode: res.pincode,
         state: res.state,
         city: res.city,
         district: res.district,
-        latitude: undefined,
-        longitude: undefined,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
       });
       setErrors((p) => ({ ...p, lookupCode: undefined }));
     } catch (err) {
@@ -367,16 +434,24 @@ export default function OnboardingScreen({
     }
   };
 
-  const confirmManualLocation = () => {
+  const confirmManualLocation = async () => {
     if (!validateManualLocation()) return;
-    setLocResult({
-      pincode: lookupCode.trim(),
-      state,
-      city,
-      district: city,
-      latitude: undefined,
-      longitude: undefined,
-    });
+    setLookupBusy(true);
+    try {
+      const coords = await resolveTypedLocation(lookupCode.trim());
+      setLocResult({
+        pincode: lookupCode.trim(),
+        state,
+        city,
+        district: city,
+        latitude: coords.latitude,
+        longitude: coords.longitude,
+      });
+    } catch {
+      setLookupError(t("auth.coordinateResolveFailed"));
+    } finally {
+      setLookupBusy(false);
+    }
   };
 
   const switchMode = (next) => {
@@ -406,6 +481,47 @@ export default function OnboardingScreen({
     setPickerOpen(null);
     setCountdown(0);
     setOtpExpiryMinutes(5);
+    setLoginPivot(null);
+    clearInterval(timerRef.current);
+    Animated.timing(modeMotion, {
+      toValue: 1,
+      duration: 240,
+      easing: Easing.out(Easing.cubic),
+      useNativeDriver: true,
+    }).start();
+  };
+
+  // Account-gate pivot: switch login⇄signup WITHOUT wiping the entered phone.
+  // Used when the server refuses an OTP with ACCOUNT_NOT_FOUND / ACCOUNT_EXISTS
+  // ("No account for this number — sign up instead" / "Account exists — login
+  // instead"). Same reset as switchMode minus name/phone so the user lands on
+  // step 1 with their number still in the field.
+  const switchModePreservingPhone = (next) => {
+    if (next === mode) return;
+    flowIdRef.current += 1;
+    modeMotion.setValue(0);
+    setMode(next);
+    setStep(1);
+    setErrors({});
+    setFormError("");
+    setBusy(false);
+    setOtp("");
+    setDemoOtp("");
+    setLocResult(null);
+    setLocMode("auto");
+    setLookupCode("");
+    setLookupError("");
+    setDetecting(false);
+    setDetectError("");
+    setLookupBusy(false);
+    setState("");
+    setCity("");
+    setCityOptions([]);
+    setCityLoadError("");
+    setPickerOpen(null);
+    setCountdown(0);
+    setOtpExpiryMinutes(5);
+    setLoginPivot(null);
     clearInterval(timerRef.current);
     Animated.timing(modeMotion, {
       toValue: 1,
@@ -452,6 +568,12 @@ export default function OnboardingScreen({
         <View style={[styles.triStripe, { backgroundColor: COLORS.flagWhite }]} />
         <View style={[styles.triStripe, { backgroundColor: COLORS.flagGreen }]} />
       </View>
+
+      {sessionExpired && (
+        <View style={styles.sessionExpiredBanner}>
+          <Text style={styles.sessionExpiredText}>{t("auth.sessionExpired")}</Text>
+        </View>
+      )}
 
       <ScrollView
         contentContainerStyle={styles.scrollContent}
@@ -576,6 +698,21 @@ export default function OnboardingScreen({
                 </View>
 
                 {formError ? <Text style={styles.formError}>{formError}</Text> : null}
+
+                {step === 1 && loginPivot && (
+                  <TouchableOpacity
+                    style={styles.pivotBtn}
+                    onPress={() => switchModePreservingPhone(loginPivot)}
+                    activeOpacity={0.85}
+                    hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                  >
+                    <Text style={styles.pivotBtnText}>
+                      {loginPivot === "signup"
+                        ? t("auth.createAccountInstead")
+                        : t("auth.loginInstead")}
+                    </Text>
+                  </TouchableOpacity>
+                )}
 
                 <TouchableOpacity
                   style={[
@@ -786,6 +923,13 @@ export default function OnboardingScreen({
                                 </TouchableOpacity>
                               )}
                           </View>
+                          {!detecting && (
+                            <View style={styles.locationBoxActions}>
+                              <TouchableOpacity onPress={() => setLocMode("pincode")}>
+                                <Text style={styles.locationAction}>Use pincode</Text>
+                              </TouchableOpacity>
+                            </View>
+                          )}
                         </View>
                       </View>
                     )}
@@ -798,7 +942,7 @@ export default function OnboardingScreen({
                           busy && styles.btnDisabled,
                         ]}
                         onPress={() => handleRequestOtp({ fromStep: 3 })}
-                        disabled={busy || (!locResult && !detecting)}
+                        disabled={busy || !locResult?.latitude}
                         activeOpacity={0.85}
                       >
                         <Text style={styles.primaryBtnText}>
@@ -902,7 +1046,7 @@ export default function OnboardingScreen({
                           busy && styles.btnDisabled,
                         ]}
                         onPress={() => handleRequestOtp({ fromStep: 3 })}
-                        disabled={busy || !locResult}
+                        disabled={busy || !locResult?.latitude}
                         activeOpacity={0.85}
                       >
                         <Text style={styles.primaryBtnText}>
@@ -1055,6 +1199,16 @@ const styles = StyleSheet.create({
   root: { flex: 1, backgroundColor: COLORS.bg },
   tricolor: { flexDirection: "row", height: 4 },
   triStripe: { flex: 1 },
+  sessionExpiredBanner: {
+    backgroundColor: COLORS.errorContainer,
+    paddingVertical: 8,
+    paddingHorizontal: 16,
+  },
+  sessionExpiredText: {
+    ...FONTS.labelMd,
+    color: COLORS.onErrorContainer,
+    textAlign: "center",
+  },
   scrollContent: {
     flexGrow: 1,
     alignItems: "center",
@@ -1191,6 +1345,15 @@ const styles = StyleSheet.create({
   inputError: { borderColor: COLORS.error },
   errorText: { ...FONTS.labelSm, color: COLORS.error, paddingLeft: 4 },
   formError: { ...FONTS.labelMd, color: COLORS.error, textAlign: "center" },
+  pivotBtn: {
+    marginTop: 8,
+    alignSelf: "center",
+    paddingVertical: 8,
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    backgroundColor: COLORS.primaryContainer,
+  },
+  pivotBtnText: { ...FONTS.labelMd, color: COLORS.primary, textAlign: "center" },
   otpTitle: { ...FONTS.bodyLg, color: COLORS.onSurface, textAlign: "center" },
   resendRow: {
     flexDirection: "row",

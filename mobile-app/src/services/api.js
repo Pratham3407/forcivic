@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import Constants from "expo-constants";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 
 // Expo Go exposes the Metro host used by the phone, so the API follows the
 // same reachable machine automatically. EXPO_PUBLIC_API_URL still overrides
@@ -61,9 +62,15 @@ export function resolveMediaUrl(url) {
 
 let authToken = null;
 let onUnauthorized = null;
+let networkDown = false;
+const networkListeners = new Set();
+let sessionNs = "anon";
+const CACHE_TTL_MS = 30 * 60 * 1000;
+const CACHE_MAX_BYTES = 512 * 1024;
 
 export const setAuthToken = (token) => {
   authToken = token || null;
+  sessionNs = authToken ? `u${authToken.slice(-10)}` : "anon";
 };
 
 // Registered by App.js so any 401 can force a clean session reset + login
@@ -71,6 +78,55 @@ export const setAuthToken = (token) => {
 export const setOnUnauthorized = (fn) => {
   onUnauthorized = fn;
 };
+
+export const subscribeNetworkStatus = (fn) => {
+  networkListeners.add(fn);
+  return () => networkListeners.delete(fn);
+};
+
+const setNetworkDown = (down) => {
+  if (networkDown === down) return;
+  networkDown = down;
+  networkListeners.forEach((fn) => {
+    try {
+      fn(down);
+    } catch {}
+  });
+};
+
+const cacheKey = (endpoint) => `forlok.cache.${sessionNs}.${endpoint}`;
+
+async function writeCache(endpoint, data) {
+  try {
+    const raw = JSON.stringify(data);
+    if (!raw || raw.length > CACHE_MAX_BYTES) return;
+    await AsyncStorage.setItem(
+      cacheKey(endpoint),
+      JSON.stringify({ t: Date.now(), d: data }),
+    );
+  } catch {}
+}
+
+async function readCache(endpoint) {
+  try {
+    const raw = await AsyncStorage.getItem(cacheKey(endpoint));
+    if (!raw) return null;
+    const entry = JSON.parse(raw);
+    if (!entry || entry.d === undefined) return null;
+    if (Date.now() - (entry.t || 0) > CACHE_TTL_MS) return null;
+    return entry.d;
+  } catch {
+    return null;
+  }
+}
+
+export async function clearApiCache() {
+  try {
+    const keys = await AsyncStorage.getAllKeys();
+    const cacheKeys = keys.filter((k) => k.startsWith("forlok.cache."));
+    if (cacheKeys.length) await AsyncStorage.multiRemove(cacheKeys);
+  } catch {}
+}
 
 export const getAuthToken = () => authToken;
 
@@ -80,11 +136,13 @@ async function request(endpoint, { method = "GET", body, form } = {}) {
     headers.Authorization = `Bearer ${authToken}`;
   }
   if (body !== undefined && !form) headers["Content-Type"] = "application/json";
+  const isCacheableGet = method === "GET" && body === undefined && !form;
 
   const controller =
     typeof AbortController !== "undefined" ? new AbortController() : null;
   const timeout = setTimeout(() => controller?.abort(), 10000);
   let res;
+  let networkError = null;
   try {
     res = await fetch(`${API_BASE_URL}${endpoint}`, {
       method,
@@ -92,8 +150,25 @@ async function request(endpoint, { method = "GET", body, form } = {}) {
       body: form || (body !== undefined ? JSON.stringify(body) : undefined),
       signal: controller?.signal,
     });
+  } catch (err) {
+    networkError = err;
   } finally {
     clearTimeout(timeout);
+  }
+
+  if (networkError) {
+    setNetworkDown(true);
+    if (isCacheableGet) {
+      const cached = await readCache(endpoint);
+      if (cached !== null && cached !== undefined) {
+        return { ...cached, _fromCache: true };
+      }
+    }
+    const err = new Error("Cannot reach the server.");
+    err.status = 0;
+    err.code = "NETWORK_ERROR";
+    err.network = true;
+    throw err;
   }
 
   let json = null;
@@ -119,6 +194,8 @@ async function request(endpoint, { method = "GET", body, form } = {}) {
     throw err;
   }
 
+  setNetworkDown(false);
+  if (isCacheableGet && json !== null) await writeCache(endpoint, json);
   return json;
 }
 
@@ -128,7 +205,9 @@ export const api = {
     const params = new URLSearchParams();
     if (pincode) params.set("pincode", pincode);
     const qs = params.toString();
-    return request(`/issues${qs ? `?${qs}` : ""}`);
+    const payload = await request(`/issues${qs ? `?${qs}` : ""}`);
+    if (payload && Array.isArray(payload.data) && payload.pagination) return payload.data;
+    return payload;
   },
 
   getIssue: async (id) => request(`/issues/${encodeURIComponent(id)}`),
@@ -175,8 +254,8 @@ export const api = {
   },
 
   // ---- Auth (real phone-OTP flow) ----
-  requestOtp: async (contact) =>
-    request("/auth/request-otp", { method: "POST", body: { contact } }),
+  requestOtp: async (contact, mode) =>
+    request("/auth/request-otp", { method: "POST", body: { contact, mode } }),
 
   verifyOtp: async (
     contact,
@@ -222,6 +301,18 @@ export const api = {
     request(
       `/location/reverse?lat=${encodeURIComponent(latitude)}&lng=${encodeURIComponent(longitude)}`,
     ),
+
+  // Forward geocoding (Nominatim via the backend proxy). Query is a free-text
+  // Indian address or 6-digit pincode; resolves to coordinates + labels.
+  geocodeAddress: async (query) => {
+    const q = String(query || "").trim();
+    if (q.length < 3) {
+      const err = new Error("Enter at least 3 characters.");
+      err.code = "GEOCODE_TOO_SHORT";
+      throw err;
+    }
+    return request(`/location/search?q=${encodeURIComponent(q)}`);
+  },
 
   // India Post pincode resolution: { pincode, state, city, district } or an
   // error (400 invalid format, 404 PINCODE_NOT_FOUND, 502 service down).

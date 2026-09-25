@@ -210,6 +210,8 @@ export function useUserLocation() {
     (coords) => {
       if (!mountedRef.current) return;
       setCoordinates(coords);
+      setStatus(LOCATION_STATUS.GRANTED);
+      setError(null);
       runReverseGeocode(coords);
     },
     [runReverseGeocode],
@@ -352,8 +354,10 @@ export function useUserLocation() {
 
       setStatus(LOCATION_STATUS.GRANTED);
       const coords = await refreshLocation(); // sets coordinates + triggers reverse geocode
-      if (!coords) return;
+      // Start the watcher even when the one-shot fix failed: the Balanced-accuracy
+      // watch uses the network/cell provider too, which often still fixes indoors.
       await startWatcher();
+      if (!coords) return;
     } catch (err) {
       console.warn("[useUserLocation] init failed:", err);
       const classified = classifyError(err);

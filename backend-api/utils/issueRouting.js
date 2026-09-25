@@ -48,7 +48,17 @@ async function tierFromPincode(pincodeRecord) {
   const city = String(pincodeRecord.city || '').trim();
   const state = String(pincodeRecord.state || '').trim();
   if (!city || !state) return null;
-  const stateCode = state.toUpperCase();
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const statePattern = new RegExp(`^${esc(state)}$`, 'i');
+  let stateCode = state.toUpperCase();
+  try {
+    const canon = await State.findOne({
+      $or: [{ name: statePattern }, { code: statePattern }],
+    }).lean();
+    if (canon && canon.code) stateCode = canon.code;
+  } catch {
+    stateCode = state.toUpperCase();
+  }
   let cityId = null;
   try {
     const cityDoc = await City.findOne({ name: city, stateCode }).lean();

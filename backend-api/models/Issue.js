@@ -67,10 +67,15 @@ const IssueSchema = new mongoose.Schema(
     ],
     status: {
       type: String,
-      enum: ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed'],
+      enum: ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed', 'Flagged'],
       default: 'Reported',
       index: true,
     },
+    // Moderation flag counter (incremented by POST /:id/flag). The lifecycle
+    // status is flipped to 'Flagged' on the first flag and an admin resolves
+    // moderation by moving the issue to a lifecycle status; flagCount persists
+    // so the "flagged" indicator survives an admin re-assignment.
+    flagCount: { type: Number, default: 0, min: 0 },
     priorityScore: { type: Number, default: 3.0, index: true },
     isSafetyHazard: { type: Boolean, default: false },
     reportedBy: {

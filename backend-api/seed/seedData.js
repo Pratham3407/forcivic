@@ -190,7 +190,7 @@ const seedData = async () => {
       const tagged = missing.map((issue) => ({
         ...issue,
         state: "Jharkhand",
-        stateCode: "JHARKHAND",
+        stateCode: "JH",
         city: "Ranchi",
         routingStatus: "unrouted",
       }));
@@ -213,7 +213,7 @@ const seedData = async () => {
       process.env.SEED_SUPER_ADMIN_PASSWORD.length >= 8
     ) {
       const superEmail = String(process.env.SEED_SUPER_ADMIN_EMAIL).toLowerCase().trim();
-      const superStateCode = String(process.env.SEED_SUPER_ADMIN_STATE || "JHARKHAND").toUpperCase().trim();
+      const superStateCode = String(process.env.SEED_SUPER_ADMIN_STATE || "JH").toUpperCase().trim();
       const existingSuper = await Admin.findOne({ email: superEmail });
       if (!existingSuper) {
         await Admin.create({

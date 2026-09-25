@@ -19,8 +19,8 @@ const { decideEscalation } = require('../utils/escalation');
 async function runPureScopeTests() {
   // super_admin → stateCode
   assert.deepStrictEqual(
-    scopeFilterQuery({ role: 'super_admin', stateCode: 'JHARKHAND', cityId: null, zoneId: null }),
-    { stateCode: 'JHARKHAND' }
+    scopeFilterQuery({ role: 'super_admin', stateCode: 'JH', cityId: null, zoneId: null }),
+    { stateCode: 'JH' }
   );
   // super_admin without stateCode → no scope
   assert.deepStrictEqual(scopeFilterQuery({ role: 'super_admin', stateCode: '' }), {});
@@ -41,9 +41,12 @@ async function runPureScopeTests() {
     assignedAreaGeo: { type: 'Polygon', coordinates: [[[85, 23], [86, 23], [86, 24], [85, 24], [85, 23]]] },
   });
   assert.ok(legacy['location.coordinates'] && legacy['location.coordinates'].$geoWithin);
-  // worker → zoneId when present, else none
+  // worker → zoneId when present, else their own assigned-issue surface
   assert.deepStrictEqual(scopeFilterQuery({ role: 'worker', zoneId: 'z1' }), { zoneId: 'z1' });
-  assert.deepStrictEqual(scopeFilterQuery({ role: 'worker', zoneId: null }), {});
+  assert.deepStrictEqual(
+    scopeFilterQuery({ role: 'worker', zoneId: null, id: 'W1' }),
+    { 'assignedWorker.workerId': 'W1' }
+  );
   // civilian → no administrative scope
   assert.deepStrictEqual(scopeFilterQuery({ role: 'civilian' }), {});
   // anonymous → {}
@@ -150,16 +153,19 @@ async function runDbRoutingTests() {
     await mongoose.connect(mongod.getUri());
 
     // Seed the domain: Jharkhand → Ranchi → one polygon zone around 85.325, 23.37.
+    // stateCode is the canonical 2-letter State.code everywhere (accounts,
+    // zones, cities, issues), while State.name is the display name.
     const State = require('../models/State');
     const City = require('../models/City');
     const Zone = require('../models/Zone');
-    const state = await State.create({ code: 'JHARKHAND', name: 'Jharkhand' });
-    const city = await City.create({ name: 'Ranchi', stateCode: 'JHARKHAND' });
+    const state = await State.create({ code: 'JH', name: 'Jharkhand' });
+    const gujarat = await State.create({ code: 'GJ', name: 'Gujarat' });
+    const city = await City.create({ name: 'Ranchi', stateCode: 'JH' });
     // A small square around Ranchi main road.
     await Zone.create({
       name: 'Ranchi Zone 1',
       cityId: city._id,
-      stateCode: 'JHARKHAND',
+      stateCode: 'JH',
       boundary: {
         type: 'Polygon',
         coordinates: [[[85.3, 23.35], [85.35, 23.35], [85.35, 23.4], [85.3, 23.4], [85.3, 23.35]]],
@@ -176,7 +182,7 @@ async function runDbRoutingTests() {
     // Inside the polygon → routed, full scope.
     const routed = await routeIssueToTier({ pincode: '834001', longitude: 85.325, latitude: 23.37 });
     assert.strictEqual(routed.routingStatus, 'routed');
-    assert.strictEqual(routed.stateCode, 'JHARKHAND');
+    assert.strictEqual(routed.stateCode, 'JH');
     assert.strictEqual(routed.city, 'Ranchi');
     assert.ok(routed.zoneId);
     assert.ok(routed.cityId);
@@ -189,7 +195,7 @@ async function runDbRoutingTests() {
       pincodeRecord: ranchiRecord,
     });
     assert.strictEqual(far.routingStatus, 'geolocated');
-    assert.strictEqual(far.stateCode, 'JHARKHAND');
+    assert.strictEqual(far.stateCode, 'JH');
     assert.strictEqual(far.city, 'Ranchi');
 
     // No coords, unresolvable pincode → unrouted (empty record = no tier).
@@ -204,7 +210,7 @@ async function runDbRoutingTests() {
       pincodeRecord: { pincode: '380001', state: 'Gujarat', city: 'Ahmedabad' },
     });
     assert.strictEqual(injected.routingStatus, 'geolocated');
-    assert.strictEqual(injected.stateCode, 'GUJARAT');
+    assert.strictEqual(injected.stateCode, 'GJ');
     assert.strictEqual(injected.city, 'Ahmedabad');
 
     // applyEscalation persists fields.

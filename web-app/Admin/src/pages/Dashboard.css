@@ -367,7 +367,7 @@
 .priority-medium { background-color: var(--color-primary-fixed); color: var(--color-on-primary-fixed-variant); }
 .priority-low { background-color: var(--color-surface-variant); color: var(--color-on-surface-variant); }
 
-.match-score {
+.queue-dept {
   font-family: 'JetBrains Mono', monospace;
   font-size: 12px;
   color: var(--color-tertiary);
@@ -554,6 +554,7 @@
 }
 
 .status-in-progress { background-color: var(--color-secondary-container); color: var(--color-on-secondary-container); }
+.status-flagged { background-color: var(--color-error-container); color: var(--color-on-error-container); }
 .status-reassigned { background-color: var(--color-primary-fixed); color: var(--color-on-primary-fixed-variant); }
 .status-review { background-color: var(--color-surface-container-highest); color: var(--color-on-surface-variant); }
 .status-completed { background-color: var(--color-secondary-container); color: var(--color-on-secondary-container); }
@@ -668,6 +669,17 @@
   padding: 32px 16px;
   color: var(--color-outline);
   text-align: center;
+}
+
+.bars-empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 32px 16px;
+  color: var(--color-outline);
+  text-align: center;
+  font-family: 'Inter', sans-serif;
+  font-size: 14px;
 }
 
 .queue-empty .material-symbols-outlined {

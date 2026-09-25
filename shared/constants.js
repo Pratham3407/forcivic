@@ -1,9 +1,11 @@
 // ForLok Shared Constants - Canonical Source of Truth
 // CommonJS export so the Node backend can require() this directly.
-// The Expo app keeps a Metro-local ESM copy at mobile-app/src/shared/constants.js
-// (Metro cannot cross the repo package boundary) — keep the two in sync
-// (AGENTS.md §4). The mobile copy enriches FLAG_REASONS with UI labels/icons;
-// the canonical key list lives here.
+// The Expo app's Metro-local ESM copy at mobile-app/src/shared/constants.js is
+// AUTO-GENERATED from this file — never hand-edit it. Regenerate with:
+//   node scripts/sync-shared-constants.js      (from repo root)
+// and run `... --check` in CI to fail on drift (AGENTS.md §4). The generated
+// mobile copy enriches FLAG_REASONS with UI labels/icons; the canonical key
+// list lives here.
 
 const ROLES = {
   SUPER_ADMIN: 'super_admin',
@@ -45,6 +47,21 @@ const ESCALATION = {
   // Clients render SLA timestamps in Indian Standard Time regardless of where
   // the backend runs (backend always stores/compares UTC).
   DISPLAY_TZ: 'Asia/Kolkata',
+};
+
+// Socket.io event catalog shared by the backend (emitter) and both clients
+// (portal + mobile listeners). Values are the wire event names — change a value
+// only if the consumers are updated in the same change. The backend never emits
+// to the broadcast namespace: events target room(s) via utils/socketRooms.js.
+const SOCKET_EVENTS = {
+  ISSUE_CREATED: 'new_issue',
+  ISSUE_UPDATED: 'issue_status_updated',
+  ISSUE_UPVOTED: 'issue_upvoted',
+  ISSUE_ESCALATED: 'issue_escalated',
+  SLA_BREACHED: 'sla_breached',
+  NOTIFICATION: 'notification',
+  AUTH_OK: 'socket:authenticated',
+  AUTH_FAILED: 'socket:auth_failed',
 };
 
 // Server-side routing outcome for an issue's tier assignment, set at creation
@@ -121,6 +138,9 @@ const STATUS_COLORS = {
   'In Progress': { bg: '#FDE68A', text: '#78350F', badge: 'Warning' },
   Resolved: { bg: '#DCFCE7', text: '#166534', badge: 'Success' },
   'Verified/Closed': { bg: '#8BFE32', text: '#012D1D', badge: 'Verified' },
+  // Moderation status set by POST /:id/flag (not a lifecycle step — admin
+  // clears it by assigning a worker or PATCHing to a lifecycle status).
+  Flagged: { bg: '#FEE2E2', text: '#991B1B', badge: 'Flagged' },
 };
 
 const CATEGORIES = [
@@ -286,6 +306,7 @@ module.exports = {
   ROLES,
   ROLE_RANK,
   ESCALATION,
+  SOCKET_EVENTS,
   ROUTING_STATUS,
   SCOPE_LEVELS,
   ESCALATION_TARGETS,

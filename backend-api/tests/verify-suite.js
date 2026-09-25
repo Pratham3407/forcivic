@@ -109,6 +109,24 @@ async function phase1() {
   const userB = r.json.user;
   check('A and B have distinct ids', userA.id !== userB.id);
 
+  // ---- Account gates on request-otp (mode is honored server-side).
+  // A blocked attempt must NOT mint an OTP — so it must NOT consume the
+  // per-contact cooldown/budget either: the immediate signup on the same
+  // number succeeds, and a blocked repeat is 404, never 429.
+  const PHONE_GATE = freshPhone(); // never registered
+  r = await requestOtp(PHONE_GATE, 'login');
+  check('login on unknown number -> 404 ACCOUNT_NOT_FOUND', r.status === 404 && r.json.error.code === 'ACCOUNT_NOT_FOUND', JSON.stringify(r.json));
+  check('blocked login carries a plain-language message', typeof r.json.error.message === 'string' && r.json.error.message.length > 10, JSON.stringify(r.json));
+  check('blocked login returns NO otpDemo (no OTP minted/delivered)', r.json.otpDemo === undefined, JSON.stringify(r.json));
+  r = await requestOtp(PHONE_GATE, 'login');
+  check('repeat blocked login -> still 404 (not 429: per-contact budget untouched)', r.status === 404 && r.json.error.code === 'ACCOUNT_NOT_FOUND', JSON.stringify(r.json));
+  r = await requestOtp(PHONE_GATE, 'signup');
+  check('signup on same number after blocked logins -> 200 immediately (no cooldown burned)', r.status === 200 && r.json.isNewUser === true && /^\d{6}$/.test(r.json.otpDemo || ''), JSON.stringify(r.json));
+  r = await requestOtp(freshPhone());
+  check('legacy no-mode unknown number -> 200 (backward compatible)', r.status === 200 && r.json.isNewUser === true, JSON.stringify(r.json));
+  r = await requestOtp(PHONE_A, 'signup');
+  check('signup on REGISTERED number -> 404 ACCOUNT_EXISTS', r.status === 404 && r.json.error.code === 'ACCOUNT_EXISTS', JSON.stringify(r.json));
+
   // ---- Bug-fix regression: district/state are user-chosen, never derived.
   r = await http('PATCH', '/users/me', { token: tokenB, body: { district: 'Dhanbad', state: 'Jharkhand' } });
   check('PATCH district/state -> 200 persisted', r.status === 200 && r.json.district === 'Dhanbad' && r.json.state === 'Jharkhand', JSON.stringify(r.json));
@@ -196,6 +214,24 @@ async function phase1() {
   check('creator tapping upvote TOGGLES OFF (0, not 2)', r.status === 200 && r.json.issue.upvotes === 0 && r.json.hasUpvoted === false, JSON.stringify(r.json));
   r = await http('GET', `/issues/${issueA.ticketId}`, { token: tokenB });
   check('B\'s view of same issue: hasUpvoted false', r.status === 200 && r.json.hasUpvoted === false, JSON.stringify(r.json));
+
+  // ---- Flag -> moderation: the issue status flips to 'Flagged' + flagCount++
+  r = await http('POST', `/issues/${issueA.ticketId}/flag`, { token: tokenB, body: { reason: 'spam_duplicate', note: 'Duplicate of another report' } });
+  check('B flags A\'s issue -> 201', r.status === 201, JSON.stringify(r.json));
+  check('flag response echoes issue status=Flagged', r.json.issue && r.json.issue.status === 'Flagged', JSON.stringify(r.json));
+  check('flag response echoes flagCount=1', r.json.issue && r.json.issue.flagCount === 1, JSON.stringify(r.json));
+
+  r = await http('GET', `/issues/${issueA.ticketId}`);
+  check('GET issue after flag -> status "Flagged", flagCount 1', r.status === 200 && r.json.status === 'Flagged' && r.json.flagCount === 1, JSON.stringify(r.json));
+
+  r = await http('POST', `/issues/${issueA.ticketId}/flag`, { token: tokenB, body: { reason: 'other' } });
+  check('duplicate flag -> 409 DUPLICATE_FLAG', r.status === 409 && r.json.error.code === 'DUPLICATE_FLAG', JSON.stringify(r.json));
+
+  r = await http('POST', `/issues/${issueA.ticketId}/flag`, { token: tokenB, body: { reason: 'not_a_reason' } });
+  check('invalid flag reason -> 400 INVALID_REASON', r.status === 400 && r.json.error.code === 'INVALID_REASON', JSON.stringify(r.json));
+
+  r = await http('POST', `/issues/${issueA.ticketId}/flag`, { body: { reason: 'other' } });
+  check('unauthenticated flag -> 401 NO_TOKEN', r.status === 401 && r.json.error.code === 'NO_TOKEN', JSON.stringify(r.json));
 
   r = await http('POST', '/issues', {
     token: tokenB,

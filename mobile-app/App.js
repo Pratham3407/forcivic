@@ -19,8 +19,20 @@ import IssueDetailScreen from "./src/screens/IssueDetailScreen";
 import ProfileScreen from "./src/screens/ProfileScreen";
 import LanguageSelectionScreen from "./src/screens/LanguageSelectionScreen";
 import NotificationsScreen from "./src/screens/NotificationsScreen";
+import IssueNotFoundScreen from "./src/screens/IssueNotFoundScreen";
 import { COLORS, FONTS } from "./src/theme/colors";
-import { api, setAuthToken, setOnUnauthorized } from "./src/services/api";
+import {
+  api,
+  setAuthToken,
+  setOnUnauthorized,
+  subscribeNetworkStatus,
+  clearApiCache,
+} from "./src/services/api";
+import {
+  connectSocket,
+  disconnectSocket,
+  subscribeSocket,
+} from "./src/services/socket";
 import * as authStorage from "./src/utils/authStorage";
 import { useUserLocation } from "./src/hooks/useUserLocation";
 import {
@@ -70,7 +82,7 @@ function Overlay({ children }) {
 
 function AppShell() {
   const location = useUserLocation();
-  const { setLanguage } = useI18n();
+  const { t, setLanguage } = useI18n();
   const [phase, setPhase] = useState("booting");
   const [user, setUser] = useState(null);
   const [pincode, setPincode] = useState("");
@@ -84,6 +96,9 @@ function AppShell() {
   const [issueFilters, setIssueFilters] = useState(DEFAULT_ISSUE_FILTERS);
   const [feedStatus, setFeedStatus] = useState("loading");
   const [refreshing, setRefreshing] = useState(false);
+  const [offline, setOffline] = useState(false);
+  const [sessionExpired, setSessionExpired] = useState(false);
+  const [issueNotFound, setIssueNotFound] = useState(null);
 
   // Session identity — the real user id from verify-otp. Every upvote/comment/
   // flag/report is attributed to this server-side.
@@ -132,6 +147,8 @@ function AppShell() {
   useEffect(() => {
     setOnUnauthorized(() => {
       setAuthToken(null);
+      setSessionExpired(true);
+      clearApiCache().catch(() => {});
       setUser(null);
       setSelectedIssue(null);
       setNotificationsOpen(false);
@@ -146,6 +163,8 @@ function AppShell() {
     });
   }, []);
 
+  useEffect(() => subscribeNetworkStatus(setOffline), []);
+
   // Full state reset used by BOTH logout and the 401 hook — the app must never
   // render another user's data or stay on a protected screen after a session
   // ends. Phase switches FIRST so navigation can never be blocked by storage.
@@ -159,7 +178,9 @@ function AppShell() {
     setActiveTab("feed");
     setIssueFilters(DEFAULT_ISSUE_FILTERS);
     setFeedStatus("loading");
+    setSessionExpired(false);
     setPhase("auth");
+    clearApiCache().catch(() => {});
     await Promise.all([
       authStorage.clearToken().catch(() => {}),
       authStorage.clearProfile().catch(() => {}),
@@ -175,7 +196,9 @@ function AppShell() {
     setActiveTab("feed");
     setSelectedIssue(null);
     setNotificationsOpen(false);
+    setSessionExpired(false);
     setPhase("app");
+    clearApiCache().catch(() => {});
     await Promise.all([
       authStorage.saveToken(token).catch(() => {}),
       authStorage.saveProfile(profile).catch(() => {}),
@@ -291,6 +314,25 @@ function AppShell() {
     setFeedStatus("loaded");
   };
 
+  // Real-time updates: on an authenticated session the socket joins the user's
+  // scope rooms; each server event (own issue status change, upvote, SLA
+  // breach, notification) triggers a silent refresh. Disconnects on logout.
+  useEffect(() => {
+    if (phase !== "app" || !userId) {
+      disconnectSocket();
+      return undefined;
+    }
+    connectSocket();
+    const unsubscribe = subscribeSocket(() => {
+      refreshIssues().catch(() => {});
+    });
+    return () => {
+      unsubscribe();
+      disconnectSocket();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [phase, userId]);
+
   const safeRefreshIssues = async () => {
     try {
       await refreshIssues();
@@ -363,6 +405,23 @@ function AppShell() {
       alert(res.error.message || "Flag failed.");
       throw new Error(res.error.message || "Flag failed");
     }
+    // Mirror the server-side transition so every client shows "Flagged" right
+    // away (the 15s poll + socket refresh converge it with the DB anyway).
+    setIssues((prevIssues) =>
+      prevIssues.map((iss) =>
+        matchesIssueId(iss, issueId)
+          ? {
+              ...iss,
+              status: "Flagged",
+              flagCount: (iss.flagCount || 0) + 1,
+            }
+          : iss,
+      ),
+    );
+    alert(t("detail.flagSubmitted"));
+    try {
+      await safeRefreshIssues();
+    } catch (e) {}
     return res;
   };
 
@@ -402,11 +461,25 @@ function AppShell() {
     }
   };
 
-  const handleOpenNotificationIssue = (ticketId) => {
-    const target = issues.find((iss) => matchesIssueId(iss, ticketId));
-    if (target) setSelectedIssue(target);
-    setNotificationsOpen(false);
-  };
+  const handleOpenNotificationIssue = useCallback(
+    async (ticketId) => {
+      const target = issues.find((iss) => matchesIssueId(iss, ticketId));
+      setNotificationsOpen(false);
+      if (target) {
+        setSelectedIssue(target);
+        return;
+      }
+      setIssueNotFound(`#${ticketId}`);
+      try {
+        const fetched = await api.getIssue(ticketId);
+        setIssueNotFound(null);
+        if (fetched) setSelectedIssue(fetched);
+      } catch (err) {
+        setIssueNotFound(`#${ticketId}`);
+      }
+    },
+    [issues],
+  );
 
   // Opening a popped issue detail from the Map tab remembers the issue so the
   // map bottom sheet returns once the detail is closed (continuity).
@@ -426,17 +499,17 @@ function AppShell() {
   }, []);
 
   // Android hardware back closes the topmost overlay (issue detail, then
-  // notifications) instead of immediately exiting the app. No-op outside
-  // overlays.
+  // notifications, then not-found) instead of immediately exiting the app.
   useEffect(() => {
-    if (!selectedIssue && !notificationsOpen) return;
+    if (!selectedIssue && !notificationsOpen && !issueNotFound) return;
     const sub = BackHandler.addEventListener("hardwareBackPress", () => {
       if (selectedIssue) setSelectedIssue(null);
       else if (notificationsOpen) setNotificationsOpen(false);
+      else setIssueNotFound(null);
       return true;
     });
     return () => sub.remove();
-  }, [selectedIssue, notificationsOpen]);
+  }, [selectedIssue, notificationsOpen, issueNotFound]);
 
   // --- Phase rendering ---
   if (phase === "booting") {
@@ -470,6 +543,7 @@ function AppShell() {
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
         <OnboardingScreen
           onAuthSuccess={handleAuthSuccess}
+          sessionExpired={sessionExpired}
           detectedPincode={location.pincode}
           locationStatus={location.status}
           locationError={location.error}
@@ -490,6 +564,14 @@ function AppShell() {
         userName={user?.name}
         onOpenNotifications={() => setNotificationsOpen(true)}
       />
+
+      {offline && (
+        <View style={styles.offlineBanner}>
+          <Text style={styles.offlineBannerText}>
+            {t("common.offline")} · {t("common.offlineSub")}
+          </Text>
+        </View>
+      )}
 
       <View style={styles.bodyContainer}>
         {activeTab === "feed" && (
@@ -593,9 +675,15 @@ function AppShell() {
             />
           </Overlay>
         )}
+
+        {issueNotFound && (
+          <Overlay>
+            <IssueNotFoundScreen onClose={() => setIssueNotFound(null)} />
+          </Overlay>
+        )}
       </View>
 
-      {!selectedIssue && !notificationsOpen && (
+      {!selectedIssue && !notificationsOpen && !issueNotFound && (
         <BottomNav activeTab={activeTab} onTabSelect={handleTabSelect} />
       )}
     </SafeAreaView>
@@ -619,4 +707,14 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   bootText: { ...FONTS.headlineMd, color: COLORS.primary },
+  offlineBanner: {
+    backgroundColor: COLORS.errorContainer,
+    paddingVertical: 6,
+    paddingHorizontal: 16,
+  },
+  offlineBannerText: {
+    ...FONTS.labelMd,
+    color: COLORS.onErrorContainer,
+    textAlign: "center",
+  },
 });

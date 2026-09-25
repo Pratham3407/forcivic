@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api } from '../services/api';
+import NetworkStatusBar from './NetworkStatusBar';
 import './Layout.css';
 
 export default function Layout({ children }) {
@@ -10,14 +11,21 @@ export default function Layout({ children }) {
   const { user } = useAuth();
   const role = user?.role;
   const isSuperAdmin = role === 'super_admin';
+  const isWorker = role === 'worker';
   const canApprove = role === 'super_admin' || role === 'city_admin';
 
+  // Sidebar surface is role-scoped. A worker-login account (D5) sees only what
+  // the backend lets it touch: dashboard + scoped issue management. Admin-only
+  // surfaces (verification queue, workforce, zone management, settings,
+  // approvals) belong to the admin tiers backing them.
   const navItems = [
     { path: '/', label: 'Dashboard', icon: 'dashboard' },
     { path: '/issues', label: 'Issue Management', icon: 'report_problem' },
-    { path: '/verification', label: 'Verification Queue', icon: 'verified' },
-    { path: '/workers', label: 'Workforce', icon: 'engineering' },
   ];
+  if (!isWorker) {
+    navItems.push({ path: '/verification', label: 'Verification Queue', icon: 'verified' });
+    navItems.push({ path: '/workers', label: 'Workforce', icon: 'engineering' });
+  }
 
   // Backend route guards: /admins CRUD is super_admin-only, so zone management
   // (which provisions district admins) and system settings must stay behind it.
@@ -64,10 +72,12 @@ export default function Layout({ children }) {
         </div>
 
         <div className="new-request-wrapper">
-          <button className="new-request-btn">
-            <span className="material-symbols-outlined" style={{fontSize: '20px'}}>add</span>
-            <span>New Request</span>
-          </button>
+          {!isWorker && (
+            <button className="new-request-btn">
+              <span className="material-symbols-outlined" style={{fontSize: '20px'}}>add</span>
+              <span>New Request</span>
+            </button>
+          )}
         </div>
 
         <nav className="side-nav-links">
@@ -107,6 +117,7 @@ export default function Layout({ children }) {
       </aside>
 
       <main className="main-content">
+        <NetworkStatusBar />
         {children}
       </main>
     </div>

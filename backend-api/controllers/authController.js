@@ -66,6 +66,32 @@ const requestOtp = async (req, res, next) => {
       return fail(res, 400, 'INVALID_CONTACT', 'Enter a valid 10-digit mobile number');
     }
 
+    // Fail-fast account gates BEFORE any OTP is minted or delivered. The mode
+    // tells us which flow the user is in, so an unregistered number on "login"
+    // (or a registered one on "signup") never burns a real OTP, an SMS, or the
+    // per-contact request budget — it gets a clear pivot instruction instead.
+    // `mode` is optional for legacy clients: missing/unknown → old behavior.
+    // (Per-contact rate limits still apply from here on; the per-IP limiter at
+    // the route level counts every HTTP request regardless.)
+    const mode = String(req.body.mode || '').toLowerCase();
+    const existing = await User.findOne({ contact });
+    if (mode === 'login' && !existing) {
+      return fail(
+        res,
+        404,
+        'ACCOUNT_NOT_FOUND',
+        'No account found for this number. Sign up to create an account.'
+      );
+    }
+    if (mode === 'signup' && existing) {
+      return fail(
+        res,
+        404,
+        'ACCOUNT_EXISTS',
+        'An account already exists for this number. Log in instead.'
+      );
+    }
+
     // Rate limits first: cooldown between resends + per-contact window cap.
     const requested = otp.requestOtp(contact);
     if (!requested.ok) {
@@ -88,7 +114,6 @@ const requestOtp = async (req, res, next) => {
       console.log(`[OTP] ${contact} -> ${requested.code} (demo mode - no SMS sent)`);
     }
 
-    const existing = await User.findOne({ contact });
     const payload = {
       message: delivery && delivery.demo ? 'OTP generated (demo mode - check server console)' : 'OTP sent successfully',
       contact,

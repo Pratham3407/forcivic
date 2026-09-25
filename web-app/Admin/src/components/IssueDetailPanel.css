@@ -210,6 +210,19 @@
 }
 
 /* ── Status Lifecycle ── */
+.flagged-notice {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px;
+  margin: 8px 0 0;
+  border-radius: 8px;
+  background-color: var(--color-error-container);
+  color: var(--color-on-error-container);
+  font-size: 13px;
+  font-weight: 500;
+}
+
 .status-stepper {
   display: flex;
   align-items: center;

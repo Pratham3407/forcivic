@@ -229,6 +229,13 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                 <span className="material-symbols-outlined">sync_alt</span>
                 Status Lifecycle
               </h3>
+
+              {issue.status === 'Flagged' && (
+                <div className="flagged-notice">
+                  <span className="material-symbols-outlined">flag</span>
+                  This issue has been flagged for moderation. Review it, then set a lifecycle status or assign a worker to clear the flag.
+                </div>
+              )}
               
               <div className="status-stepper">
                 {STATUS_FLOW.map((s, i) => {

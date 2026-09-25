@@ -1,11 +1,12 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
+import NetworkStatusBar from '../components/NetworkStatusBar';
 import './Login.css';
 
 export default function Login() {
   const navigate = useNavigate();
-  const { login, loginWorker } = useAuth();
+  const { login, loginWorker, sessionExpired, clearSessionExpired } = useAuth();
   const [loginType, setLoginType] = useState('admin');
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
@@ -54,6 +55,19 @@ export default function Login() {
       {/* Right Side: Login Form */}
       <section className="form-section">
         <div className="form-wrapper">
+          <NetworkStatusBar />
+          {sessionExpired && (
+            <div className="session-expired-banner" role="alert">
+              <span className="material-symbols-outlined">schedule</span>
+              <span>
+                Your session has expired. Please sign in again to continue.
+              </span>
+              <button type="button" onClick={clearSessionExpired} aria-label="Dismiss">
+                <span className="material-symbols-outlined">close</span>
+              </button>
+            </div>
+          )}
+
           <div className="form-header">
             <img 
               alt="ForCivic Logo" 
