@@ -8,6 +8,10 @@ import React, {
 } from "react";
 import { useColorScheme } from "nativewind";
 import { loadThemeMode, saveThemeMode } from "../utils/authStorage";
+import { resolveTokens, type ThemeColors } from "./palette";
+
+const LIGHT_TOKENS = resolveTokens("light");
+const DARK_TOKENS = resolveTokens("dark");
 
 export type ThemeMode = "system" | "light" | "dark";
 export type ResolvedScheme = "light" | "dark";
@@ -92,4 +96,16 @@ export function ThemeProvider({
 
 export function useThemeMode(): ThemeContextValue {
   return useContext(ThemeContext);
+}
+
+/**
+ * Concrete token colours for the active scheme.
+ *
+ * `className="text-primary"` is the right way to colour text and surfaces, but
+ * SVG stroke and ActivityIndicator take a colour value instead of a style, so
+ * those callers read the mirrored palette from here. See ./palette.ts.
+ */
+export function useThemeColors(): ThemeColors {
+  const { scheme } = useThemeMode();
+  return scheme === "dark" ? DARK_TOKENS : LIGHT_TOKENS;
 }

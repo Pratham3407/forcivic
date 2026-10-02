@@ -1,5 +1,18 @@
 const { fontFamily } = require("tailwindcss/defaultTheme");
 
+// Kept in sync with src/theme/fontFamilies.ts. Duplicated here because
+// tailwind.config.js is loaded as plain CommonJS before any TS compiles.
+const FONT = {
+  display: "PlusJakartaSans_800ExtraBold",
+  headline: "PlusJakartaSans_700Bold",
+  title: "PlusJakartaSans_700Bold",
+  body: "PlusJakartaSans_400Regular",
+  "body-medium": "PlusJakartaSans_500Medium",
+  "body-sm": "PlusJakartaSans_400Regular",
+  label: "PlusJakartaSans_600SemiBold",
+  eyebrow: "PlusJakartaSans_500Medium",
+};
+
 /**
  * daisyUI-equivalent semantic tokens, hand-rolled for NativeWind v4.
  *
@@ -74,24 +87,26 @@ module.exports = {
       },
       fontFamily: {
         sans: fontFamily.sans,
-        display: ["PlusJakartaSans_800ExtraBold"],
-        headline: ["PlusJakartaSans_700Bold"],
-        title: ["PlusJakartaSans_700Bold"],
-        body: ["PlusJakartaSans_400Regular"],
-        "body-medium": ["PlusJakartaSans_500Medium"],
-        "body-sm": ["PlusJakartaSans_400Regular"],
-        label: ["PlusJakartaSans_600SemiBold"],
-        eyebrow: ["PlusJakartaSans_500Medium"],
+        display: [FONT.display],
+        headline: [FONT.headline],
+        title: [FONT.title],
+        body: [FONT.body],
+        "body-medium": [FONT["body-medium"]],
+        "body-sm": [FONT["body-sm"]],
+        label: [FONT.label],
+        eyebrow: [FONT.eyebrow],
       },
+      // Each size carries its own family so one utility is enough:
+      // `text-label` sets face, size, line-height and weight together.
       fontSize: {
-        display: ["32px", { lineHeight: "38px", fontWeight: "800" }],
-        headline: ["24px", { lineHeight: "30px", fontWeight: "700" }],
-        title: ["18px", { lineHeight: "24px", fontWeight: "700" }],
-        body: ["15px", { lineHeight: "22px", fontWeight: "400" }],
-        "body-medium": ["15px", { lineHeight: "22px", fontWeight: "500" }],
-        "body-sm": ["13px", { lineHeight: "18px", fontWeight: "400" }],
-        label: ["12px", { lineHeight: "16px", fontWeight: "600" }],
-        eyebrow: ["11px", { lineHeight: "14px", fontWeight: "500" }],
+        display: ["32px", { lineHeight: "38px", fontWeight: "800", fontFamily: FONT.display }],
+        headline: ["24px", { lineHeight: "30px", fontWeight: "700", fontFamily: FONT.headline }],
+        title: ["18px", { lineHeight: "24px", fontWeight: "700", fontFamily: FONT.title }],
+        body: ["15px", { lineHeight: "22px", fontWeight: "400", fontFamily: FONT.body }],
+        "body-medium": ["15px", { lineHeight: "22px", fontWeight: "500", fontFamily: FONT["body-medium"] }],
+        "body-sm": ["13px", { lineHeight: "18px", fontWeight: "400", fontFamily: FONT["body-sm"] }],
+        label: ["12px", { lineHeight: "16px", fontWeight: "600", fontFamily: FONT.label }],
+        eyebrow: ["11px", { lineHeight: "14px", fontWeight: "500", fontFamily: FONT.eyebrow }],
       },
       borderRadius: {
         field: "12px",
