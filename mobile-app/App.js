@@ -1,3 +1,4 @@
+import "./global.css";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   StyleSheet,
@@ -517,7 +518,9 @@ function AppShell() {
       <SafeAreaView style={styles.centered}>
         <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
         <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={styles.bootText}>ForLok</Text>
+        <Text style={styles.bootText} className="text-primary">
+          ForLok
+        </Text>
       </SafeAreaView>
     );
   }
@@ -706,7 +709,7 @@ const styles = StyleSheet.create({
     backgroundColor: COLORS.bg,
     gap: 12,
   },
-  bootText: { ...FONTS.headlineMd, color: COLORS.primary },
+  bootText: { ...FONTS.headlineMd },
   offlineBanner: {
     backgroundColor: COLORS.errorContainer,
     paddingVertical: 6,
