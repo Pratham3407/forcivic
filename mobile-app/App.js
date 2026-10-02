@@ -22,6 +22,8 @@ import LanguageSelectionScreen from "./src/screens/LanguageSelectionScreen";
 import NotificationsScreen from "./src/screens/NotificationsScreen";
 import IssueNotFoundScreen from "./src/screens/IssueNotFoundScreen";
 import { COLORS, FONTS } from "./src/theme/colors";
+import { useAppFonts } from "./src/theme/fonts";
+import { ThemeProvider, useThemeController } from "./src/theme/ThemeProvider";
 import {
   api,
   setAuthToken,
@@ -47,6 +49,8 @@ import { DEFAULT_LANGUAGE } from "./src/i18n";
 
 export default function App() {
   const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
+  const fontsReady = useAppFonts();
+  const theme = useThemeController();
 
   const changeLanguage = useCallback(async (lang) => {
     setLanguage(lang);
@@ -55,12 +59,31 @@ export default function App() {
     } catch {}
   }, []);
 
+  // Hold the first paint until the typeface and the persisted appearance
+  // preference are both known, otherwise a dark-mode user gets a light flash.
+  if (!fontsReady || !theme.ready) {
+    return <BrandSplash />;
+  }
+
   return (
-    <SafeAreaProvider>
-      <LanguageProvider language={language} onChangeLanguage={changeLanguage}>
-        <AppShell onSetLanguage={setLanguage} />
-      </LanguageProvider>
-    </SafeAreaProvider>
+    <ThemeProvider value={theme}>
+      <SafeAreaProvider>
+        <LanguageProvider language={language} onChangeLanguage={changeLanguage}>
+          <AppShell onSetLanguage={setLanguage} />
+        </LanguageProvider>
+      </SafeAreaProvider>
+    </ThemeProvider>
+  );
+}
+
+// Pre-hydration splash. Pure className styling on the semantic tokens so it
+// already follows the active colour scheme.
+function BrandSplash() {
+  return (
+    <View className="flex-1 items-center justify-center gap-3 bg-primary">
+      <StatusBar barStyle="light-content" />
+      <Text className="text-display text-primary-content">ForLok</Text>
+    </View>
   );
 }
 
