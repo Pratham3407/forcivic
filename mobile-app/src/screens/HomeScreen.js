@@ -1,18 +1,32 @@
-import React, { useMemo, useState, useEffect, useRef } from 'react';
-import { View, Text, FlatList, TouchableOpacity, TextInput, ActivityIndicator, StyleSheet, Animated } from 'react-native';
-import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
-import Icon from '../components/Icon';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
+import { View, Text, FlatList, Pressable, Animated } from 'react-native';
 import SocialIssueCard from '../components/SocialIssueCard';
 import FlagModal from '../components/FlagModal';
-import { getIssueId } from '../utils/issueFilters';
-import { DEFAULT_ISSUE_FILTERS } from '../utils/issueFilters';
+import Input from '../components/ui/Input';
+import Button from '../components/ui/Button';
+import IconButton from '../components/ui/IconButton';
+import EmptyState, { LoadingState } from '../components/ui/EmptyState';
+import {
+  CircleAlert,
+  CirclePlus,
+  Funnel,
+  Map as MapIcon,
+  MapPinned,
+  Search,
+  User,
+  X,
+} from '../components/icons/lucide';
+import { getIssueId, DEFAULT_ISSUE_FILTERS } from '../utils/issueFilters';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
+import { useThemeColors } from '../theme/ThemeProvider';
 
 // One-shot fade + rise for feed cards on first load (staggered by position).
-// Keyed by issue id, so periodic polls that keep the same keys do NOT re-fire
-// the animation — only genuinely new cards animate in.
-function AnimatedCard({ index, children }) {
+// FlatList keys rows by issue id, so a periodic poll that returns the same ids
+// does NOT remount this and does not re-fire the animation — only genuinely new
+// cards animate in. The delay is capped so a long list does not leave the last
+// rows waiting seconds to appear.
+function FeedCard({ index, children }) {
   const opacity = useRef(new Animated.Value(0)).current;
   const translateY = useRef(new Animated.Value(12)).current;
 
@@ -48,78 +62,96 @@ function HomeHeader({
   onClearFilters,
 }) {
   const { t } = useI18n();
+  const colors = useThemeColors();
+
   return (
     <View>
-      <View style={styles.welcomeRow}>
-        <View style={styles.welcomeText}>
-          <Text style={styles.welcomeTitle}>{firstName ? `${t('home.greeting')}, ${firstName}` : t('home.greeting')}</Text>
-          <View style={styles.locationRow}>
-            <Icon name="near_me" size={14} color={COLORS.onSurfaceVariant} />
-            <Text style={styles.locationText}>
-              {pincode ? `${pincode} • Ward Area` : t('home.detectingLocation')}
+      <View className="mb-4 flex-row items-start justify-between">
+        <View className="flex-1">
+          <Text className="text-headline text-base-content">
+            {firstName ? `${t('home.greeting')}, ${firstName}` : t('home.greeting')}
+          </Text>
+          <View className="mt-1 flex-row items-center gap-1">
+            <MapPinned size={14} color={colors.muted} />
+            <Text className="text-body-sm text-muted">
+              {pincode ? `${pincode} • ${t('home.wardArea')}` : t('home.detectingLocation')}
             </Text>
           </View>
         </View>
-        <View style={styles.avatar}>
-          <Icon name="person" size={22} color={COLORS.primary} />
+        <View className="h-12 w-12 items-center justify-center rounded-full border-2 border-primary-container bg-base-200">
+          <User size={22} color={colors.primary} />
         </View>
       </View>
 
-      <View style={[styles.searchBar, SHADOWS.card]}>
-        <Icon name="search" size={20} color={COLORS.outline} />
-        <TextInput
-          style={styles.searchInput}
-          placeholder={t('home.searchPlaceholder')}
-          placeholderTextColor={COLORS.outline}
-          value={search}
-          onChangeText={onChangeSearch}
-          returnKeyType="search"
-        />
-        {search.length > 0 && (
-          <TouchableOpacity onPress={onClearSearch} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-            <Icon name="close" size={18} color={COLORS.outline} />
-          </TouchableOpacity>
-        )}
-      </View>
+      {/* Search. The field is the header's focusable, which is exactly why this
+          component type has to stay stable — see the note above. */}
+      <Input
+        value={search}
+        onChangeText={onChangeSearch}
+        placeholder={t('home.searchPlaceholder')}
+        returnKeyType="search"
+        containerClassName="mb-4"
+        right={
+          search.length > 0 ? (
+            <IconButton
+              icon={X}
+              accessibilityLabel={t('common.close')}
+              onPress={onClearSearch}
+              size={18}
+              className="-mr-2"
+            />
+          ) : (
+            <Search size={20} color={colors.muted} />
+          )
+        }
+      />
 
-      <TouchableOpacity style={styles.reportBtn} activeOpacity={0.85} onPress={onReport}>
-        <Icon name="add_circle" size={26} color={COLORS.onPrimary} />
-        <Text style={styles.reportBtnText}>{t('home.reportCta')}</Text>
-      </TouchableOpacity>
+      <Button
+        variant="filled"
+        size="lg"
+        fullWidth
+        onPress={onReport}
+        iconLeft={CirclePlus}
+        label={t('home.reportCta')}
+        className="mb-4"
+      />
 
-      {feedStatus === 'error' && (
-        <View style={styles.errorBanner}>
-          <Icon name="report" size={16} color={COLORS.onErrorContainer} />
-          <Text style={styles.errorBannerText}>
+      {feedStatus === 'error' ? (
+        <View className="mb-3 flex-row items-center gap-2 rounded-field bg-error-container px-3 py-2.5">
+          <CircleAlert size={16} color={colors['error-container-content']} />
+          <Text className="flex-1 text-label text-error-container-content">
             {t('home.errorBanner')}
           </Text>
         </View>
-      )}
+      ) : null}
 
-      {hasActiveFilters && (
-        <View style={styles.filterRow}>
-          <TouchableOpacity style={styles.filterRowBody} activeOpacity={0.7} onPress={onShowMap}>
-            <Icon name="filter_list" size={15} color={COLORS.primary} />
-            <Text style={styles.filterRowText} numberOfLines={1}>
+      {hasActiveFilters ? (
+        <View className="mb-3 flex-row items-center gap-1 rounded-field bg-primary-container py-1 pl-2 pr-1">
+          <Pressable
+            className="min-h-tap flex-1 flex-row items-center gap-2 py-1 pl-1 active:opacity-70"
+            onPress={onShowMap}
+            accessibilityRole="button"
+            accessibilityLabel={`${t('home.activeFilters')}: ${filterSummary}`}
+          >
+            <Funnel size={15} color={colors['primary-container-content']} />
+            <Text className="flex-1 text-label text-primary-container-content" numberOfLines={1}>
               {t('home.activeFilters')}: {filterSummary}
             </Text>
-          </TouchableOpacity>
-          <TouchableOpacity
-            style={styles.filterRowClear}
+          </Pressable>
+          <Button
+            variant="text"
+            size="sm"
             onPress={onClearFilters}
-            activeOpacity={0.7}
-            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
-          >
-            <Text style={styles.filterRowLink}>{t('map.clear')}</Text>
-          </TouchableOpacity>
+            label={t('map.clear')}
+          />
         </View>
-      )}
+      ) : null}
 
-      <View style={styles.resultsRow}>
-        <Text style={styles.resultsText}>
+      <View className="mb-3 flex-row items-center justify-between">
+        <Text className="text-label text-muted">
           {t('home.resultsOf', { shown: shownCount, total: totalCount })}
         </Text>
-        <Text style={styles.sortNote}>{t('home.nearbyPriorityRecent')}</Text>
+        <Text className="text-label text-primary">{t('home.nearbyPriorityRecent')}</Text>
       </View>
     </View>
   );
@@ -165,9 +197,15 @@ export default function HomeScreen({
   const hasActiveFilters =
     filters.status !== 'all' || filters.priority !== 'all' || filters.category !== 'all';
 
+  // Every segment goes through t(). This previously interpolated the raw filter
+  // value, so the summary read "Filters applied: high" on a Hindi feed.
   const filterSummary = [
-    filters.status !== 'all' ? (filters.status === 'open' ? t('home.filterStatusOpen') : filters.status) : null,
-    filters.priority !== 'all' ? filters.priority : null,
+    filters.status !== 'all'
+      ? filters.status === 'open'
+        ? t('home.filterStatusOpen')
+        : filters.status
+      : null,
+    filters.priority !== 'all' ? priorityLabel(t, filters.priority) : null,
     filters.category !== 'all' ? categoryLabel(t, filters.category) : null,
   ]
     .filter(Boolean)
@@ -191,44 +229,39 @@ export default function HomeScreen({
 
   const renderEmpty = () => {
     if (feedStatus === 'loading' && issues.length === 0) {
-      return (
-        <View style={styles.empty}>
-          <ActivityIndicator color={COLORS.primary} />
-          <Text style={styles.emptyTitle}>{t('home.loadingFeed')}</Text>
-        </View>
-      );
+      return <LoadingState label={t('home.loadingFeed')} />;
     }
     if (hasActiveFilters) {
       return (
-        <View style={styles.empty}>
-          <Icon name="filter_list" size={40} color={COLORS.outlineVariant} />
-          <Text style={styles.emptyTitle}>{t('map.noMatch')}</Text>
-          <Text style={styles.emptySub}>{t('map.noMatchSub')}</Text>
-          <TouchableOpacity style={styles.emptyBtn} onPress={onClearFilters} activeOpacity={0.85}>
-            <Text style={styles.emptyBtnText}>{t('map.clear')}</Text>
-          </TouchableOpacity>
-        </View>
+        <EmptyState
+          icon={Funnel}
+          title={t('map.noMatch')}
+          subtitle={t('map.noMatchSub')}
+          action={
+            <Button variant="outline" onPress={onClearFilters} label={t('map.clear')} />
+          }
+        />
       );
     }
     return (
-      <View style={styles.empty}>
-        <Icon name="map" size={40} color={COLORS.outlineVariant} />
-        <Text style={styles.emptyTitle}>{t('home.noIssues')}</Text>
-        <Text style={styles.emptySub}>{t('home.noIssuesSub')}</Text>
-        <TouchableOpacity style={styles.emptyBtn} onPress={onReport} activeOpacity={0.85}>
-          <Text style={styles.emptyBtnText}>{t('home.reportCta')}</Text>
-        </TouchableOpacity>
-      </View>
+      <EmptyState
+        icon={MapIcon}
+        title={t('home.noIssues')}
+        subtitle={t('home.noIssuesSub')}
+        action={
+          <Button variant="filled" onPress={onReport} label={t('home.reportCta')} />
+        }
+      />
     );
   };
 
   return (
-    <View style={styles.root}>
+    <View className="flex-1 bg-base-200">
       <FlatList
         data={visibleIssues}
         keyExtractor={(item, index) => getIssueId(item) || `feed-${index}`}
         renderItem={({ item, index }) => (
-          <AnimatedCard index={index}>
+          <FeedCard index={index}>
             <SocialIssueCard
               issue={item}
               userPoint={userPoint}
@@ -236,7 +269,7 @@ export default function HomeScreen({
               onUpvote={() => onUpvoteIssue(getIssueId(item))}
               onFlag={() => setFlagTarget(item)}
             />
-          </AnimatedCard>
+          </FeedCard>
         )}
         ListHeaderComponent={
           <HomeHeader
@@ -256,10 +289,10 @@ export default function HomeScreen({
           />
         }
         ListEmptyComponent={renderEmpty}
-        ListFooterComponent={<View style={{ height: 24 }} />}
+        ListFooterComponent={<View className="h-6" />}
         refreshing={refreshing}
         onRefresh={onRefresh}
-        contentContainerStyle={styles.content}
+        contentContainerStyle={{ padding: 16, paddingTop: 8 }}
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
       />
@@ -274,46 +307,16 @@ export default function HomeScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
-  content: { padding: 16, paddingTop: 8 },
+// Filter tier -> label. Written out rather than built as `map.priority${Cap}` so
+// an unexpected tier degrades to its raw value instead of surfacing a raw i18n
+// key to the user.
+const PRIORITY_SUMMARY_KEYS = {
+  high: 'map.priorityHigh',
+  medium: 'map.priorityMedium',
+  low: 'map.priorityLow',
+};
 
-  // Welcome
-  welcomeRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start', marginBottom: 16 },
-  welcomeText: { flex: 1 },
-  welcomeTitle: { ...FONTS.headlineLgMobile, color: COLORS.onSurface },
-  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 4, marginTop: 4 },
-  locationText: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
-  avatar: { width: 48, height: 48, borderRadius: 24, borderWidth: 2, borderColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surfaceContainerHigh },
-
-  // Search
-  searchBar: { flexDirection: 'row', alignItems: 'center', gap: 10, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl, paddingHorizontal: 14, paddingVertical: 10, marginBottom: 16 },
-  searchInput: { flex: 1, ...FONTS.bodyMd, color: COLORS.onSurface, paddingVertical: 0 },
-
-  // Report CTA
-  reportBtn: { height: 56, backgroundColor: COLORS.primary, borderRadius: RADIUS.xl, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 12, marginBottom: 16 },
-  reportBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
-
-  // Error banner
-  errorBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.errorContainer, paddingHorizontal: 12, paddingVertical: 10, borderRadius: RADIUS.lg, marginBottom: 12 },
-  errorBannerText: { ...FONTS.labelMd, color: COLORS.onErrorContainer, flex: 1 },
-
-  // Filter summary
-  filterRow: { flexDirection: 'row', alignItems: 'center', backgroundColor: COLORS.primaryFixed, paddingLeft: 4, paddingVertical: 4, paddingRight: 12, borderRadius: RADIUS.lg, marginBottom: 12 },
-  filterRowBody: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 8, paddingLeft: 8, paddingVertical: 6 },
-  filterRowText: { ...FONTS.labelMd, color: COLORS.primary, flex: 1 },
-  filterRowClear: { paddingLeft: 12 },
-  filterRowLink: { ...FONTS.labelMd, color: COLORS.primary, fontWeight: '700', textTransform: 'uppercase' },
-
-  // Results strip
-  resultsRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 },
-  resultsText: { ...FONTS.labelMd, color: COLORS.outline },
-  sortNote: { ...FONTS.labelMd, color: COLORS.primary, fontWeight: '700' },
-
-  // Empty states
-  empty: { alignItems: 'center', paddingVertical: 48, paddingHorizontal: 24, gap: 8 },
-  emptyTitle: { ...FONTS.headlineSm, color: COLORS.onSurface, textAlign: 'center' },
-  emptySub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, textAlign: 'center' },
-  emptyBtn: { marginTop: 12, backgroundColor: COLORS.primary, paddingHorizontal: 20, paddingVertical: 12, borderRadius: RADIUS.xl },
-  emptyBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
-});
+function priorityLabel(t, value) {
+  const key = PRIORITY_SUMMARY_KEYS[value];
+  return key ? t(key) : value;
+}

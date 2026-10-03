@@ -12,6 +12,14 @@
  * waves-horizontal, file-exclamation-point, ellipsis). Those are documented
  * aliases of the same components.
  *
+ * Note the version drift: lucide-react-native 1.50 dropped the legacy `filter`
+ * name in favour of `funnel`, and this allow-list follows the installed
+ * version rather than older docs. __tests__/iconExports.test.js fails if a
+ * consumer imports a name that is not exported here -- an unexported name is
+ * silently `undefined`, and NativeWind's JSX runtime then dies with an opaque
+ * "Cannot read properties of undefined (reading 'displayName')" while
+ * *creating* the element, far from the real cause.
+ *
  * Add a new icon here first, then reference it by name -- do not import from
  * the package root in application code.
  */
@@ -46,6 +54,7 @@ export { default as EyeOff } from "lucide-react-native/icons/eye-off";
 export { default as FileWarning } from "lucide-react-native/icons/file-exclamation-point";
 export { default as Film } from "lucide-react-native/icons/film";
 export { default as Flag } from "lucide-react-native/icons/flag";
+export { default as Funnel } from "lucide-react-native/icons/funnel";
 export { default as Hammer } from "lucide-react-native/icons/hammer";
 export { default as Hourglass } from "lucide-react-native/icons/hourglass";
 export { default as House } from "lucide-react-native/icons/house";

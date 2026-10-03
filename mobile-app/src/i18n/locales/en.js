@@ -123,6 +123,7 @@ export default {
     greeting: 'Good day',
     searchPlaceholder: 'Search issues or area…',
     detectingLocation: 'Detecting your location…',
+    wardArea: 'Ward Area',
     loadingFeed: 'Loading civic issues…',
     noIssues: 'No issues found in your area yet.',
     noIssuesSub: 'Be the first to report one and earn civic points.',

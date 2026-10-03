@@ -1,116 +1,76 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { COLORS, FONTS, SHADOWS, RADIUS } from '../theme/colors';
-import Icon from './Icon';
+import { Pressable, Text, View } from 'react-native';
 import { LinearGradient } from 'expo-linear-gradient';
+import { House, Map as MapIcon, CirclePlus, ClipboardList, User } from './icons/lucide';
 import { useI18n } from '../i18n/LanguageContext';
+import { useThemeColors } from '../theme/ThemeProvider';
 
+// Direct Lucide components rather than the legacy <Icon name=...> facade: these
+// are the same glyphs the registry was already resolving to, and the nav needs
+// per-tab `selected` state on the control itself, which the facade has no slot
+// for.
 const TABS = [
-  { key: 'feed', labelKey: 'tabs.home', icon: 'home' },
-  { key: 'map', labelKey: 'tabs.map', icon: 'map' },
-  { key: 'report', labelKey: 'tabs.report', icon: 'add_circle', isFab: true },
-  { key: 'my_issues', labelKey: 'tabs.issues', icon: 'assignment' },
-  { key: 'profile', labelKey: 'tabs.profile', icon: 'person' },
+  { key: 'feed', labelKey: 'tabs.home', Icon: House },
+  { key: 'map', labelKey: 'tabs.map', Icon: MapIcon },
+  { key: 'report', labelKey: 'tabs.report', Icon: CirclePlus, isFab: true },
+  { key: 'my_issues', labelKey: 'tabs.issues', Icon: ClipboardList },
+  { key: 'profile', labelKey: 'tabs.profile', Icon: User },
 ];
 
 export default function BottomNav({ activeTab, onTabSelect }) {
   const { t } = useI18n();
-  return (
-    <View style={[styles.container, SHADOWS.nav]}>
-      {TABS.map((tab) => {
-        const isActive = activeTab === tab.key;
+  const colors = useThemeColors();
 
-        if (tab.isFab) {
+  return (
+    <View className="h-16 flex-row items-center justify-around rounded-t-box border-t border-base-300 bg-base-100 px-3 pt-2">
+      {TABS.map(({ key, labelKey, Icon: Glyph, isFab }) => {
+        const isActive = activeTab === key;
+        const label = t(labelKey);
+
+        if (isFab) {
           return (
-            <TouchableOpacity
-              key={tab.key}
-              style={styles.fabWrapper}
-              onPress={() => onTabSelect(tab.key)}
+            <Pressable
+              key={key}
+              className="-mt-7 min-h-tap min-w-tap items-center"
+              onPress={() => onTabSelect(key)}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityState={{ selected: isActive }}
               activeOpacity={0.85}
             >
               <LinearGradient
-                colors={[COLORS.gradientStart, COLORS.gradientEnd]}
+                colors={[colors.primary, colors['secondary']]}
                 start={{ x: 0, y: 0 }}
                 end={{ x: 1, y: 1 }}
-                style={styles.fab}
+                className="h-14 w-14 items-center justify-center rounded-full border-4 border-base-100"
               >
-                <Icon name={tab.icon} size={28} color={COLORS.onPrimary} />
+                <Glyph size={28} color={colors['primary-content']} />
               </LinearGradient>
-              <Text style={[styles.fabLabel, isActive && styles.activeLabel]}>
-                {t(tab.labelKey)}
-              </Text>
-            </TouchableOpacity>
+              <Text className="mt-0.5 text-eyebrow text-primary">{label}</Text>
+            </Pressable>
           );
         }
 
         return (
-          <TouchableOpacity
-            key={tab.key}
-            style={styles.tab}
-            onPress={() => onTabSelect(tab.key)}
+          <Pressable
+            key={key}
+            className="min-h-tap min-w-tap items-center justify-center rounded-field px-3 active:opacity-70"
+            onPress={() => onTabSelect(key)}
+            accessibilityRole="button"
+            // The nav tabs were unlabelled to a screen reader. The visible text
+            // below is the label, so this is now redundant-but-correct rather
+            // than missing.
+            accessibilityLabel={label}
+            accessibilityState={{ selected: isActive }}
             activeOpacity={0.7}
           >
-            <Icon
-              name={tab.icon}
-              size={22}
-              color={isActive ? COLORS.primary : COLORS.onSurfaceVariant}
-            />
-            <Text style={[styles.label, isActive && styles.activeLabel]}>
-              {t(tab.labelKey)}
+            <Glyph size={22} color={isActive ? colors.primary : colors.muted} />
+            <Text className={isActive ? 'mt-0.5 text-eyebrow text-primary' : 'mt-0.5 text-eyebrow text-muted'}>
+              {label}
             </Text>
-          </TouchableOpacity>
+          </Pressable>
         );
       })}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    height: 64,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.outlineVariant,
-    borderTopLeftRadius: 14,
-    borderTopRightRadius: 14,
-    paddingHorizontal: 12,
-  },
-  tab: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-  },
-  label: {
-    ...FONTS.labelSm,
-    color: COLORS.onSurfaceVariant,
-    marginTop: 2,
-  },
-  activeLabel: {
-    color: COLORS.primary,
-    fontWeight: '700',
-  },
-  fabWrapper: {
-    alignItems: 'center',
-    marginTop: -28,
-  },
-  fab: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 4,
-    borderColor: COLORS.bg,
-  },
-  fabLabel: {
-    ...FONTS.labelSm,
-    color: COLORS.primary,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-});
