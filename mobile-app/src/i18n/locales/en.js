@@ -154,6 +154,9 @@ export default {
     comments: 'Comments',
     flag: 'Flag',
     confirmations: 'confirmed',
+    // Accessibility label for the photo/title tap targets, which otherwise
+    // announce as an unnamed button.
+    openIssue: 'Open issue: {title}',
   },
   map: {
     noMatch: 'No issues match your filters',

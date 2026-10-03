@@ -1,19 +1,34 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Image, StyleSheet } from 'react-native';
-import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
+import { View, Text, TouchableOpacity, Image } from 'react-native';
 import Icon from './Icon';
 import StatusBadge from './StatusBadge';
 import PriorityChip from './PriorityChip';
-import { getPriorityLevel } from '../utils/issueFilters';
-import { PRIORITY_VISUALS } from '../theme/priority';
+import Badge from './ui/Badge';
+import { getCategoryVisual } from '../constants/categoryVisuals';
 import { issueDistanceLabel, localizedTimeAgo } from '../utils/feedUtils';
 import { resolveMediaUrl } from '../services/api';
 import { formatDuration } from '../utils/mediaFormat';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
+import { useThemeColors } from '../theme/ThemeProvider';
 
 // Social-media style feed card for a civic issue. Memoized so FlatList
 // re-renders only the cards whose data actually changed.
+//
+// Structure is unchanged -- media, chip row, title/description, reporter,
+// location, action bar -- so FlatList measurement and the memo boundary behave
+// exactly as before. What changed is that colour, radius and type now come from
+// semantic tokens, so the card follows light/dark.
+//
+// Three bugs fixed along the way:
+//
+//   1. `useState` sat *after* the `if (!issue) return null` guard, so a card
+//      whose issue went null between renders changed hook order. Hoisted.
+//   2. The category pill was painted with *priority* visuals, so the same
+//      category showed a different colour depending on urgency and the colour
+//      meant nothing. It now uses the category's own tone from categoryVisuals.
+//   3. The photo touchable had no label at all, so it was an unlabelled stop in
+//      the screen-reader order. It now announces the issue it opens.
 const SocialIssueCard = React.memo(function SocialIssueCard({
   issue,
   userPoint,
@@ -22,209 +37,169 @@ const SocialIssueCard = React.memo(function SocialIssueCard({
   onFlag,
 }) {
   const { t } = useI18n();
+  const colors = useThemeColors();
+  const [photoFailed, setPhotoFailed] = useState(false);
   if (!issue) return null;
 
   const reporterName = issue.reportedBy?.name || issue.reportedByName || '';
   const timeLabel = localizedTimeAgo(issue.reportedAt, t);
   const distanceLabel = issueDistanceLabel(issue, userPoint);
-  const priority = PRIORITY_VISUALS[getPriorityLevel(issue.priorityScore).key];
   const upvoted = !!issue.hasUpvoted;
   const commentCount = Number.isFinite(issue.commentCount) ? issue.commentCount : 0;
   const upvoteCount = issue.upvotes || 0;
-  const category = categoryLabel(t, issue.categoryId || issue.category);
+  const categoryId = issue.categoryId || issue.category;
+  const category = categoryLabel(t, categoryId);
+  const categoryVisual = getCategoryVisual(categoryId);
   const hasVideo = Array.isArray(issue.media) && issue.media.some((m) => m && m.type === 'video');
   const firstVideo = Array.isArray(issue.media) ? issue.media.find((m) => m && m.type === 'video') : null;
   const videoDuration = formatDuration(firstVideo?.duration);
-  const [photoFailed, setPhotoFailed] = useState(false);
+
+  const openLabel = t('feed.openIssue', { title: issue.title || category });
 
   return (
-    <View style={[styles.card, SHADOWS.card]}>
+    <View className="mb-3 overflow-hidden rounded-box border border-base-300 bg-base-100">
       {/* Media */}
-      <TouchableOpacity activeOpacity={0.9} onPress={onPress}>
+      <TouchableOpacity
+        activeOpacity={0.9}
+        onPress={onPress}
+        accessibilityRole="button"
+        accessibilityLabel={openLabel}
+      >
         {issue.photoUrl && !photoFailed ? (
           <View>
             <Image
               source={{ uri: resolveMediaUrl(issue.photoUrl) }}
-              style={styles.photo}
+              className="h-44 w-full bg-base-200"
               resizeMode="cover"
               onError={() => setPhotoFailed(true)}
             />
-            {hasVideo && (
-              <View style={styles.videoPlayBadge}>
-                <Icon name="play_arrow" size={26} color={COLORS.onPrimary} />
+            {hasVideo ? (
+              <View className="absolute left-1/2 top-1/2 -ml-[22px] -mt-[22px] h-11 w-11 items-center justify-center rounded-full border-2 border-white/80 bg-black/55">
+                <Icon name="play_arrow" size={26} color={colors['primary-content']} />
               </View>
-            )}
+            ) : null}
             {videoDuration ? (
-              <View style={styles.durationBadge}>
-                <Icon name="videocam" size={11} color={COLORS.onPrimary} />
-                <Text style={styles.durationText}>{videoDuration}</Text>
+              <View className="absolute bottom-2 left-2 flex-row items-center gap-1 rounded-badge bg-black/65 px-1.5 py-0.5">
+                <Icon name="videocam" size={11} color={colors['primary-content']} />
+                <Text className="text-eyebrow text-primary-content">{videoDuration}</Text>
               </View>
             ) : null}
           </View>
         ) : (
-          <View style={[styles.photo, styles.photoPlaceholder]}>
-            <Icon name="construction" size={36} color={COLORS.outlineVariant} />
+          <View className="h-44 w-full items-center justify-center bg-base-200">
+            <Icon name="construction" size={36} color={colors.muted} />
           </View>
         )}
       </TouchableOpacity>
 
       {/* Body */}
-      <View style={styles.body}>
-        <View style={styles.chipRow}>
+      <View className="p-3.5">
+        <View className="mb-2.5 flex-row flex-wrap items-center gap-1.5">
           <StatusBadge status={issue.status} />
           <PriorityChip score={issue.priorityScore} />
-          <View style={[styles.categoryPill, { borderColor: priority.border }]}>
-            <Text style={[styles.categoryPillText, { color: priority.text }]} numberOfLines={1}>
-              {category}
-            </Text>
-          </View>
+          <Badge
+            label={category}
+            tone={categoryVisual.tone}
+            icon={categoryVisual.icon}
+            uppercase={false}
+          />
         </View>
 
-        <TouchableOpacity activeOpacity={0.8} onPress={onPress}>
-          <Text style={styles.title} numberOfLines={2}>{issue.title}</Text>
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={onPress}
+          accessibilityRole="button"
+          accessibilityLabel={openLabel}
+        >
+          <Text className="mb-1.5 text-title text-base-content" numberOfLines={2}>
+            {issue.title}
+          </Text>
           {issue.description ? (
-            <Text style={styles.description} numberOfLines={2}>{issue.description}</Text>
+            <Text className="mb-2.5 text-body text-muted" numberOfLines={2}>
+              {issue.description}
+            </Text>
           ) : null}
         </TouchableOpacity>
 
         {/* Reporter + time */}
-        <View style={styles.reporterRow}>
-          <View style={styles.reporterAvatar}>
-            <Text style={styles.reporterInitial}>{(reporterName || 'C').charAt(0).toUpperCase()}</Text>
+        <View className="mb-1.5 flex-row items-center gap-2">
+          <View className="h-6 w-6 items-center justify-center rounded-full bg-primary-container">
+            <Text className="text-eyebrow text-primary-container-content">
+              {(reporterName || 'C').charAt(0).toUpperCase()}
+            </Text>
           </View>
-          <Text style={styles.reporterName} numberOfLines={1}>
+          <Text className="flex-1 text-label text-base-content" numberOfLines={1}>
             {reporterName}
-            {timeLabel ? <Text style={styles.reporterTime}> · {timeLabel}</Text> : null}
+            {timeLabel ? <Text className="text-muted"> · {timeLabel}</Text> : null}
           </Text>
         </View>
 
         {/* Location */}
         {issue.locationName || distanceLabel ? (
-          <View style={styles.locationRow}>
-            <Icon name="near_me" size={13} color={COLORS.primary} />
-            <Text style={styles.locationText} numberOfLines={1}>
+          <View className="flex-row items-center gap-1.5">
+            <Icon name="near_me" size={13} color={colors.primary} />
+            <Text className="flex-1 text-body-sm text-muted" numberOfLines={1}>
               {issue.locationName || ''}
             </Text>
-            {distanceLabel ? <Text style={styles.distanceText}>{distanceLabel}</Text> : null}
+            {distanceLabel ? (
+              <Text className="text-label text-primary">{distanceLabel}</Text>
+            ) : null}
           </View>
         ) : null}
       </View>
 
       {/* Social action bar */}
-      <View style={styles.actionBar}>
+      <View className="flex-row items-center gap-1 border-t border-base-300 bg-base-200 px-2 py-1">
         <TouchableOpacity
-          style={styles.actionBtn}
+          className="min-h-tap flex-1 flex-row items-center justify-center gap-1.5 rounded-field px-1 active:opacity-70"
           onPress={onUpvote}
           activeOpacity={0.7}
+          accessibilityRole="button"
+          accessibilityState={{ selected: upvoted }}
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
-          <Icon name="thumb_up" size={18} color={upvoted ? COLORS.primary : COLORS.onSurfaceVariant} />
-          <Text style={[styles.actionText, upvoted && { color: COLORS.primary, fontWeight: '700' }]}>
+          <Icon name="thumb_up" size={18} color={upvoted ? colors.primary : colors.muted} />
+          <Text className={upvoteLabel(upvoted)}>
             {upvoteCount} {upvoted ? t('feed.upvoted') : t('feed.upvote')}
           </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.actionBtn}
+          className="min-h-tap flex-1 flex-row items-center justify-center gap-1.5 rounded-field px-1 active:opacity-70"
           onPress={onPress}
           activeOpacity={0.7}
+          accessibilityRole="button"
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
-          <Icon name="chat_bubble" size={17} color={COLORS.onSurfaceVariant} />
-          <Text style={styles.actionText}>{commentCount} {t('feed.comments')}</Text>
+          <Icon name="chat_bubble" size={17} color={colors.muted} />
+          <Text className="text-label text-muted">
+            {commentCount} {t('feed.comments')}
+          </Text>
         </TouchableOpacity>
 
         <TouchableOpacity
-          style={styles.actionBtn}
+          className="min-h-tap flex-1 flex-row items-center justify-center gap-1.5 rounded-field px-1 active:opacity-70"
           onPress={onFlag}
           activeOpacity={0.7}
+          accessibilityRole="button"
           hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
         >
-          <Icon name="flag" size={17} color={COLORS.onSurfaceVariant} />
-          <Text style={styles.actionText}>{t('feed.flag')}</Text>
+          <Icon name="flag" size={17} color={colors.muted} />
+          <Text className="text-label text-muted">{t('feed.flag')}</Text>
         </TouchableOpacity>
       </View>
     </View>
   );
 });
 
-const styles = StyleSheet.create({
-  card: {
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    borderRadius: RADIUS.xl,
-    marginBottom: 12,
-    overflow: 'hidden',
-  },
-  photo: { width: '100%', height: 168, backgroundColor: COLORS.surfaceContainerHigh },
-  photoPlaceholder: { alignItems: 'center', justifyContent: 'center' },
-  videoPlayBadge: {
-    position: 'absolute',
-    alignSelf: 'center',
-    top: '50%',
-    marginTop: -22,
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(0, 0, 0, 0.55)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: 'rgba(255, 255, 255, 0.8)',
-  },
-  durationBadge: {
-    position: 'absolute',
-    left: 8,
-    bottom: 8,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: RADIUS.sm,
-    backgroundColor: 'rgba(0, 0, 0, 0.65)',
-  },
-  durationText: { ...FONTS.labelSm, color: COLORS.onPrimary, fontWeight: '700' },
-  body: { padding: 14 },
-  chipRow: { flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginBottom: 10 },
-  categoryPill: {
-    borderWidth: 1,
-    borderRadius: RADIUS.md,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    maxWidth: 160,
-    backgroundColor: COLORS.surfaceContainerLowest,
-  },
-  categoryPillText: { ...FONTS.labelSm, fontWeight: '700' },
-  title: { ...FONTS.headlineSm, color: COLORS.onSurface, marginBottom: 6 },
-  description: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginBottom: 10 },
-  reporterRow: { flexDirection: 'row', alignItems: 'center', gap: 8, marginBottom: 6 },
-  reporterAvatar: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: COLORS.primaryFixed,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  reporterInitial: { ...FONTS.labelSm, color: COLORS.primary, fontWeight: '700' },
-  reporterName: { ...FONTS.labelMd, color: COLORS.onSurface, flex: 1 },
-  reporterTime: { ...FONTS.labelMd, color: COLORS.outline },
-  locationRow: { flexDirection: 'row', alignItems: 'center', gap: 5 },
-  locationText: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, flex: 1 },
-  distanceText: { ...FONTS.labelMd, color: COLORS.primary, fontWeight: '700' },
-  actionBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderTopWidth: 1,
-    borderTopColor: COLORS.outlineVariant,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
-    backgroundColor: COLORS.surfaceContainerLow,
-  },
-  actionBtn: { flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 8, paddingVertical: 6 },
-  actionText: { ...FONTS.labelMd, color: COLORS.onSurfaceVariant },
-});
+/**
+ * Active/upvoted tint. Not interpolated, because Tailwind's scanner only sees
+ * literal candidates. The weight already comes from `text-label`; adding a
+ * second font-weight utility here would be order-dependent and ambiguous, so the
+ * selected state is carried by colour plus accessibilityState instead.
+ */
+function upvoteLabel(upvoted) {
+  return upvoted ? 'text-label text-primary' : 'text-label text-muted';
+}
 
 export default SocialIssueCard;

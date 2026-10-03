@@ -153,6 +153,9 @@ feed: {
     comments: 'ટિપ્પણીઓ',
     flag: 'ધ્વજ',
     confirmations: 'પુષ્ટિ',
+    // Accessibility label for the photo/title tap targets, which otherwise
+    // announce as an unnamed button.
+    openIssue: 'મુદ્દો ખોલો: {title}',
   },
   map: {
     noMatch: 'તમારા ફિલ્ટર સાથે કોઈ ફરિયાદ મેળ ખાતી નથી',

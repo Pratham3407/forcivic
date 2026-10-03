@@ -153,6 +153,9 @@ export default {
     comments: 'टिप्पणियाँ',
     flag: 'ध्वज',
     confirmations: 'पुष्टि',
+    // Accessibility label for the photo/title tap targets, which otherwise
+    // announce as an unnamed button.
+    openIssue: 'समस्या खोलें: {title}',
   },
   map: {
     noMatch: 'आपके फ़िल्टर से कोई शिकायत मेल नहीं खाती',
