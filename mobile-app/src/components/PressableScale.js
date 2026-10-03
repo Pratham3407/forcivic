@@ -27,6 +27,7 @@ export default function PressableScale({
 
   return (
     <Pressable
+      className={className}
       disabled={disabled}
       hitSlop={hitSlop}
       onPressIn={() => animateTo(scaleTo)}

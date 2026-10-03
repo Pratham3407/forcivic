@@ -3,7 +3,7 @@ import { ActivityIndicator, Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import type { LucideIcon } from "lucide-react-native";
 import { cx } from "../../utils/cx";
-import { useThemeColors } from "../../theme/ThemeProvider";
+import { COLORS as colors } from "../../constants/colors";
 
 export type EmptyStateProps = {
   /** Large glyph in a soft circle. Sized 56 by default. */
@@ -34,8 +34,6 @@ export default function EmptyState({
   className,
   style,
 }: EmptyStateProps) {
-  const colors = useThemeColors();
-
   return (
     <View
       testID={testID}
@@ -79,8 +77,6 @@ export function LoadingState({
   className,
   style,
 }: LoadingStateProps) {
-  const colors = useThemeColors();
-
   return (
     <View
       testID={testID}

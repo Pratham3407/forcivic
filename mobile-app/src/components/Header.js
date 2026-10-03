@@ -4,13 +4,12 @@ import Icon from './Icon';
 import IconButton from './ui/IconButton';
 import { Bell } from './icons/lucide';
 import { useI18n } from '../i18n/LanguageContext';
-import { useThemeColors } from '../theme/ThemeProvider';
+import { COLORS as colors } from '../constants/colors';
 
 // Global top bar. The bell opens the notifications screen; identity is the
 // authenticated citizen, never a hardcoded role pill.
 export default function Header({ pincode = '', userName = '', onOpenNotifications = null }) {
   const { t } = useI18n();
-  const colors = useThemeColors();
 
   return (
     <View className="h-14 flex-row items-center gap-2 border-b border-base-300 bg-base-100 px-3">

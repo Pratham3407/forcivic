@@ -1,7 +1,7 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { getIcon } from './icons/registry';
-import { COLORS } from '../theme/colors';
+import { COLORS as colors } from '../constants/colors';
 
 /**
  * Legacy icon facade.
@@ -18,9 +18,10 @@ import { COLORS } from '../theme/colors';
  * Lucide component directly; this facade is retired once the screens stop
  * referencing it.
  */
-export default function Icon({ name, size = 24, color = COLORS.onSurface, style }) {
+export default function Icon({ name, size = 24, color, style }) {
+  const iconColor = color || colors['base-content'];
   const Glyph = getIcon(name);
-  return <Glyph size={size} color={color} style={style} />;
+  return <Glyph size={size} color={iconColor} style={style} />;
 }
 
 /** Icon centered in a soft circular container, sized off the glyph. */
@@ -34,13 +35,13 @@ export function IconBadge({ name, size = 24, color, bgColor, style, containerSty
           width: diameter,
           height: diameter,
           borderRadius: size,
-          backgroundColor: bgColor || COLORS.primaryFixed,
+          backgroundColor: bgColor || colors['primary-container'],
         },
         containerStyle,
         style,
       ]}
     >
-      <Icon name={name} size={size} color={color || COLORS.primary} />
+      <Icon name={name} size={size} color={color || colors.primary} />
     </View>
   );
 }

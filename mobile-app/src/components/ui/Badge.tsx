@@ -4,8 +4,7 @@ import type { StyleProp, ViewStyle } from "react-native";
 import type { LucideIcon } from "lucide-react-native";
 import { cx } from "../../utils/cx";
 import { toneClasses, type CategoryTone } from "../../constants/categoryVisuals";
-import { useThemeColors } from "../../theme/ThemeProvider";
-import type { TokenName } from "../../theme/palette";
+import { COLORS as colors, type ColorToken } from "../../constants/colors";
 
 export type BadgeProps = {
   label: string;
@@ -19,7 +18,7 @@ export type BadgeProps = {
 };
 
 /** The icon needs a colour value rather than a class. */
-const TINT: Record<CategoryTone, TokenName> = {
+const TINT: Record<CategoryTone, ColorToken> = {
   primary: "primary-container-content",
   secondary: "secondary-container-content",
   accent: "accent-container-content",
@@ -47,7 +46,6 @@ export default function Badge({
   className,
   style,
 }: BadgeProps) {
-  const colors = useThemeColors();
   const Glyph = icon;
   const classes = toneClasses(tone);
   const foreground = classes.content;

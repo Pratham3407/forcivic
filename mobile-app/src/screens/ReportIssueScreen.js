@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useRef, useMemo } from 'react';
 import { View, Text, ScrollView, TextInput, TouchableOpacity, StyleSheet, Switch, Image, Alert, ActivityIndicator, Animated, Platform, Linking } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import { getThumbnailAsync } from 'expo-video-thumbnails';
 import MapView from '../components/MapViewShim';
-import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
+import { COLORS as colors } from '../constants/colors';
 import Icon from '../components/Icon';
 import StatusBadge from '../components/StatusBadge';
 import { CATEGORIES, calculatePriorityScore, MEDIA_LIMITS, POINTS } from '../shared/constants';
@@ -14,7 +14,7 @@ import { resolveTypedLocation, GEOCODE_DEBOUNCE_MS } from '../services/geocode';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
 import { localizedTimeAgo } from '../utils/feedUtils';
-import { compressImage, isVideoAsset, toMediaEntry } from '../utils/mediaUtils';
+import { compressImage, isVideoAsset, toMediaEntry, getBase64ForAi } from '../utils/mediaUtils';
 import {
   MAX_VIDEO_SECONDS,
   MAX_VIDEO_SIZE_BYTES,
@@ -30,6 +30,7 @@ const IS_WEB = Platform.OS === 'web';
 // picked video file via expo-video-thumbnails, so the tile is never a generic
 // placeholder. Falls back to a videocam tile on failure.
 function LocalVideoThumb({ uri, fallbackIcon = 'video_library' }) {
+  const styles = useMemo(() => createStyles(colors), []);
   const [thumb, setThumb] = useState(null);
   const [failed, setFailed] = useState(false);
 
@@ -60,13 +61,13 @@ function LocalVideoThumb({ uri, fallbackIcon = 'video_library' }) {
   if (failed) {
     return (
       <View style={styles.videoTile}>
-        <Icon name={fallbackIcon} size={26} color={COLORS.primary} />
+        <Icon name={fallbackIcon} size={26} color={colors.primary} />
       </View>
     );
   }
   return (
     <View style={styles.videoTile}>
-      <ActivityIndicator size="small" color={COLORS.primary} />
+      <ActivityIndicator size="small" color={colors.primary} />
     </View>
   );
 }
@@ -91,7 +92,9 @@ function PulseRing({ children }) {
 }
 
 // Zoom-in check/thumb badge shown on the submitted/joined success screens.
-function SuccessBadge({ icon, color = COLORS.primary }) {
+function SuccessBadge({ icon, color }) {
+  const styles = useMemo(() => createStyles(colors), []);
+  const badgeColor = color || colors.primary;
   const scale = useRef(new Animated.Value(0.4)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   useEffect(() => {
@@ -101,8 +104,8 @@ function SuccessBadge({ icon, color = COLORS.primary }) {
     ]).start();
   }, [scale, opacity]);
   return (
-    <Animated.View style={[styles.successBadge, { backgroundColor: color, opacity, transform: [{ scale }] }]}>
-      <Icon name={icon} size={34} color={COLORS.onPrimary} />
+    <Animated.View style={[styles.successBadge, { backgroundColor: badgeColor, opacity, transform: [{ scale }] }]}>
+      <Icon name={icon} size={34} color={colors['primary-content']} />
     </Animated.View>
   );
 }
@@ -123,6 +126,8 @@ export default function ReportIssueScreen({
   aiCategorySuggestion = null,
 }) {
   const { t } = useI18n();
+  const styles = useMemo(() => createStyles(colors), []);
+
   const [step, setStep] = useState(1); // 1: Evidence, 2: Category, 3: Location & Details, 4: Duplicate Check, 5: Review
   const [category, setCategory] = useState(null);
   const [description, setDescription] = useState('');
@@ -139,6 +144,41 @@ export default function ReportIssueScreen({
   const [submitting, setSubmitting] = useState(false);
   const [success, setSuccess] = useState(null); // null | { type: 'submitted', issue } | { type: 'joined', issue }
   const addressAttempted = useRef(false);
+
+  // AI Category Suggestion state (Task 4)
+  const [aiSuggestion, setAiSuggestion] = useState(() => {
+    if (!aiCategorySuggestion) return null;
+    if (typeof aiCategorySuggestion === 'string') {
+      return { category: aiCategorySuggestion, confidence: 1.0 };
+    }
+    return aiCategorySuggestion;
+  });
+  const [aiLoading, setAiLoading] = useState(false);
+  const [aiDismissed, setAiDismissed] = useState(false);
+  const [aiEvaluated, setAiEvaluated] = useState(Boolean(aiCategorySuggestion));
+  // A selection, not its URI, identifies an AI run. This deliberately changes
+  // when a citizen picks the same file again and lets obsolete requests be
+  // ignored after a replacement.
+  const aiRequestVersionRef = useRef(0);
+
+  useEffect(() => {
+    return () => {
+      // Do not let an in-flight request update a cancelled report flow.
+      aiRequestVersionRef.current += 1;
+    };
+  }, []);
+
+  useEffect(() => {
+    if (aiCategorySuggestion) {
+      if (typeof aiCategorySuggestion === 'string') {
+        setAiSuggestion({ category: aiCategorySuggestion, confidence: 1.0 });
+      } else {
+        setAiSuggestion(aiCategorySuggestion);
+      }
+      setAiEvaluated(true);
+    }
+  }, [aiCategorySuggestion]);
+
   // D1: ONE authoritative coordinate pair for the report. GPS seeds it, but a
   // typed/edited address or pincode is forward-geocoded and OVERWRITES it — the
   // submit payload always sends this resolved point, never the raw GPS capture.
@@ -272,6 +312,44 @@ export default function ReportIssueScreen({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
+  const invalidateAiSuggestion = () => {
+    aiRequestVersionRef.current += 1;
+    setAiSuggestion(null);
+    setAiDismissed(false);
+    setAiEvaluated(false);
+    setAiLoading(false);
+  };
+
+  const requestAiSuggestion = (target, descriptionSnapshot) => {
+    const requestVersion = ++aiRequestVersionRef.current;
+    setAiSuggestion(null);
+    setAiDismissed(false);
+    setAiEvaluated(false);
+    setAiLoading(true);
+
+    (async () => {
+      try {
+        const aiMediaUrl = await getBase64ForAi(target);
+        const res = await api.suggestCategory({
+          mediaUrl: aiMediaUrl || target?.uri || target?.url || 'evidence.jpg',
+          description: descriptionSnapshot,
+        });
+        if (requestVersion !== aiRequestVersionRef.current) return;
+        setAiSuggestion(res || { category: null, confidence: 0, alternatives: [] });
+        setAiEvaluated(true);
+      } catch {
+        if (requestVersion !== aiRequestVersionRef.current) return;
+        // Silent fallback on error/timeout/offline with no user-visible error.
+        setAiSuggestion(null);
+        setAiEvaluated(false);
+      } finally {
+        if (requestVersion === aiRequestVersionRef.current) {
+          setAiLoading(false);
+        }
+      }
+    })();
+  };
+
   const addPickedAssets = async (assets) => {
     if (!assets || assets.length === 0) return;
     let prepared = [];
@@ -304,6 +382,10 @@ export default function ReportIssueScreen({
       }
       return [...prev, ...add];
     });
+
+    // Start a new run for every accepted picker result. A repeated URI is a
+    // new selection and must therefore be analysed again.
+    if (prepared.length > 0) requestAiSuggestion(prepared[0], description);
   };
 
   const promptPermission = (perm, kind) => {
@@ -390,21 +472,12 @@ export default function ReportIssueScreen({
     }
   };
 
-  const removeMedia = (index) => setMedia((prev) => prev.filter((_, i) => i !== index));
-
-  // "AI Suggestion" banner on the category step is a designed shell: it only
-  // renders once a real photo->category recommendation is available (the model
-  // is wired in via the aiCategorySuggestion prop at a later milestone).
-  let aiLabel = '';
-  if (aiCategorySuggestion) {
-    const sugg = typeof aiCategorySuggestion === 'string'
-      ? aiCategorySuggestion
-      : aiCategorySuggestion.categoryId || aiCategorySuggestion.label || '';
-    if (sugg) {
-      const match = CATEGORIES.find((c) => c.id === sugg);
-      aiLabel = match ? categoryLabel(t, match.id) : sugg;
-    }
-  }
+  const removeMedia = (index) => {
+    // Results belong to the evidence selection that produced them. Removing
+    // evidence invalidates both that result and any request still in flight.
+    invalidateAiSuggestion();
+    setMedia((prev) => prev.filter((_, i) => i !== index));
+  };
 
   const handleNextFromLocation = () => {
     const nextErrors = {};
@@ -539,11 +612,11 @@ export default function ReportIssueScreen({
             <Text style={styles.headerTitle}>{t('report.title')}</Text>
           </View>
           <TouchableOpacity style={styles.cancelBtn} onPress={() => onDone && onDone()} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-            <Icon name="close" size={20} color={COLORS.onSurfaceVariant} />
+            <Icon name="close" size={20} color={colors.muted} />
           </TouchableOpacity>
         </View>
-        <ScrollView contentContainerStyle={styles.successContent} showsVerticalScrollIndicator={false}>
-          <SuccessBadge icon={submitted ? 'check' : 'thumb_up'} color={submitted ? COLORS.primary : COLORS.secondary} />
+        <ScrollView contentContainerStyle={[styles.successContent, { paddingBottom: 88 }]} showsVerticalScrollIndicator={false}>
+          <SuccessBadge icon={submitted ? 'check' : 'thumb_up'} color={submitted ? colors.primary : colors.secondary} />
           <Text style={styles.successTitle}>{submitted ? t('report.submittedTitle') : t('report.joinedTitle')}</Text>
           <Text style={styles.successSub}>
             {submitted ? t('report.submittedSub') : t('report.joinedSub', { points: POINTS.UPVOTE })}
@@ -555,8 +628,8 @@ export default function ReportIssueScreen({
               <Text style={styles.trackingHint}>{t('report.trackingHint')}</Text>
             </View>
           ) : null}
-          <TouchableOpacity style={[styles.fullBtn, styles.successGhost, { backgroundColor: submitted ? COLORS.primary : COLORS.secondary }]} onPress={() => onViewIssue && onViewIssue(issue)}>
-            <Icon name="location_on" size={16} color={COLORS.onPrimary} />
+          <TouchableOpacity style={[styles.fullBtn, styles.successGhost, { backgroundColor: submitted ? colors.primary : colors.secondary }]} onPress={() => onViewIssue && onViewIssue(issue)}>
+            <Icon name="location_on" size={16} color={colors['primary-content']} />
             <Text style={styles.nextBtnText}>{t('report.trackProgress')}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={[styles.fullBtnOutline, styles.successGhost]} onPress={() => onDone && onDone()}>
@@ -572,12 +645,12 @@ export default function ReportIssueScreen({
     <View style={styles.root}>
       <View style={styles.topHeader}>
         {step > 1 ? (
-          <TouchableOpacity style={styles.cancelBtn} onPress={handleBack} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-            <Icon name="arrow_back" size={20} color={COLORS.onSurfaceVariant} />
+          <TouchableOpacity testID="report-back" style={styles.cancelBtn} onPress={handleBack} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+            <Icon name="arrow_back" size={20} color={colors.muted} />
           </TouchableOpacity>
         ) : (
           <TouchableOpacity style={styles.cancelBtn} onPress={onCancel} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-            <Icon name="close" size={20} color={COLORS.onSurfaceVariant} />
+            <Icon name="close" size={20} color={colors.muted} />
           </TouchableOpacity>
         )}
         <View style={styles.headerTitleContainer}>
@@ -586,7 +659,7 @@ export default function ReportIssueScreen({
         </View>
         {step > 1 ? (
           <TouchableOpacity style={styles.cancelBtn} onPress={onCancel} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-            <Icon name="close" size={20} color={COLORS.onSurfaceVariant} />
+            <Icon name="close" size={20} color={colors.muted} />
           </TouchableOpacity>
         ) : (
           <View style={{ width: 40 }} />
@@ -597,7 +670,7 @@ export default function ReportIssueScreen({
         <View style={[styles.progressBarFill, { width: `${((success ? 5 : step) / TOTAL_STEPS) * 100}%` }]} />
       </View>
 
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: 88 }]} showsVerticalScrollIndicator={false}>
         {/* Step 1 — Add Evidence */}
         {step === 1 && (
           <View style={styles.stepContainer}>
@@ -609,14 +682,14 @@ export default function ReportIssueScreen({
                       <View style={styles.videoTileWrap}>
                         <LocalVideoThumb uri={m.uri} />
                         <View style={styles.playBadge} pointerEvents="none">
-                          <Icon name="play_arrow" size={16} color={COLORS.onError} />
+                          <Icon name="play_arrow" size={16} color={colors['primary-content']} />
                         </View>
                       </View>
                     ) : (
                       <Image source={{ uri: m.uri }} style={styles.mediaImage} resizeMode="cover" />
                     )}
-                    <TouchableOpacity style={styles.mediaRemove} onPress={() => removeMedia(idx)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-                      <Icon name="close" size={14} color={COLORS.onError} />
+                    <TouchableOpacity testID={`remove-media-${idx}`} style={styles.mediaRemove} onPress={() => removeMedia(idx)} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
+                      <Icon name="close" size={14} color={colors['error-content']} />
                     </TouchableOpacity>
                   </View>
                 ))}
@@ -639,14 +712,14 @@ export default function ReportIssueScreen({
                   with the native camera suspending JS mid-press triggers the
                   "synthetic event reused" pooling warnings on resume. */}
               <TouchableOpacity style={styles.captureSide} onPress={() => pickFromLibrary()} activeOpacity={0.7} accessibilityLabel={t('report.chooseFromLibrary')}>
-                <Icon name="photo_library" size={22} color={COLORS.onSurfaceVariant} />
+                <Icon name="photo_library" size={22} color={colors.muted} />
                 <Text style={styles.captureLabel}>{t('report.chooseFromLibrary')}</Text>
               </TouchableOpacity>
               <TouchableOpacity style={styles.shutter} onPress={() => takePhoto()} activeOpacity={0.85} accessibilityLabel={t('report.takePhoto')}>
                 <View style={styles.shutterInner} />
               </TouchableOpacity>
               <TouchableOpacity style={styles.captureSide} onPress={() => recordVideo()} activeOpacity={0.7} accessibilityLabel={t('report.takeVideo')}>
-                <Icon name="videocam" size={22} color={COLORS.onSurfaceVariant} />
+                <Icon name="videocam" size={22} color={colors.muted} />
                 <Text style={styles.captureLabel}>{t('report.takeVideo')}</Text>
               </TouchableOpacity>
             </View>
@@ -656,12 +729,146 @@ export default function ReportIssueScreen({
         {/* Step 2 — Select Category */}
         {step === 2 && (
           <View style={styles.stepContainer}>
-            {aiLabel ? (
-              <View style={styles.aiBanner}>
+            {aiLoading && !aiDismissed ? (
+              <View style={styles.aiBannerSkeleton} testID="ai-suggestion-loading">
+                <ActivityIndicator size="small" color={colors.primary} />
+                <Text style={styles.aiBannerText}>{t('report.aiDetecting')}</Text>
+              </View>
+            ) : aiSuggestion &&
+              !aiDismissed &&
+              aiSuggestion.category &&
+              (aiSuggestion.confidence === undefined || aiSuggestion.confidence >= 0.60) ? (
+              <View style={styles.aiBanner} testID="ai-suggestion-banner">
+                <TouchableOpacity
+                  style={styles.aiBannerTouch}
+                  onPress={() => {
+                    const suggId = aiSuggestion.category || aiSuggestion.categoryId || '';
+                    const match = CATEGORIES.find(
+                      (c) =>
+                        c.id === suggId ||
+                        c.name.toLowerCase() === String(suggId).toLowerCase(),
+                    );
+                    if (match) setCategory(match);
+                  }}
+                  activeOpacity={0.8}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t('report.aiSuggested', {
+                    category: (() => {
+                      const suggId = aiSuggestion.category || aiSuggestion.categoryId || '';
+                      const match = CATEGORIES.find(
+                        (c) =>
+                          c.id === suggId ||
+                          c.name.toLowerCase() === String(suggId).toLowerCase(),
+                      );
+                      return match ? categoryLabel(t, match.id) : suggId;
+                    })(),
+                  })}. ${t('report.aiTapToAccept')}`}
+                >
+                  <View style={styles.aiBannerIcon}>
+                    <Icon name="auto_awesome" size={18} color={colors.primary} />
+                  </View>
+                  <View style={{ flex: 1, gap: 2 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flexWrap: 'wrap' }}>
+                      <Text style={styles.aiBannerText}>
+                        {t('report.aiSuggested', {
+                          category: (() => {
+                            const suggId = aiSuggestion.category || aiSuggestion.categoryId || '';
+                            const match = CATEGORIES.find(
+                              (c) =>
+                                c.id === suggId ||
+                                c.name.toLowerCase() === String(suggId).toLowerCase(),
+                            );
+                            return match ? categoryLabel(t, match.id) : suggId;
+                          })(),
+                        })}
+                      </Text>
+                      {typeof aiSuggestion.confidence === 'number' && aiSuggestion.confidence > 0 && (
+                        <View style={styles.aiConfidenceBadge}>
+                          <Text style={styles.aiConfidenceText}>{Math.round(aiSuggestion.confidence * 100)}% match</Text>
+                        </View>
+                      )}
+                    </View>
+                    <Text style={styles.aiBannerSub}>{t('report.aiTapToAccept')}</Text>
+                    {Array.isArray(aiSuggestion.alternatives) && aiSuggestion.alternatives.length > 0 && (
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                        <Text style={{ fontSize: 11, color: colors.muted }}>{t('report.aiAlternatives')}</Text>
+                        {aiSuggestion.alternatives.map((altItem) => {
+                          const altId = typeof altItem === 'string' ? altItem : altItem?.category;
+                          const altMatch = CATEGORIES.find(
+                            (c) => c.id === altId || c.name.toLowerCase() === String(altId).toLowerCase()
+                          );
+                          if (!altMatch) return null;
+                          return (
+                            <TouchableOpacity
+                              key={altId}
+                              onPress={() => setCategory(altMatch)}
+                              style={styles.aiAltChip}
+                            >
+                              <Text style={styles.aiAltChipText}>
+                                {categoryLabel(t, altMatch.id)}
+                              </Text>
+                            </TouchableOpacity>
+                          );
+                        })}
+                      </View>
+                    )}
+                  </View>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={styles.aiDismissBtn}
+                  onPress={() => setAiDismissed(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('report.aiSuggestionDismiss')}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Icon name="close" size={16} color={colors.muted} />
+                </TouchableOpacity>
+              </View>
+            ) : !aiDismissed && aiEvaluated && (!aiSuggestion || !aiSuggestion.category || (typeof aiSuggestion.confidence === 'number' && aiSuggestion.confidence < 0.60)) ? (
+              <View style={styles.aiNoMatchBanner} testID="ai-no-match-banner">
                 <View style={styles.aiBannerIcon}>
-                  <Icon name="auto_awesome" size={18} color={COLORS.primary} />
+                  <Icon name="info" size={18} color={colors.muted} />
                 </View>
-                <Text style={styles.aiBannerText}>{t('report.aiSuggestion', { category: aiLabel })}</Text>
+                <View style={{ flex: 1, gap: 2 }}>
+                  <Text style={[styles.aiBannerText, { color: colors['base-content'] }]}>
+                    {t('report.aiNoMatchTitle')}
+                  </Text>
+                  <Text style={styles.aiBannerSub}>
+                    {t('report.aiNoMatchSub')}
+                  </Text>
+                  {Array.isArray(aiSuggestion?.alternatives) && aiSuggestion.alternatives.length > 0 && (
+                    <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap', gap: 6, marginTop: 4 }}>
+                      <Text style={{ fontSize: 11, color: colors.muted }}>{t('report.aiAlternatives')}</Text>
+                      {aiSuggestion.alternatives.map((altItem) => {
+                        const altId = typeof altItem === 'string' ? altItem : altItem?.category;
+                        const altMatch = CATEGORIES.find(
+                          (c) => c.id === altId || c.name.toLowerCase() === String(altId).toLowerCase()
+                        );
+                        if (!altMatch) return null;
+                        return (
+                          <TouchableOpacity
+                            key={altId}
+                            onPress={() => setCategory(altMatch)}
+                            style={styles.aiAltChip}
+                          >
+                            <Text style={styles.aiAltChipText}>
+                              {categoryLabel(t, altMatch.id)}
+                            </Text>
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  )}
+                </View>
+                <TouchableOpacity
+                  style={styles.aiDismissBtn}
+                  onPress={() => setAiDismissed(true)}
+                  accessibilityRole="button"
+                  accessibilityLabel={t('report.aiSuggestionDismiss')}
+                  hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                >
+                  <Icon name="close" size={16} color={colors.muted} />
+                </TouchableOpacity>
               </View>
             ) : null}
             <Text style={styles.stepHeading}>{t('report.categoryQuestion')}</Text>
@@ -678,10 +885,10 @@ export default function ReportIssueScreen({
                   >
                     {isSelected && (
                       <View style={styles.catCheck}>
-                        <Icon name="check" size={12} color={COLORS.onPrimary} />
+                        <Icon name="check" size={12} color={colors['primary-content']} />
                       </View>
                     )}
-                    <Icon name={cat.icon} size={30} color={isSelected ? COLORS.primary : COLORS.onSurfaceVariant} />
+                    <Icon name={cat.icon} size={30} color={isSelected ? colors.primary : colors.muted} />
                     <Text style={[styles.catTileLabel, isSelected && styles.catTileLabelSelected]} numberOfLines={2}>
                       {categoryLabel(t, cat.id)}
                     </Text>
@@ -710,7 +917,7 @@ export default function ReportIssueScreen({
                     }}
                   />
                   <View style={styles.mapPinWrap} pointerEvents="none">
-                    <Icon name="location_on" size={30} color={COLORS.primary} />
+                    <Icon name="location_on" size={30} color={colors.primary} />
                   </View>
                   <TouchableOpacity
                     style={styles.mapRecenter}
@@ -724,15 +931,15 @@ export default function ReportIssueScreen({
                     }}
                     activeOpacity={0.8}
                   >
-                    <Icon name="my_location" size={18} color={COLORS.primary} />
+                    <Icon name="my_location" size={18} color={colors.primary} />
                   </TouchableOpacity>
                 </View>
               ) : (
                 <View style={styles.mapEmpty}>
-                  <Icon name="maps_ar" size={30} color={COLORS.outline} />
+                  <Icon name="maps_ar" size={30} color={colors.muted} />
                   <Text style={styles.mapEmptyText}>{gpsStatusMessage}</Text>
                   <TouchableOpacity style={styles.detectBtn} onPress={() => onDetectLocation && onDetectLocation()} activeOpacity={0.8}>
-                    <Icon name="gps_fixed" size={18} color={COLORS.primary} />
+                    <Icon name="gps_fixed" size={18} color={colors.primary} />
                     <Text style={styles.detectBtnText}>{t('report.useCurrentLocation')}</Text>
                   </TouchableOpacity>
                 </View>
@@ -750,29 +957,29 @@ export default function ReportIssueScreen({
                     scheduleResolve(v);
                   }}
                   placeholder={t('report.streetAddressPlaceholder')}
-                  placeholderTextColor={COLORS.outline}
+                  placeholderTextColor={colors.muted}
                 />
                 {coordinates ? (
                   <View style={styles.autoNote}>
-                    <Icon name="gps_fixed" size={12} color={COLORS.secondary} />
+                    <Icon name="gps_fixed" size={12} color={colors.secondary} />
                     <Text style={styles.autoNoteText}>{t('report.addressDetected')}</Text>
                   </View>
                 ) : null}
                 {geoResolving ? (
                   <View style={styles.autoNote}>
-                    <ActivityIndicator size="small" color={COLORS.secondary} />
+                    <ActivityIndicator size="small" color={colors.secondary} />
                     <Text style={styles.autoNoteText}>{t('report.pinResolving')}</Text>
                   </View>
                 ) : geoResolveError ? (
                   <View style={styles.autoNote}>
-                    <Icon name="error_outline" size={12} color={COLORS.error} />
-                    <Text style={[styles.autoNoteText, { color: COLORS.error }]}>
+                    <Icon name="error_outline" size={12} color={colors.error} />
+                    <Text style={[styles.autoNoteText, { color: colors.error }]}>
                       {geoResolveError}
                     </Text>
                   </View>
                 ) : resolvedCoords ? (
                   <View style={styles.autoNote}>
-                    <Icon name="location_on" size={12} color={COLORS.success} />
+                    <Icon name="location_on" size={12} color={colors.success} />
                     <Text style={styles.autoNoteText}>
                       {t('report.pinnedTo', {
                         lat: resolvedCoords.latitude.toFixed(5),
@@ -799,7 +1006,7 @@ export default function ReportIssueScreen({
                   keyboardType="numeric"
                   maxLength={6}
                   placeholder={t('report.pincodeLabel')}
-                  placeholderTextColor={COLORS.outline}
+                  placeholderTextColor={colors.muted}
                 />
                 {errors.pincode ? <Text style={styles.errorText}>{errors.pincode}</Text> : null}
                 {errors.location ? <Text style={styles.errorText}>{errors.location}</Text> : null}
@@ -813,7 +1020,7 @@ export default function ReportIssueScreen({
                 <TextInput
                   style={[styles.input, styles.textArea, errors.description && styles.inputError]}
                   placeholder={t('report.descriptionPlaceholder')}
-                  placeholderTextColor={COLORS.outline}
+                  placeholderTextColor={colors.muted}
                   multiline
                   numberOfLines={4}
                   value={description}
@@ -822,14 +1029,15 @@ export default function ReportIssueScreen({
                     clearError('description');
                   }}
                 />
-                {errors.description ? <Text style={styles.errorText}>{errors.description}</Text> : null}
+                {errors.description ? <Text style={styles.errorText}>{errors.description}</Text>
+ : null}
               </View>
 
               <View style={[styles.hazardBox, isSafetyHazard && styles.hazardBoxActive]}>
                 <View style={styles.hazardBody}>
                   <View style={styles.hazardHeader}>
-                    <Icon name="warning" size={18} color={isSafetyHazard ? COLORS.error : COLORS.onSurface} />
-                    <Text style={[styles.hazardTitle, isSafetyHazard && { color: COLORS.error }]}>
+                    <Icon name="warning" size={18} color={isSafetyHazard ? colors.error : colors['base-content']} />
+                    <Text style={[styles.hazardTitle, isSafetyHazard && { color: colors.error }]}>
                       {t('report.emergencyTitle')}
                     </Text>
                   </View>
@@ -838,8 +1046,8 @@ export default function ReportIssueScreen({
                 <Switch
                   value={isSafetyHazard}
                   onValueChange={setIsSafetyHazard}
-                  trackColor={{ false: COLORS.outlineVariant, true: COLORS.errorContainer }}
-                  thumbColor={isSafetyHazard ? COLORS.error : COLORS.surfaceContainerLowest}
+                  trackColor={{ false: colors['base-300'], true: colors['error-container'] }}
+                  thumbColor={isSafetyHazard ? colors.error : colors['base-100']}
                 />
               </View>
             </View>
@@ -852,7 +1060,7 @@ export default function ReportIssueScreen({
             <View style={styles.aiScanHead}>
               <View style={styles.aiScanBadge}>
                 <PulseRing>
-                  <Icon name="magic_button" size={26} color={COLORS.onPrimary} />
+                  <Icon name="magic_button" size={26} color={colors['primary-content']} />
                 </PulseRing>
               </View>
               <Text style={[styles.stepHeading, { textAlign: 'center' }]}>{t('report.aiScanningTitle')}</Text>
@@ -860,7 +1068,7 @@ export default function ReportIssueScreen({
             </View>
 
             <View style={styles.aiInfoBanner}>
-              <Icon name="info" size={16} color={COLORS.primary} />
+              <Icon name="info" size={16} color={colors.primary} />
               <Text style={styles.aiInfoText}>{t('report.aiDupInfo')}</Text>
             </View>
 
@@ -869,20 +1077,20 @@ export default function ReportIssueScreen({
               const thumb = dup.media && dup.media[0] ? dup.media[0].url || dup.media[0].uri : null;
               const timeAgo = dup.reportedAt ? localizedTimeAgo(dup.reportedAt, t) : '';
               return (
-                <View key={dupId} style={[styles.dupCard, SHADOWS.card]}>
+                <View key={dupId} style={styles.dupCard}>
                   <View style={styles.dupTop}>
                     {thumb ? (
                       <Image source={{ uri: thumb }} style={styles.dupThumb} resizeMode="cover" />
                     ) : (
                       <View style={styles.dupThumb}>
-                        <Icon name="construction" size={28} color={COLORS.primary} />
+                        <Icon name="construction" size={28} color={colors.primary} />
                       </View>
                     )}
                     <View style={styles.dupInfo}>
                       <View style={styles.dupChips}>
                         <StatusBadge status={dup.status || 'Reported'} />
                         <View style={styles.distChip}>
-                          <Icon name="near_me" size={12} color={COLORS.onSurfaceVariant} />
+                          <Icon name="near_me" size={12} color={colors.muted} />
                           <Text style={styles.distText}>{formatDistance(distanceMeters)}</Text>
                         </View>
                       </View>
@@ -892,10 +1100,10 @@ export default function ReportIssueScreen({
                   </View>
                   <TouchableOpacity style={styles.joinBtn} onPress={() => handleJoin(dup)} disabled={joiningId === dupId} activeOpacity={0.8}>
                     {joiningId === dupId ? (
-                      <ActivityIndicator size="small" color={COLORS.onPrimary} />
+                      <ActivityIndicator size="small" color={colors['primary-content']} />
                     ) : (
                       <>
-                        <Icon name="thumb_up" size={16} color={COLORS.onPrimary} />
+                        <Icon name="thumb_up" size={16} color={colors['primary-content']} />
                         <Text style={styles.joinBtnText}>{t('report.joinThisIssue')}</Text>
                       </>
                     )}
@@ -915,17 +1123,17 @@ export default function ReportIssueScreen({
             <View style={styles.summaryCard}>
               <View style={styles.summaryRow}>
                 <View style={styles.summaryIcon}>
-                  <Icon name={category.icon} size={18} color={COLORS.primary} />
+                  <Icon name={category?.icon} size={18} color={colors.primary} />
                 </View>
                 <View style={styles.summaryBody}>
                   <Text style={styles.summaryLabel}>{t('report.reviewCategory')}</Text>
-                  <Text style={styles.summaryValue}>{categoryLabel(t, category.id)}</Text>
+                  <Text style={styles.summaryValue}>{category ? categoryLabel(t, category.id) : ''}</Text>
                 </View>
               </View>
               <View style={styles.summaryDivider} />
               <View style={styles.summaryRow}>
                 <View style={styles.summaryIcon}>
-                  <Icon name="location_on" size={18} color={COLORS.primary} />
+                  <Icon name="location_on" size={18} color={colors.primary} />
                 </View>
                 <View style={styles.summaryBody}>
                   <Text style={styles.summaryLabel}>{t('report.reviewLocation')}</Text>
@@ -935,7 +1143,7 @@ export default function ReportIssueScreen({
               <View style={styles.summaryDivider} />
               <View style={styles.summaryRow}>
                 <View style={styles.summaryIcon}>
-                  <Icon name="chat_bubble" size={18} color={COLORS.primary} />
+                  <Icon name="chat_bubble" size={18} color={colors.primary} />
                 </View>
                 <View style={styles.summaryBody}>
                   <Text style={styles.summaryLabel}>{t('report.reviewDescription')}</Text>
@@ -946,7 +1154,7 @@ export default function ReportIssueScreen({
                 <>
                   <View style={styles.summaryDivider} />
                   <View style={styles.emergencyFlag}>
-                    <Icon name="warning" size={16} color={COLORS.error} />
+                    <Icon name="warning" size={16} color={colors.error} />
                     <Text style={styles.emergencyFlagText}>{t('report.critical')} · {t('report.emergencyTitle')}</Text>
                   </View>
                 </>
@@ -956,7 +1164,7 @@ export default function ReportIssueScreen({
                   <View style={styles.summaryDivider} />
                   <View style={styles.summaryRow}>
                     <View style={styles.summaryIcon}>
-                      <Icon name="photo_library" size={18} color={COLORS.primary} />
+                      <Icon name="photo_library" size={18} color={colors.primary} />
                     </View>
                     <View style={styles.summaryBody}>
                       <Text style={styles.summaryLabel}>{t('report.attachedMediaLabel')}</Text>
@@ -964,7 +1172,7 @@ export default function ReportIssueScreen({
                         {media.slice(0, 4).map((m, idx) =>
                           isVideoAsset(m) ? (
                             <View key={idx} style={styles.reviewMediaThumb}>
-                              <Icon name="videocam" size={18} color={COLORS.primary} />
+                              <Icon name="videocam" size={18} color={colors.primary} />
                             </View>
                           ) : (
                             <Image key={idx} source={{ uri: m.uri }} style={styles.reviewMediaThumb} resizeMode="cover" />
@@ -983,13 +1191,13 @@ export default function ReportIssueScreen({
             </View>
 
             <View style={styles.rewardBanner}>
-              <Icon name="verified" size={20} color={COLORS.secondary} />
+              <Icon name="verified" size={20} color={colors.secondary} />
               <Text style={styles.rewardText}>{t('report.rewardEarned')}</Text>
             </View>
 
             {uploading && (
               <View style={styles.uploadBox}>
-                <ActivityIndicator size="small" color={COLORS.primary} />
+                <ActivityIndicator size="small" color={colors.primary} />
                 <Text style={styles.uploadText}>
                   {t('report.uploadingMedia')} {t('report.uploadProgress', { done: uploadDone, total: uploadTotal })}
                 </Text>
@@ -1014,14 +1222,14 @@ export default function ReportIssueScreen({
               onPress={() => setStep(2)}
             >
               <Text style={styles.nextBtnText}>{t('report.nextStep')}</Text>
-              <Icon name="arrow_forward" size={16} color={COLORS.onPrimary} />
+              <Icon name="arrow_forward" size={16} color={colors['primary-content']} />
             </TouchableOpacity>
           </>
         )}
         {step === 2 && (
           <TouchableOpacity style={[styles.nextBtn, styles.fullBtn, !category && styles.btnDisabled]} disabled={!category} onPress={() => setStep(3)}>
             <Text style={styles.nextBtnText}>{t('report.nextStep')}</Text>
-            <Icon name="arrow_forward" size={16} color={COLORS.onPrimary} />
+            <Icon name="arrow_forward" size={16} color={colors['primary-content']} />
           </TouchableOpacity>
         )}
         {step === 3 && (
@@ -1031,7 +1239,7 @@ export default function ReportIssueScreen({
             </TouchableOpacity>
             <TouchableOpacity style={styles.nextBtn} onPress={handleNextFromLocation}>
               <Text style={styles.nextBtnText}>{t('report.nextStep')}</Text>
-              <Icon name="arrow_forward" size={16} color={COLORS.onPrimary} />
+              <Icon name="arrow_forward" size={16} color={colors['primary-content']} />
             </TouchableOpacity>
           </>
         )}
@@ -1045,15 +1253,15 @@ export default function ReportIssueScreen({
             <TouchableOpacity style={[styles.prevBtn, styles.ghostNavBtn]} onPress={() => setStep(3)} disabled={submitting}>
               <Text style={styles.prevBtnText}>{t('report.editDetails')}</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={[styles.nextBtn, { backgroundColor: COLORS.secondary }]} onPress={handleSubmit} disabled={submitting}>
+            <TouchableOpacity style={[styles.nextBtn, { backgroundColor: colors.secondary }]} onPress={handleSubmit} disabled={submitting}>
               {submitting ? (
                 <>
-                  <ActivityIndicator size="small" color={COLORS.onPrimary} />
+                  <ActivityIndicator size="small" color={colors['primary-content']} />
                   <Text style={styles.nextBtnText}>{t('report.processing')}</Text>
                 </>
               ) : (
                 <>
-                  <Icon name="send" size={16} color={COLORS.onPrimary} />
+                  <Icon name="send" size={16} color={colors['primary-content']} />
                   <Text style={styles.nextBtnText}>{t('report.submitReport')}</Text>
                 </>
               )}
@@ -1065,138 +1273,207 @@ export default function ReportIssueScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
-  topHeader: { height: 56, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 16, backgroundColor: COLORS.surfaceContainerLowest, borderBottomWidth: 1, borderBottomColor: COLORS.outlineVariant },
-  cancelBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
-  headerTitleContainer: { alignItems: 'center', flexShrink: 1 },
-  headerTitle: { ...FONTS.headlineSm, color: COLORS.onSurface },
-  headerSub: { ...FONTS.labelSm, color: COLORS.outline },
+function createStyles(colors) {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors['base-200'] },
+    topHeader: {
+      height: 56,
+      flexDirection: 'row',
+      alignItems: 'center',
+      justifyContent: 'space-between',
+      paddingHorizontal: 16,
+      backgroundColor: colors['base-100'],
+      borderBottomWidth: 1,
+      borderBottomColor: colors['base-300'],
+    },
+    cancelBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center', borderRadius: 20 },
+    headerTitleContainer: { alignItems: 'center', flexShrink: 1 },
+    headerTitle: { fontSize: 18, fontFamily: 'Outfit-Bold', fontWeight: '700', color: colors['base-content'] },
+    headerSub: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted },
 
-  progressBarBg: { height: 4, backgroundColor: COLORS.surfaceContainerHigh },
-  progressBarFill: { height: 4, backgroundColor: COLORS.primary },
+    progressBarBg: { height: 4, backgroundColor: colors['base-300'] },
+    progressBarFill: { height: 4, backgroundColor: colors.primary },
 
-  content: { padding: 16, paddingBottom: 8 },
-  stepContainer: { gap: 16 },
-  stepHeading: { ...FONTS.headlineSm, color: COLORS.onSurface },
-  stepSub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, lineHeight: 20 },
+    content: { padding: 16 },
+    stepContainer: { gap: 16 },
+    stepHeading: { fontSize: 20, fontFamily: 'Outfit-Bold', fontWeight: '700', color: colors['base-content'] },
+    stepSub: { fontSize: 14, fontFamily: 'Inter-Regular', color: colors.muted, lineHeight: 20 },
 
-  // Step 1 — Evidence
-  mediaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
-  mediaTile: { width: 84, height: 84, borderRadius: RADIUS.lg, overflow: 'hidden', backgroundColor: COLORS.surfaceContainerLow },
-  mediaImage: { width: '100%', height: '100%' },
-  videoTile: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.primaryFixed },
-  videoTileWrap: { flex: 1 },
-  playBadge: { position: 'absolute', right: 4, bottom: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
-  mediaRemove: { position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: 10, backgroundColor: COLORS.error, alignItems: 'center', justifyContent: 'center' },
+    // Step 1 — Evidence
+    mediaGrid: { flexDirection: 'row', flexWrap: 'wrap', gap: 8 },
+    mediaTile: { width: 84, height: 84, borderRadius: 12, overflow: 'hidden', backgroundColor: colors['base-200'] },
+    mediaImage: { width: '100%', height: '100%' },
+    videoTile: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: colors['primary-container'] },
+    videoTileWrap: { flex: 1 },
+    playBadge: { position: 'absolute', right: 4, bottom: 4, width: 22, height: 22, borderRadius: 11, backgroundColor: 'rgba(0,0,0,0.55)', alignItems: 'center', justifyContent: 'center' },
+    mediaRemove: { position: 'absolute', top: 4, right: 4, width: 20, height: 20, borderRadius: 10, backgroundColor: colors.error, alignItems: 'center', justifyContent: 'center' },
 
-  viewfinder: { width: '100%', aspectRatio: 0.72, borderRadius: 24, overflow: 'hidden', backgroundColor: '#1F2130', alignItems: 'center', justifyContent: 'center' },
-  corner: { position: 'absolute', width: 24, height: 24, borderColor: 'rgba(255,255,255,0.75)' },
-  cornerTL: { top: 14, left: 14, borderTopWidth: 2.5, borderLeftWidth: 2.5, borderTopLeftRadius: 6 },
-  cornerTR: { top: 14, right: 14, borderTopWidth: 2.5, borderRightWidth: 2.5, borderTopRightRadius: 6 },
-  cornerBL: { bottom: 14, left: 14, borderBottomWidth: 2.5, borderLeftWidth: 2.5, borderBottomLeftRadius: 6 },
-  cornerBR: { bottom: 14, right: 14, borderBottomWidth: 2.5, borderRightWidth: 2.5, borderBottomRightRadius: 6 },
-  crosshair: { color: 'rgba(255,255,255,0.5)', fontSize: 52, lineHeight: 60, textAlign: 'center' },
-  viewfinderHint: { position: 'absolute', bottom: 16, alignSelf: 'center', color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '600' },
+    viewfinder: { width: '100%', aspectRatio: 0.72, borderRadius: 24, overflow: 'hidden', backgroundColor: '#1F2130', alignItems: 'center', justifyContent: 'center' },
+    corner: { position: 'absolute', width: 24, height: 24, borderColor: 'rgba(255,255,255,0.75)' },
+    cornerTL: { top: 14, left: 14, borderTopWidth: 2.5, borderLeftWidth: 2.5, borderTopLeftRadius: 6 },
+    cornerTR: { top: 14, right: 14, borderTopWidth: 2.5, borderRightWidth: 2.5, borderTopRightRadius: 6 },
+    cornerBL: { bottom: 14, left: 14, borderBottomWidth: 2.5, borderLeftWidth: 2.5, borderBottomLeftRadius: 6 },
+    cornerBR: { bottom: 14, right: 14, borderBottomWidth: 2.5, borderRightWidth: 2.5, borderBottomRightRadius: 6 },
+    crosshair: { color: 'rgba(255,255,255,0.5)', fontSize: 52, lineHeight: 60, textAlign: 'center' },
+    viewfinderHint: { position: 'absolute', bottom: 16, alignSelf: 'center', color: 'rgba(255,255,255,0.85)', fontSize: 12, fontWeight: '600' },
 
-  captureRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 },
-  captureSide: { alignItems: 'center', gap: 4, flex: 1 },
-  captureLabel: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
-  shutter: { width: 76, height: 76, borderRadius: 38, borderWidth: 5, borderColor: COLORS.outline, backgroundColor: COLORS.surfaceContainerLowest, alignItems: 'center', justifyContent: 'center' },
-  shutterInner: { width: 52, height: 52, borderRadius: 26, backgroundColor: COLORS.primary },
+    captureRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 8 },
+    captureSide: { alignItems: 'center', gap: 4, flex: 1 },
+    captureLabel: { fontSize: 12, fontFamily: 'Inter-Medium', color: colors.muted },
+    shutter: { width: 76, height: 76, borderRadius: 38, borderWidth: 5, borderColor: colors['base-300'], backgroundColor: colors['base-100'], alignItems: 'center', justifyContent: 'center' },
+    shutterInner: { width: 52, height: 52, borderRadius: 26, backgroundColor: colors.primary },
 
-  // Step 2 — Category
-  aiBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 12, backgroundColor: COLORS.primaryFixed, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.primary + '40' },
-  aiBannerIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: COLORS.surfaceContainerLowest, alignItems: 'center', justifyContent: 'center' },
-  aiBannerText: { flex: 1, ...FONTS.labelLg, color: COLORS.onSurface },
-  categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
-  catTile: { width: '48%', minHeight: 104, padding: 12, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 2, borderColor: COLORS.outlineVariant },
-  catTileSelected: { borderColor: COLORS.primary, backgroundColor: COLORS.primaryFixed + '33' },
-  catTileLabel: { ...FONTS.labelMd, color: COLORS.onSurfaceVariant, textAlign: 'center', lineHeight: 18 },
-  catTileLabelSelected: { color: COLORS.primary, fontWeight: '700' },
-  catCheck: { position: 'absolute', top: 8, right: 8, width: 20, height: 20, borderRadius: 10, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center' },
+    // Step 2 — Category
+    aiBanner: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 12,
+      backgroundColor: colors['primary-container'],
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors.primary + '40',
+    },
+    aiBannerTouch: { flex: 1, flexDirection: 'row', alignItems: 'center', gap: 10 },
+    aiBannerIcon: { width: 34, height: 34, borderRadius: 17, backgroundColor: colors['base-100'], alignItems: 'center', justifyContent: 'center' },
+    aiBannerText: { fontSize: 14, fontFamily: 'Outfit-Bold', fontWeight: '700', color: colors['primary-container-content'] },
+    aiBannerSub: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted },
+    aiBannerSkeleton: {
+      flexDirection: 'row',
+      alignItems: 'center',
+      gap: 10,
+      padding: 12,
+      backgroundColor: colors['base-200'],
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors['base-300'],
+    },
+    aiNoMatchBanner: {
+      flexDirection: 'row',
+      alignItems: 'flex-start',
+      gap: 10,
+      padding: 12,
+      backgroundColor: colors['base-200'],
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors['base-300'],
+    },
+    aiAltChip: {
+      backgroundColor: colors['base-100'],
+      paddingHorizontal: 10,
+      paddingVertical: 4,
+      borderRadius: 12,
+      borderWidth: 1,
+      borderColor: colors['base-300'],
+    },
+    aiAltChipText: {
+      fontSize: 12,
+      fontFamily: 'Inter-Medium',
+      fontWeight: '600',
+      color: colors.primary,
+    },
+    aiConfidenceBadge: {
+      backgroundColor: colors.primary + '20',
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 8,
+    },
+    aiConfidenceText: {
+      fontSize: 11,
+      fontFamily: 'Inter-Medium',
+      fontWeight: '600',
+      color: colors.primary,
+    },
+    aiDismissBtn: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
+    categoryGrid: { flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', rowGap: 10 },
+    catTile: { width: '48%', minHeight: 104, padding: 12, alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors['base-100'], borderRadius: 16, borderWidth: 2, borderColor: colors['base-300'] },
+    catTileSelected: { borderColor: colors.primary, backgroundColor: colors['primary-container'] + '55' },
+    catTileLabel: { fontSize: 13, fontFamily: 'Inter-Medium', color: colors.muted, textAlign: 'center', lineHeight: 18 },
+    catTileLabelSelected: { color: colors.primary, fontWeight: '700' },
+    catCheck: { position: 'absolute', top: 8, right: 8, width: 20, height: 20, borderRadius: 10, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center' },
 
-  // Step 3 — Location & Details
-  sectionCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 16, gap: 14 },
-  sectionTitle: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: '700' },
-  mapPreview: { height: 170, borderRadius: RADIUS.lg, overflow: 'hidden', backgroundColor: COLORS.surfaceContainerLow, alignItems: 'center', justifyContent: 'center' },
-  mapCanvas: { ...StyleSheet.absoluteFillObject },
-  mapPinWrap: { position: 'absolute', top: '50%', left: '50%', marginLeft: -15, marginTop: -30 },
-  mapRecenter: { position: 'absolute', right: 10, bottom: 10, width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.surfaceContainerLowest, alignItems: 'center', justifyContent: 'center', shadowColor: '#000', shadowOpacity: 0.15, shadowRadius: 4, shadowOffset: { width: 0, height: 2 }, elevation: 3 },
-  mapEmpty: { height: 150, borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceContainerLow, borderWidth: 1, borderColor: COLORS.outlineVariant, borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 16 },
-  mapEmptyText: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, textAlign: 'center' },
-  detectBtn: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: COLORS.primaryFixed, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.primary + '40', paddingHorizontal: 16 },
-  detectBtnText: { ...FONTS.labelLg, color: COLORS.primary },
-  autoNote: { flexDirection: 'row', alignItems: 'center', gap: 4 },
-  autoNoteText: { ...FONTS.labelSm, color: COLORS.secondary },
-  fieldGroup: { gap: 6 },
-  label: { ...FONTS.labelLg, color: COLORS.onSurface },
-  input: { backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.lg, paddingHorizontal: 14, paddingVertical: 12, ...FONTS.bodyLg, color: COLORS.onSurface },
-  inputError: { borderColor: COLORS.error },
-  errorText: { ...FONTS.labelSm, color: COLORS.error },
-  textArea: { minHeight: 90, textAlignVertical: 'top' },
-  hazardBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, backgroundColor: COLORS.errorContainer + '20', borderWidth: 1, borderColor: COLORS.error + '45', borderRadius: RADIUS.xl },
-  hazardBoxActive: { borderColor: COLORS.error, backgroundColor: COLORS.errorContainer + '40' },
-  hazardBody: { flex: 1, marginRight: 12 },
-  hazardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
-  hazardTitle: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: '700' },
-  hazardSub: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, marginTop: 4 },
+    // Step 3 — Location & Details
+    sectionCard: { backgroundColor: colors['base-100'], borderRadius: 16, borderWidth: 1, borderColor: colors['base-300'], padding: 16, gap: 14 },
+    sectionTitle: { fontSize: 16, fontFamily: 'Outfit-Bold', color: colors['base-content'], fontWeight: '700' },
+    mapPreview: { height: 170, borderRadius: 12, overflow: 'hidden', backgroundColor: colors['base-200'], alignItems: 'center', justifyContent: 'center' },
+    mapCanvas: { ...StyleSheet.absoluteFillObject },
+    mapPinWrap: { position: 'absolute', top: '50%', left: '50%', marginLeft: -15, marginTop: -30 },
+    mapRecenter: { position: 'absolute', right: 10, bottom: 10, width: 36, height: 36, borderRadius: 18, backgroundColor: colors['base-100'], alignItems: 'center', justifyContent: 'center', elevation: 3 },
+    mapEmpty: { height: 150, borderRadius: 12, backgroundColor: colors['base-200'], borderWidth: 1, borderColor: colors['base-300'], borderStyle: 'dashed', alignItems: 'center', justifyContent: 'center', gap: 8, padding: 16 },
+    mapEmptyText: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted, textAlign: 'center' },
+    detectBtn: { height: 44, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8, backgroundColor: colors['primary-container'], borderRadius: 12, borderWidth: 1, borderColor: colors.primary + '40', paddingHorizontal: 16 },
+    detectBtnText: { fontSize: 14, fontFamily: 'Outfit-Bold', color: colors['primary-container-content'], fontWeight: '700' },
+    autoNote: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+    autoNoteText: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.secondary },
+    fieldGroup: { gap: 6 },
+    label: { fontSize: 14, fontFamily: 'Outfit-Bold', color: colors['base-content'] },
+    input: { backgroundColor: colors['base-100'], borderWidth: 1, borderColor: colors['base-300'], borderRadius: 12, paddingHorizontal: 14, paddingVertical: 12, fontSize: 15, fontFamily: 'Inter-Regular', color: colors['base-content'] },
+    inputError: { borderColor: colors.error },
+    errorText: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.error },
+    textArea: { minHeight: 90, textAlignVertical: 'top' },
+    hazardBox: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', padding: 14, backgroundColor: colors['error-container'] + '33', borderWidth: 1, borderColor: colors.error + '45', borderRadius: 16 },
+    hazardBoxActive: { borderColor: colors.error, backgroundColor: colors['error-container'] + '66' },
+    hazardBody: { flex: 1, marginRight: 12 },
+    hazardHeader: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+    hazardTitle: { fontSize: 14, fontFamily: 'Outfit-Bold', color: colors['base-content'], fontWeight: '700' },
+    hazardSub: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted, marginTop: 4 },
 
-  // Step 4 — Duplicate Check
-  aiScanHead: { alignItems: 'center', gap: 8, paddingHorizontal: 8 },
-  aiScanBadge: { width: 56, height: 56, borderRadius: 28, backgroundColor: COLORS.primary, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
-  aiInfoBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: COLORS.primaryFixed + '55', borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.primary + '30' },
-  aiInfoText: { flex: 1, ...FONTS.labelSm, color: COLORS.onSurfaceVariant, lineHeight: 18 },
-  dupCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 12, gap: 12 },
-  dupTop: { flexDirection: 'row', gap: 12 },
-  dupThumb: { width: 92, height: 100, borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceContainerLow, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  dupInfo: { flex: 1, gap: 6 },
-  dupChips: { flexDirection: 'row', alignItems: 'center', gap: 8 },
-  distChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, backgroundColor: COLORS.surfaceContainerLow },
-  distText: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
-  dupTitle: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: '600' },
-  dupTime: { ...FONTS.labelSm, color: COLORS.outline },
-  joinBtn: { height: 44, borderRadius: RADIUS.lg, backgroundColor: COLORS.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
-  joinBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
+    // Step 4 — Duplicate Check
+    aiScanHead: { alignItems: 'center', gap: 8, paddingHorizontal: 8 },
+    aiScanBadge: { width: 56, height: 56, borderRadius: 28, backgroundColor: colors.primary, alignItems: 'center', justifyContent: 'center', marginBottom: 4 },
+    aiInfoBanner: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 12, backgroundColor: colors['primary-container'] + '55', borderRadius: 12, borderWidth: 1, borderColor: colors.primary + '30' },
+    aiInfoText: { flex: 1, fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted, lineHeight: 18 },
+    dupCard: { backgroundColor: colors['base-100'], borderRadius: 16, borderWidth: 1, borderColor: colors['base-300'], padding: 12, gap: 12 },
+    dupTop: { flexDirection: 'row', gap: 12 },
+    dupThumb: { width: 92, height: 100, borderRadius: 12, backgroundColor: colors['base-200'], alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+    dupInfo: { flex: 1, gap: 6 },
+    dupChips: { flexDirection: 'row', alignItems: 'center', gap: 8 },
+    distChip: { flexDirection: 'row', alignItems: 'center', gap: 4, paddingHorizontal: 8, paddingVertical: 3, borderRadius: 20, backgroundColor: colors['base-200'] },
+    distText: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted },
+    dupTitle: { fontSize: 14, fontFamily: 'Outfit-Bold', color: colors['base-content'], fontWeight: '600' },
+    dupTime: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted },
+    joinBtn: { height: 44, borderRadius: 12, backgroundColor: colors.primary, flexDirection: 'row', alignItems: 'center', justifyContent: 'center', gap: 8 },
+    joinBtnText: { fontSize: 14, fontFamily: 'Outfit-Bold', color: colors['primary-content'], fontWeight: '700' },
 
-  // Step 5 — Review
-  summaryCard: { backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 16, gap: 12 },
-  summaryRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
-  summaryIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: COLORS.primaryFixed, alignItems: 'center', justifyContent: 'center' },
-  summaryBody: { flex: 1, gap: 2 },
-  summaryLabel: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
-  summaryValue: { ...FONTS.labelLg, color: COLORS.onSurface },
-  summaryDivider: { height: 1, backgroundColor: COLORS.outlineVariant },
-  emergencyFlag: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 10, borderRadius: RADIUS.lg, backgroundColor: COLORS.errorContainer + '30', borderWidth: 1, borderColor: COLORS.error + '40' },
-  emergencyFlagText: { ...FONTS.labelMd, color: COLORS.error, fontWeight: '700' },
-  reviewMediaRow: { flexDirection: 'row', gap: 6, marginTop: 6, flexWrap: 'wrap' },
-  reviewMediaThumb: { width: 64, height: 64, borderRadius: RADIUS.lg, backgroundColor: COLORS.surfaceContainerLow, alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
-  reviewMediaMore: { ...FONTS.labelLg, color: COLORS.primary, fontWeight: '700' },
-  rewardBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, backgroundColor: COLORS.secondaryContainer + '50', borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.secondaryContainer },
-  rewardText: { ...FONTS.labelLg, color: COLORS.onSecondaryContainer, flex: 1 },
-  uploadBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, backgroundColor: COLORS.surfaceContainerLow, borderRadius: RADIUS.lg },
-  uploadText: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, flex: 1 },
+    // Step 5 — Review
+    summaryCard: { backgroundColor: colors['base-100'], borderRadius: 16, borderWidth: 1, borderColor: colors['base-300'], padding: 16, gap: 12 },
+    summaryRow: { flexDirection: 'row', alignItems: 'flex-start', gap: 12 },
+    summaryIcon: { width: 36, height: 36, borderRadius: 18, backgroundColor: colors['primary-container'], alignItems: 'center', justifyContent: 'center' },
+    summaryBody: { flex: 1, gap: 2 },
+    summaryLabel: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted },
+    summaryValue: { fontSize: 14, fontFamily: 'Inter-Medium', color: colors['base-content'] },
+    summaryDivider: { height: 1, backgroundColor: colors['base-300'] },
+    emergencyFlag: { flexDirection: 'row', alignItems: 'center', gap: 6, padding: 10, borderRadius: 12, backgroundColor: colors['error-container'] + '50', borderWidth: 1, borderColor: colors.error + '40' },
+    emergencyFlagText: { fontSize: 13, fontFamily: 'Inter-Bold', color: colors.error, fontWeight: '700' },
+    reviewMediaRow: { flexDirection: 'row', gap: 6, marginTop: 6, flexWrap: 'wrap' },
+    reviewMediaThumb: { width: 64, height: 64, borderRadius: 12, backgroundColor: colors['base-200'], alignItems: 'center', justifyContent: 'center', overflow: 'hidden' },
+    reviewMediaMore: { fontSize: 14, fontFamily: 'Outfit-Bold', color: colors.primary, fontWeight: '700' },
+    rewardBanner: { flexDirection: 'row', alignItems: 'center', gap: 10, padding: 14, backgroundColor: colors['secondary-container'] + '50', borderRadius: 16, borderWidth: 1, borderColor: colors['secondary-container'] },
+    rewardText: { fontSize: 14, fontFamily: 'Inter-Medium', color: colors['secondary-container-content'], flex: 1 },
+    uploadBox: { flexDirection: 'row', alignItems: 'center', gap: 8, padding: 10, backgroundColor: colors['base-200'], borderRadius: 12 },
+    uploadText: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted, flex: 1 },
 
-  // Success
-  successContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 8 },
-  successBadge: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
-  successTitle: { ...FONTS.headlineLg, color: COLORS.onSurface, textAlign: 'center', marginTop: 12 },
-  successSub: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, textAlign: 'center', lineHeight: 22, marginBottom: 12 },
-  trackingCard: { alignSelf: 'stretch', alignItems: 'center', gap: 4, padding: 16, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, marginBottom: 16 },
-  trackingLabel: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
-  trackingValue: { ...FONTS.headlineMd, color: COLORS.primary, fontWeight: '800', letterSpacing: 0.5 },
-  trackingHint: { ...FONTS.labelSm, color: COLORS.outline, textAlign: 'center' },
+    // Success
+    successContent: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 8 },
+    successBadge: { width: 72, height: 72, borderRadius: 36, alignItems: 'center', justifyContent: 'center', marginBottom: 8 },
+    successTitle: { fontSize: 24, fontFamily: 'Outfit-Bold', color: colors['base-content'], textAlign: 'center', marginTop: 12 },
+    successSub: { fontSize: 15, fontFamily: 'Inter-Regular', color: colors.muted, textAlign: 'center', lineHeight: 22, marginBottom: 12 },
+    trackingCard: { alignSelf: 'stretch', alignItems: 'center', gap: 4, padding: 16, backgroundColor: colors['base-100'], borderRadius: 16, borderWidth: 1, borderColor: colors['base-300'], marginBottom: 16 },
+    trackingLabel: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted },
+    trackingValue: { fontSize: 22, fontFamily: 'Outfit-Bold', color: colors.primary, fontWeight: '800', letterSpacing: 0.5 },
+    trackingHint: { fontSize: 12, fontFamily: 'Inter-Regular', color: colors.muted, textAlign: 'center' },
 
-  // Footer nav
-  bottomNav: { minHeight: 64, backgroundColor: COLORS.surfaceContainerLowest, borderTopWidth: 1, borderTopColor: COLORS.outlineVariant, paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
-  prevBtn: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: RADIUS.lg },
-  prevBtnText: { ...FONTS.labelLg, color: COLORS.onSurfaceVariant },
-  ghostNavBtn: { borderWidth: 1, borderColor: COLORS.outlineVariant },
-  nextBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: COLORS.primary, paddingHorizontal: 24, paddingVertical: 13, borderRadius: RADIUS.xl },
-  nextBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
-  fullBtn: { flex: 1, justifyContent: 'center' },
-  btnDisabled: { opacity: 0.45 },
-  fullBtnOutline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: COLORS.primary, borderRadius: RADIUS.xl, paddingVertical: 13 },
-  outlineBtnText: { ...FONTS.labelLg, color: COLORS.primary, fontWeight: '700' },
-  successGhost: { alignSelf: 'stretch' },
-});
+    // Footer nav
+    bottomNav: { minHeight: 64, backgroundColor: colors['base-100'], borderTopWidth: 1, borderTopColor: colors['base-300'], paddingHorizontal: 16, paddingVertical: 10, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', gap: 12 },
+    prevBtn: { paddingHorizontal: 20, paddingVertical: 12, borderRadius: 12 },
+    prevBtnText: { fontSize: 14, fontFamily: 'Outfit-Bold', color: colors['base-content'] },
+    ghostNavBtn: { borderWidth: 1, borderColor: colors['base-300'] },
+    nextBtn: { flexDirection: 'row', alignItems: 'center', gap: 8, backgroundColor: colors.primary, paddingHorizontal: 24, paddingVertical: 13, borderRadius: 16 },
+    nextBtnText: { fontSize: 14, fontFamily: 'Outfit-Bold', color: colors['primary-content'], fontWeight: '700' },
+    fullBtn: { flex: 1, justifyContent: 'center' },
+    btnDisabled: { opacity: 0.45 },
+    fullBtnOutline: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center', borderWidth: 1.5, borderColor: colors.primary, borderRadius: 16, paddingVertical: 13 },
+    outlineBtnText: { fontSize: 14, fontFamily: 'Outfit-Bold', color: colors.primary, fontWeight: '700' },
+    successGhost: { alignSelf: 'stretch' },
+  });
+}

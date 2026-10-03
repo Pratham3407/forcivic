@@ -3,9 +3,7 @@ import { PanResponder } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import MapScreen from '../src/screens/MapScreen';
 import { LanguageProvider } from '../src/i18n/LanguageContext';
-import { ThemeProvider } from '../src/theme/ThemeProvider';
 import { DEFAULT_ISSUE_FILTERS } from '../src/utils/issueFilters';
-import { resolveTokens } from '../src/theme/palette';
 
 jest.setTimeout(15000);
 
@@ -64,20 +62,10 @@ const baseProps = {
   },
 };
 
-const renderMap = async (props = {}, { language = 'en', scheme = 'light' } = {}) =>
+const renderMap = async (props = {}, { language = 'en' } = {}) =>
   render(
     <LanguageProvider language={language}>
-      <ThemeProvider
-        value={{
-          mode: scheme,
-          scheme,
-          ready: true,
-          setMode: jest.fn(),
-          toggleScheme: jest.fn(),
-        }}
-      >
-        <MapScreen {...baseProps} {...props} />
-      </ThemeProvider>
+      <MapScreen {...baseProps} {...props} />
     </LanguageProvider>,
   );
 
@@ -225,22 +213,6 @@ describe('MapScreen accessibility', () => {
   });
 });
 
-describe('MapScreen theming', () => {
-  it('paints overlays from the active scheme, not a hardcoded light palette', async () => {
-    const light = resolveTokens('light');
-    const dark = resolveTokens('dark');
-    expect(light['base-100']).not.toBe(dark['base-100']);
-    expect(light.primary).not.toBe(dark.primary);
-
-    // The bug this fixes: every surface read the legacy light-only COLORS table,
-    // so the map screen ignored dark mode and kept the old blue primary. The
-    // overlay now paints through semantic utilities that follow the scheme.
-    for (const scheme of ['light', 'dark']) {
-      const result = await renderMap({}, { scheme });
-      expect(JSON.stringify(result.toJSON())).toContain('bg-base-200');
-    }
-  });
-});
 
 describe('MapScreen sheet drag', () => {
   // The dismiss thresholds are behavioural, not cosmetic: dy > 6 gates the

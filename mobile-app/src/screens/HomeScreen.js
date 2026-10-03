@@ -19,7 +19,7 @@ import {
 import { getIssueId, DEFAULT_ISSUE_FILTERS } from '../utils/issueFilters';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
-import { useThemeColors } from '../theme/ThemeProvider';
+import { COLORS as colors } from '../constants/colors';
 
 // One-shot fade + rise for feed cards on first load (staggered by position).
 // FlatList keys rows by issue id, so a periodic poll that returns the same ids
@@ -62,7 +62,6 @@ function HomeHeader({
   onClearFilters,
 }) {
   const { t } = useI18n();
-  const colors = useThemeColors();
 
   return (
     <View>

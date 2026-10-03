@@ -299,6 +299,13 @@ feed: {
     submitAnyway: 'છતાં પણ નવો રિપોર્ટ સબમિટ કરો',
     upvoteAddedTitle: 'પુષ્ટિ ઉમેરાઈ',
     upvoteAddedSub: 'આ પહેલેથી અસ્તિત્વ ધરાવતી ફરિયાદ જેવી લાગે છે, તેથી તમારી પુષ્ટિ તે થ્રેડમાં ઉમેરાઈ.',
+    aiSuggested: 'સૂચન: {category}',
+    aiTapToAccept: 'પસંદ કરવા માટે ટેપ કરો',
+    aiDetecting: 'સૂચન માટે ફોટોનું વિશ્લેષણ થઈ રહ્યું છે…',
+    aiSuggestionDismiss: 'સૂચન કાઢી નાખો',
+    aiNoMatchTitle: 'કોઈ સ્પષ્ટ શ્રેણી મળી નથી',
+    aiNoMatchSub: 'અપલોડ કરેલો ફોટો નાગરિક સમસ્યા સાથે મેળ ખાતો નથી. કૃપા કરીને નીચેથી શ્રેણી પસંદ કરો.',
+    aiAlternatives: 'સંભવિત શ્રેણીઓ:',
   },
   detail: {
     issueId: 'ફરિયાદ ID',

@@ -10,7 +10,7 @@ import { resolveMediaUrl } from '../services/api';
 import { formatDuration } from '../utils/mediaFormat';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
-import { useThemeColors } from '../theme/ThemeProvider';
+import { COLORS as colors } from '../constants/colors';
 
 // Social-media style feed card for a civic issue. Memoized so FlatList
 // re-renders only the cards whose data actually changed.
@@ -37,7 +37,6 @@ const SocialIssueCard = React.memo(function SocialIssueCard({
   onFlag,
 }) {
   const { t } = useI18n();
-  const colors = useThemeColors();
   const [photoFailed, setPhotoFailed] = useState(false);
   if (!issue) return null;
 

@@ -300,6 +300,13 @@ export default {
     submitAnyway: 'Submit as new report anyway',
     upvoteAddedTitle: 'Upvote added',
     upvoteAddedSub: 'This looks like an existing issue, so your confirmation was added to that thread instead of creating a duplicate report.',
+    aiSuggested: 'Suggested: {category}',
+    aiTapToAccept: 'Tap to select',
+    aiDetecting: 'Analyzing photo for suggestion…',
+    aiSuggestionDismiss: 'Dismiss suggestion',
+    aiNoMatchTitle: 'No clear category detected',
+    aiNoMatchSub: 'The uploaded image doesn’t clearly match a civic issue. Please select a category below.',
+    aiAlternatives: 'Possible matches:',
   },
   detail: {
     issueId: 'Issue ID',

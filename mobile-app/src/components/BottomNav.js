@@ -1,14 +1,11 @@
 import React from 'react';
 import { Pressable, Text, View } from 'react-native';
-import { LinearGradient } from 'expo-linear-gradient';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { House, Map as MapIcon, CirclePlus, ClipboardList, User } from './icons/lucide';
+import PressableScale from './PressableScale';
 import { useI18n } from '../i18n/LanguageContext';
-import { useThemeColors } from '../theme/ThemeProvider';
+import { COLORS as colors } from '../constants/colors';
 
-// Direct Lucide components rather than the legacy <Icon name=...> facade: these
-// are the same glyphs the registry was already resolving to, and the nav needs
-// per-tab `selected` state on the control itself, which the facade has no slot
-// for.
 const TABS = [
   { key: 'feed', labelKey: 'tabs.home', Icon: House },
   { key: 'map', labelKey: 'tabs.map', Icon: MapIcon },
@@ -17,37 +14,52 @@ const TABS = [
   { key: 'profile', labelKey: 'tabs.profile', Icon: User },
 ];
 
+function useSafeBottomInset() {
+  try {
+    const insets = useSafeAreaInsets();
+    return insets?.bottom ?? 0;
+  } catch {
+    return 0;
+  }
+}
+
 export default function BottomNav({ activeTab, onTabSelect }) {
   const { t } = useI18n();
-  const colors = useThemeColors();
+  const bottomInset = useSafeBottomInset();
 
   return (
-    <View className="h-16 flex-row items-center justify-around rounded-t-box border-t border-base-300 bg-base-100 px-3 pt-2">
+    <View
+      style={{ height: 64 + bottomInset, paddingBottom: bottomInset }}
+      className="flex-row items-center justify-around rounded-t-box border-t border-base-300 bg-base-100 px-3"
+    >
       {TABS.map(({ key, labelKey, Icon: Glyph, isFab }) => {
         const isActive = activeTab === key;
         const label = t(labelKey);
 
         if (isFab) {
+          const isReportFlow = activeTab === 'report';
           return (
-            <Pressable
+            <PressableScale
               key={key}
-              className="-mt-7 min-h-tap min-w-tap items-center"
+              className="min-h-tap min-w-tap items-center justify-center"
               onPress={() => onTabSelect(key)}
               accessibilityRole="button"
               accessibilityLabel={label}
               accessibilityState={{ selected: isActive }}
-              activeOpacity={0.85}
             >
-              <LinearGradient
-                colors={[colors.primary, colors['secondary']]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                className="h-14 w-14 items-center justify-center rounded-full border-4 border-base-100"
-              >
-                <Glyph size={28} color={colors['primary-content']} />
-              </LinearGradient>
-              <Text className="mt-0.5 text-eyebrow text-primary">{label}</Text>
-            </Pressable>
+              {isReportFlow ? (
+                <View className="h-11 w-11 items-center justify-center rounded-full border border-base-300 bg-base-200">
+                  <Glyph size={22} color={colors.muted} />
+                </View>
+              ) : (
+                <View className="h-11 w-11 items-center justify-center rounded-full bg-primary shadow-sm">
+                  <Glyph size={24} color={colors['primary-content']} />
+                </View>
+              )}
+              <Text className={isReportFlow ? 'mt-0.5 text-eyebrow text-muted' : 'mt-0.5 text-eyebrow text-primary'}>
+                {label}
+              </Text>
+            </PressableScale>
           );
         }
 
@@ -57,9 +69,6 @@ export default function BottomNav({ activeTab, onTabSelect }) {
             className="min-h-tap min-w-tap items-center justify-center rounded-field px-3 active:opacity-70"
             onPress={() => onTabSelect(key)}
             accessibilityRole="button"
-            // The nav tabs were unlabelled to a screen reader. The visible text
-            // below is the label, so this is now redundant-but-correct rather
-            // than missing.
             accessibilityLabel={label}
             accessibilityState={{ selected: isActive }}
             activeOpacity={0.7}

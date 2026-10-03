@@ -135,3 +135,24 @@ Response `201`:
 
 ## Priority scoring (documented weights)
 `priority_score = categorySeverity + min((upvotes + duplicateReports*2) * 0.2, 1.5) [+0.5 sensitive site] + min(hoursOpen/12 * 0.1, 1.0)`, capped 5.0; safety hazard forces 5.0. Implemented in `backend-api/controllers/issueController.js` and mirrored in `/shared`.
+
+---
+
+## AI Services (`/ai`)
+
+### POST `/ai/suggest-category` — authenticated (civilian/admin/worker)
+Proxies category recommendation from `AI_SERVICE_URL` (FastAPI powered by Google Gemini free tier via Google AI Studio).
+Body: `{ "mediaUrl": "<image or video url>", "description"?: "<optional citizen text>" }`
+- Validates `mediaUrl` (required non-empty string; `400 INVALID_PARAMETERS` otherwise).
+- Video URLs derive the poster frame image URL (e.g. Cloudinary `/video/upload/so_0/...jpg`).
+- Image is resized to max 768px on longest edge before sending to Gemini, keeping payload small and fast.
+- Categories returned are strictly one of the 13 canonical categories defined in `/shared/constants.js`.
+- Model: Google Gemini free tier (`gemini-1.5-flash`, configurable via `GEMINI_MODEL`), temperature 0, JSON response schema mode.
+- Confidence threshold: **`0.60`**. The AI service returns `{ category, confidence, alternatives: [...], threshold: 0.60 }`.
+  - When `confidence >= 0.60`, the mobile client presents an interactive suggestion banner ("Suggested: <Category>" with tap to accept).
+  - When `confidence < 0.60`, category is "none" (non-civic), or on model error, `category` is `null` (no suggestion).
+  - On 429 quota errors, retries once after a short delay, then falls back to keyword match or returns `category: null`.
+  - In-memory LRU+TTL cache keyed by media URL + description saves quota; per-user rate limit prevents quota exhaustion.
+  - Fallback: when `GEMINI_API_KEY` is missing or the external API is down/times out (~5s hard timeout), matches description keywords against canonical taxonomy; otherwise returns no suggestion. App works fully without AI.
+- Proxy failure handling: Upstream failures (network down, timeout, 5xx) return HTTP 200 with `{ category: null, confidence: 0, alternatives: [], threshold: 0.60 }` ("no suggestion") and **never return a 5xx to the client**. Client validation errors (`mediaUrl` missing) return `400 INVALID_PARAMETERS` and unauthorized requests return `401 NO_TOKEN` in the standard `{ error: { code, message } }` shape.
+- Mobile client: requests in background after media is chosen (never blocks "Next Step"); displays a dismissible suggestion banner with loading skeleton, en/hi/gu i18n, and tap-to-accept; **never auto-selects**. Cleanly stays hidden on low confidence, error, timeout, or offline.

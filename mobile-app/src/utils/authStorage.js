@@ -10,8 +10,6 @@ import { Platform } from 'react-native';
 const TOKEN_KEY = 'forlok.auth.token';
 const PROFILE_KEY = 'forlok.profile.cached';
 const LANGUAGE_KEY = 'forlok.language';
-const THEME_MODE_KEY = 'forlok.themeMode';
-const DEFAULT_THEME_MODE = 'system';
 
 export const DEFAULT_LANGUAGE = 'en';
 export const SUPPORTED_LANGUAGES = ['en', 'hi', 'gu'];
@@ -85,17 +83,3 @@ export async function loadLanguage() {
   }
 }
 
-export async function saveThemeMode(mode) {
-  try {
-    await AsyncStorage.setItem(THEME_MODE_KEY, mode);
-  } catch {}
-}
-
-export async function loadThemeMode() {
-  try {
-    const raw = await AsyncStorage.getItem(THEME_MODE_KEY);
-    return raw === 'light' || raw === 'dark' ? raw : DEFAULT_THEME_MODE;
-  } catch {
-    return DEFAULT_THEME_MODE;
-  }
-}

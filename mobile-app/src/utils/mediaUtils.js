@@ -57,3 +57,58 @@ export function toMediaEntry(asset) {
     mimeType: asset.mimeType || (isVideoAsset(asset) ? 'video/mp4' : 'image/jpeg'),
   };
 }
+
+// Prepares a base64-encoded JPEG (max 768px) data URI for AI category classification.
+// For photos, downscales via ImageManipulator with base64 enabled.
+// For videos, captures the initial poster frame via expo-video-thumbnails first.
+export async function getBase64ForAi(asset) {
+  if (!asset || !asset.uri) return null;
+
+  if (Platform.OS === 'web') {
+    if (typeof asset.uri === 'string' && asset.uri.startsWith('data:image/')) {
+      return asset.uri;
+    }
+    try {
+      const response = await fetch(asset.uri);
+      const blob = await response.blob();
+      return await new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onloadend = () => resolve(typeof reader.result === 'string' ? reader.result : null);
+        reader.onerror = () => resolve(null);
+        reader.readAsDataURL(blob);
+      });
+    } catch {
+      return null;
+    }
+  }
+
+  let imageUri = asset.uri;
+  if (isVideoAsset(asset)) {
+    try {
+      const VideoThumbnails = require('expo-video-thumbnails');
+      const { uri: thumbUri } = await VideoThumbnails.getThumbnailAsync(asset.uri, { time: 0 });
+      if (thumbUri) imageUri = thumbUri;
+    } catch {
+      // Continue with original URI if thumbnail generation fails
+    }
+  }
+
+  try {
+    const result = await ImageManipulator.manipulateAsync(
+      imageUri,
+      [{ resize: { width: 768 } }],
+      {
+        compress: 0.7,
+        format: ImageManipulator.SaveFormat.JPEG,
+        base64: true,
+      }
+    );
+    if (result && result.base64) {
+      return `data:image/jpeg;base64,${result.base64}`;
+    }
+  } catch {
+    // fall through to return null
+  }
+
+  return null;
+}

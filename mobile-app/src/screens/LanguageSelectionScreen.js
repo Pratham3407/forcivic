@@ -1,102 +1,58 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet, ScrollView } from 'react-native';
-import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
-import Icon from '../components/Icon';
+import { View, Text, Pressable, ScrollView } from 'react-native';
+import { Languages, ArrowRight } from '../components/icons/lucide';
 import { SUPPORTED_LANGUAGES, LANGUAGE_NAMES } from '../i18n';
+import { useI18n } from '../i18n/LanguageContext';
+import { COLORS as colors } from '../constants/colors';
 
-// First-time language picker, shown before auth so the user can read the login
-// screen in their own language. Also reusable from Profile (change language).
 export default function LanguageSelectionScreen({ onSelect, titleKey }) {
+  const { t } = useI18n();
+  const heading = titleKey ? (t(titleKey) || titleKey) : t('auth.selectLanguage');
+
   return (
-    <View style={styles.root}>
-      <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-        <View style={styles.brand}>
-          <View style={styles.logoCircle}>
-            <Icon name="translate" size={34} color={COLORS.primary} />
+    <View className="flex-1 bg-base-100">
+      <ScrollView contentContainerStyle={{ flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20 }} showsVerticalScrollIndicator={false}>
+        <View className="mb-7 items-center">
+          <View className="mb-3 h-20 w-20 items-center justify-center rounded-full bg-primary-container">
+            <Languages size={36} color={colors.primary} />
           </View>
-          <Text style={styles.appName}>ForLok</Text>
-          <Text style={styles.tagline}>सरकारी सेवाएँ · Government Services · સરકારી સેવાઓ</Text>
+          <Text className="text-display text-primary">ForLok</Text>
+          <Text className="mt-1 text-center text-body-sm text-muted">
+            सरकारी सेवाएँ · Government Services · સરકારી સેવાઓ
+          </Text>
         </View>
 
-        <View style={styles.card}>
-          <Text style={styles.heading}>{titleKey}</Text>
+        <View className="w-full max-w-[420px] gap-2.5 rounded-sheet border border-base-300 bg-base-100 p-5 shadow-sm">
+          <Text className="mb-1.5 text-title text-base-content">{heading}</Text>
 
           {SUPPORTED_LANGUAGES.map((code) => {
             const meta = LANGUAGE_NAMES[code];
             return (
-              <TouchableOpacity
+              <Pressable
                 key={code}
-                style={styles.langRow}
+                className="flex-row items-center gap-3 rounded-field border border-base-300 bg-base-200 p-3.5 active:bg-base-300"
                 onPress={() => onSelect(code)}
-                activeOpacity={0.75}
                 hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+                accessibilityRole="button"
+                accessibilityLabel={meta.label}
               >
-                <View style={styles.langCircle}>
-                  <Text style={styles.langCircleText}>{code.toUpperCase()}</Text>
+                <View className="h-10 w-10 items-center justify-center rounded-full bg-primary">
+                  <Text className="text-label font-bold text-primary-content">{code.toUpperCase()}</Text>
                 </View>
-                <View style={{ flex: 1 }}>
-                  <Text style={styles.langLabel}>{meta.label}</Text>
-                  <Text style={styles.langSub}>{meta.sub}</Text>
+                <View className="flex-1">
+                  <Text className="text-body font-semibold text-base-content">{meta.label}</Text>
+                  <Text className="text-eyebrow text-muted">{meta.sub}</Text>
                 </View>
-                <Icon name="arrow_forward" size={20} color={COLORS.primary} />
-              </TouchableOpacity>
+                <ArrowRight size={20} color={colors.primary} />
+              </Pressable>
             );
           })}
         </View>
 
-        <Text style={styles.footer}>ForLok · Smart Civic Grievance Platform</Text>
+        <Text className="mt-7 text-center text-eyebrow text-muted">
+          ForLok · Smart Civic Grievance Platform
+        </Text>
       </ScrollView>
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
-  content: { flexGrow: 1, justifyContent: 'center', alignItems: 'center', padding: 20 },
-  brand: { alignItems: 'center', marginBottom: 28 },
-  logoCircle: {
-    width: 84,
-    height: 84,
-    borderRadius: 42,
-    backgroundColor: COLORS.primaryFixed,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-  },
-  appName: { ...FONTS.headlineLgMobile, color: COLORS.primary },
-  tagline: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginTop: 6, textAlign: 'center' },
-  card: {
-    width: '100%',
-    maxWidth: 420,
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderRadius: RADIUS.xl,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    padding: 20,
-    gap: 10,
-    ...SHADOWS.card,
-  },
-  heading: { ...FONTS.headlineSm, color: COLORS.onSurface, marginBottom: 6 },
-  langRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
-    padding: 14,
-    backgroundColor: COLORS.surfaceContainerLow,
-    borderRadius: RADIUS.lg,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant + '60',
-  },
-  langCircle: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.primary,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  langCircleText: { ...FONTS.labelLg, color: COLORS.onPrimary, fontWeight: '700' },
-  langLabel: { ...FONTS.bodyLg, color: COLORS.onSurface, fontWeight: '600' },
-  langSub: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
-  footer: { ...FONTS.labelSm, color: COLORS.outline, marginTop: 28, letterSpacing: 1 },
-});

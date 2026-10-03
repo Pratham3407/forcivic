@@ -281,6 +281,15 @@ export const api = {
   markAllNotificationsRead: async () =>
     request("/notifications/read-all", { method: "PATCH" }),
 
+  // ---- AI Category Suggestion (vision model recommendation) ----
+  suggestCategory: async ({ mediaUrl, description } = {}) => {
+    if (!mediaUrl) throw new Error("mediaUrl is required");
+    return request("/ai/suggest-category", {
+      method: "POST",
+      body: { mediaUrl, description },
+    });
+  },
+
   // ---- Media (multipart evidence upload) ----
   // files: array of { uri, name, type } — RN FormData file objects
   uploadMedia: async (files) => {

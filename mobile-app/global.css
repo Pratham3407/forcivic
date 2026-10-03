@@ -4,16 +4,8 @@
 
 /*
  * Semantic colour tokens (daisyUI-style, hand-rolled for NativeWind v4).
- *
  * Values are space-separated RGB channels so Tailwind's <alpha-value>
  * placeholder keeps working: rgb(var(--color-primary) / <alpha-value>).
- *
- * These rules are deliberately NOT inside an @layer block: NativeWind v4's
- * css-to-rn only harvests `:root` / `.dark:root` variables from top-level
- * style rules, and it groups them per colour scheme at runtime.
- *
- * The dark selector must be `.dark:root` (class first). `:root.dark` is not
- * recognised by css-to-rn 0.2.x and would silently fall back to light values.
  */
 
 :root {
@@ -64,50 +56,3 @@
   --color-error-container-content: 127 23 16;
 }
 
-.dark:root {
-  --color-primary: 95 211 194;
-  --color-primary-content: 4 48 43;
-  --color-primary-container: 18 74 67;
-  --color-primary-container-content: 157 239 224;
-
-  --color-secondary: 143 217 190;
-  --color-secondary-content: 5 46 33;
-  --color-secondary-container: 14 59 46;
-  --color-secondary-container-content: 183 235 211;
-
-  --color-accent: 245 185 92;
-  --color-accent-content: 59 31 0;
-  --color-accent-container: 74 48 10;
-  --color-accent-container-content: 253 227 180;
-
-  --color-neutral: 157 176 174;
-  --color-neutral-content: 13 22 21;
-  --color-neutral-container: 34 48 47;
-  --color-neutral-container-content: 213 224 223;
-
-  --color-base-100: 13 22 21;
-  --color-base-200: 20 31 30;
-  --color-base-300: 30 44 43;
-  --color-base-content: 232 240 239;
-  --color-muted: 163 180 178;
-
-  --color-info: 124 199 238;
-  --color-info-content: 4 48 74;
-  --color-info-container: 18 69 94;
-  --color-info-container-content: 205 233 248;
-
-  --color-success: 110 220 162;
-  --color-success-content: 3 46 28;
-  --color-success-container: 18 75 49;
-  --color-success-container-content: 200 242 218;
-
-  --color-warning: 242 192 99;
-  --color-warning-content: 58 38 2;
-  --color-warning-container: 82 55 8;
-  --color-warning-container-content: 248 226 180;
-
-  --color-error: 255 180 171;
-  --color-error-content: 95 15 10;
-  --color-error-container: 92 26 20;
-  --color-error-container-content: 255 218 213;
-}

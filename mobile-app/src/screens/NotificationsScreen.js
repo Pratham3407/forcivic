@@ -1,28 +1,38 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, Text, FlatList, TouchableOpacity, StyleSheet, RefreshControl } from 'react-native';
-import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
-import Icon from '../components/Icon';
+import { View, Text, FlatList, Pressable, RefreshControl } from 'react-native';
+import {
+  ArrowLeft,
+  BellOff,
+  CircleCheck,
+  RefreshCw,
+  Users,
+  Wrench,
+  Upload,
+  CheckCheck,
+  RotateCcw,
+} from '../components/icons/lucide';
 import { api } from '../services/api';
 import { subscribeSocket } from '../services/socket';
 import { SOCKET_EVENTS } from '../shared/constants';
 import { useI18n } from '../i18n/LanguageContext';
+import { COLORS as colors } from '../constants/colors';
 import { localizedTimeAgo } from '../utils/feedUtils';
-
-const TYPE_META = {
-  acknowledged: { icon: 'check_circle', color: COLORS.secondary },
-  status_update: { icon: 'sync', color: COLORS.primary },
-  duplicate_merge: { icon: 'group', color: COLORS.tertiary },
-  worker_assigned: { icon: 'construction', color: COLORS.primary },
-  resolution_submitted: { icon: 'upload', color: COLORS.primary },
-  resolution_approved: { icon: 'verified', color: COLORS.secondary },
-  resolution_reopened: { icon: 'sync', color: COLORS.error },
-};
 
 export default function NotificationsScreen({ onClose, onOpenIssue }) {
   const { t } = useI18n();
   const [notifications, setNotifications] = useState([]);
   const [status, setStatus] = useState('loading');
   const [refreshing, setRefreshing] = useState(false);
+
+  const TYPE_META = {
+    acknowledged: { Icon: CircleCheck, color: colors.success, bg: 'bg-success/15' },
+    status_update: { Icon: RefreshCw, color: colors.primary, bg: 'bg-primary/15' },
+    duplicate_merge: { Icon: Users, color: colors.secondary, bg: 'bg-secondary/15' },
+    worker_assigned: { Icon: Wrench, color: colors.warning, bg: 'bg-warning/15' },
+    resolution_submitted: { Icon: Upload, color: colors.info, bg: 'bg-info/15' },
+    resolution_approved: { Icon: CheckCheck, color: colors.success, bg: 'bg-success/15' },
+    resolution_reopened: { Icon: RotateCcw, color: colors.error, bg: 'bg-error/15' },
+  };
 
   const load = useCallback(async () => {
     try {
@@ -38,8 +48,6 @@ export default function NotificationsScreen({ onClose, onOpenIssue }) {
     load();
   }, [load]);
 
-  // Refresh in real time when the server pushes a new notification to the
-  // citizen's socket room (escalation, status change, resolution, ...).
   useEffect(() => {
     return subscribeSocket((event) => {
       if (event === SOCKET_EVENTS.NOTIFICATION) load();
@@ -56,7 +64,9 @@ export default function NotificationsScreen({ onClose, onOpenIssue }) {
     if (item && !item.read) {
       try {
         await api.markNotificationRead(item._id);
-        setNotifications((prev) => prev.map((n) => (n._id === item._id ? { ...n, read: true } : n)));
+        setNotifications((prev) =>
+          prev.map((n) => (n._id === item._id ? { ...n, read: true } : n))
+        );
       } catch {}
     }
     if (onOpenIssue && item?.issueTicketId) onOpenIssue(item.issueTicketId);
@@ -72,105 +82,97 @@ export default function NotificationsScreen({ onClose, onOpenIssue }) {
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
-    <View style={styles.root}>
-      <View style={[styles.header, SHADOWS.card]}>
-        <TouchableOpacity style={styles.backBtn} onPress={onClose}>
-          <Icon name="arrow_back" size={22} color={COLORS.onSurfaceVariant} />
-        </TouchableOpacity>
-        <View style={{ flex: 1 }}>
-          <Text style={styles.title}>{t('notifications.title')}</Text>
-          {unreadCount > 0 && (
-            <Text style={styles.sub}>
+    <View className="flex-1 bg-base-100">
+      <View className="h-14 flex-row items-center gap-2 border-b border-base-300 bg-base-100 px-3">
+        <Pressable
+          className="h-10 w-10 items-center justify-center rounded-full active:bg-base-200"
+          onPress={onClose}
+          accessibilityRole="button"
+          accessibilityLabel={t('common.back')}
+        >
+          <ArrowLeft size={22} color={colors.baseContent} />
+        </Pressable>
+        <View className="flex-1">
+          <Text className="text-title text-base-content">{t('notifications.title')}</Text>
+          {unreadCount > 0 ? (
+            <Text className="text-eyebrow text-muted">
               {unreadCount} {t('notifications.unread')}
             </Text>
-          )}
+          ) : null}
         </View>
-        {unreadCount > 0 && (
-          <TouchableOpacity onPress={handleMarkAll} hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}>
-            <Text style={styles.markAll}>{t('notifications.markAllRead')}</Text>
-          </TouchableOpacity>
-        )}
+        {unreadCount > 0 ? (
+          <Pressable
+            onPress={handleMarkAll}
+            hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
+            accessibilityRole="button"
+            accessibilityLabel={t('notifications.markAllRead')}
+          >
+            <Text className="text-label font-semibold text-primary">
+              {t('notifications.markAllRead')}
+            </Text>
+          </Pressable>
+        ) : null}
       </View>
 
       <FlatList
         data={notifications}
         keyExtractor={(item) => String(item._id)}
-        contentContainerStyle={styles.listContent}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
+        contentContainerStyle={{ padding: 12, paddingBottom: 32, flexGrow: 1 }}
+        refreshControl={
+          <RefreshControl
+            refreshing={refreshing}
+            onRefresh={handleRefresh}
+            tintColor={colors.primary}
+            colors={[colors.primary]}
+          />
+        }
         ListEmptyComponent={
-          <View style={styles.empty}>
-            <Icon name="notifications" size={40} color={COLORS.outline} />
-            <Text style={styles.emptyTitle}>{t('notifications.empty')}</Text>
-            <Text style={styles.emptySub}>{t('notifications.emptySub')}</Text>
+          <View className="flex-1 items-center justify-center gap-2 pt-16">
+            <BellOff size={44} color={colors.muted} />
+            <Text className="text-title text-base-content">{t('notifications.empty')}</Text>
+            <Text className="max-w-[260px] text-center text-body text-muted">
+              {t('notifications.emptySub')}
+            </Text>
           </View>
         }
         renderItem={({ item }) => {
           const meta = TYPE_META[item.type] || TYPE_META.status_update;
+          const Glyph = meta.Icon;
           return (
-            <TouchableOpacity
-              style={[styles.notifRow, !item.read && styles.notifRowUnread]}
+            <Pressable
+              className={
+                !item.read
+                  ? 'mb-2.5 flex-row items-start gap-3 rounded-box border border-primary bg-primary/5 p-3.5'
+                  : 'mb-2.5 flex-row items-start gap-3 rounded-box border border-base-300 bg-base-100 p-3.5 active:bg-base-200'
+              }
               onPress={() => handleOpen(item)}
-              activeOpacity={0.7}
+              accessibilityRole="button"
             >
-              <View style={[styles.notifIcon, { backgroundColor: meta.color + '18' }]}>
-                <Icon name={meta.icon} size={18} color={meta.color} />
+              <View
+                className="h-9 w-9 items-center justify-center rounded-full bg-base-200"
+              >
+                <Glyph size={18} color={meta.color} />
               </View>
-              <View style={{ flex: 1, gap: 2 }}>
-                <Text style={[styles.notifText, !item.read && styles.notifTextUnread]} numberOfLines={3}>
+              <View className="flex-1 gap-0.5">
+                <Text
+                  className={
+                    !item.read
+                      ? 'text-body font-semibold text-base-content'
+                      : 'text-body text-base-content'
+                  }
+                  numberOfLines={3}
+                >
                   {item.message}
                 </Text>
-                <Text style={styles.notifTime}>{localizedTimeAgo(item.createdAt, t)}</Text>
+                <Text className="text-eyebrow text-muted">
+                  {localizedTimeAgo(item.createdAt, t)}
+                </Text>
               </View>
-              {!item.read && <View style={styles.unreadDot} />}
-            </TouchableOpacity>
+              {!item.read && <View className="mt-1.5 h-2 w-2 rounded-full bg-primary" />}
+            </Pressable>
           );
         }}
       />
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
-  header: {
-    height: 60,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.outlineVariant,
-    gap: 8,
-  },
-  backBtn: { width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
-  title: { ...FONTS.headlineSm, color: COLORS.onSurface },
-  sub: { ...FONTS.labelSm, color: COLORS.outline },
-  markAll: { ...FONTS.labelLg, color: COLORS.primary, fontWeight: '600' },
-  listContent: { padding: 12, flexGrow: 1 },
-  notifRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 12,
-    padding: 14,
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderRadius: RADIUS.xl,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    marginBottom: 10,
-  },
-  notifRowUnread: { borderColor: COLORS.primary + '60', backgroundColor: COLORS.primaryFixed + '15' },
-  notifIcon: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  notifText: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, lineHeight: 18 },
-  notifTextUnread: { color: COLORS.onSurface, fontWeight: '600' },
-  notifTime: { ...FONTS.labelSm, color: COLORS.outline, marginTop: 2 },
-  unreadDot: { width: 8, height: 8, borderRadius: 4, backgroundColor: COLORS.primary, marginTop: 6 },
-  empty: { flex: 1, alignItems: 'center', justifyContent: 'center', gap: 8, paddingTop: 60 },
-  emptyTitle: { ...FONTS.headlineSm, color: COLORS.onSurfaceVariant },
-  emptySub: { ...FONTS.bodyMd, color: COLORS.outline, textAlign: 'center', maxWidth: 260 },
-});

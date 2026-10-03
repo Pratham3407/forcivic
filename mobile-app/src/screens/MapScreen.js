@@ -1,7 +1,7 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
 import { View, Text, Pressable, TouchableOpacity, ScrollView, Image, ActivityIndicator, StyleSheet, Platform, Animated, Easing, PanResponder, Dimensions, Linking } from 'react-native';
 import { SHADOWS } from '../theme/colors';
-import { useThemeColors } from '../theme/ThemeProvider';
+import { COLORS as t } from '../constants/colors';
 import { resolveMediaUrl } from '../services/api';
 import Icon from '../components/Icon';
 import StatusBadge from '../components/StatusBadge';
@@ -58,26 +58,24 @@ const PRIORITY_OPTIONS = (t) => [
 // This bridge is also a real bug fix. The screen used to read every colour from
 // the legacy light-only COLORS table, so it ignored dark mode entirely and kept
 // rendering the old blue primary.
+const MAP_COLORS = {
+  primary: t.primary,
+  onPrimary: t['primary-content'],
+  surface: t['base-100'],
+  surfaceMuted: t['base-200'],
+  surfaceStrong: t['base-300'],
+  onSurface: t['base-content'],
+  onSurfaceVariant: t.muted,
+  outline: t.muted,
+  outlineVariant: t['base-300'],
+  success: t.success,
+  warning: t.warning,
+  // Pins and the user dot draw a white ring; that stays literal.
+  onFixed: '#ffffff',
+};
+
 function useMapColors() {
-  const t = useThemeColors();
-  return useMemo(
-    () => ({
-      primary: t.primary,
-      onPrimary: t['primary-content'],
-      surface: t['base-100'],
-      surfaceMuted: t['base-200'],
-      surfaceStrong: t['base-300'],
-      onSurface: t['base-content'],
-      onSurfaceVariant: t.muted,
-      outline: t.muted,
-      outlineVariant: t['base-300'],
-      success: t.success,
-      warning: t.warning,
-      // Pins and the user dot draw a white ring; that stays literal.
-      onFixed: '#ffffff',
-    }),
-    [t]
-  );
+  return MAP_COLORS;
 }
 
 function IssuePin({ levelKey, isActive }) {

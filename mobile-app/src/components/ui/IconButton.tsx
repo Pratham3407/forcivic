@@ -3,8 +3,7 @@ import { ActivityIndicator, Pressable } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import type { LucideIcon } from "lucide-react-native";
 import { cx } from "../../utils/cx";
-import { useThemeColors } from "../../theme/ThemeProvider";
-import type { TokenName } from "../../theme/palette";
+import { COLORS as colors, type ColorToken } from "../../constants/colors";
 
 export type IconButtonVariant = "plain" | "filled" | "outline";
 export type IconButtonShape = "rounded" | "circle";
@@ -24,7 +23,7 @@ export type IconButtonProps = {
   size?: number;
   loading?: boolean;
   disabled?: boolean;
-  tint?: TokenName;
+  tint?: ColorToken;
   testID?: string;
   className?: string;
   style?: StyleProp<ViewStyle>;
@@ -41,7 +40,7 @@ const SHAPE: Record<IconButtonShape, string> = {
   circle: "rounded-full",
 };
 
-const TINT_TOKEN: Record<IconButtonVariant, TokenName> = {
+const TINT_TOKEN: Record<IconButtonVariant, ColorToken> = {
   plain: "base-content",
   filled: "primary-container-content",
   outline: "base-content",
@@ -62,7 +61,6 @@ export default function IconButton({
   style,
 }: IconButtonProps) {
   const inert = disabled || loading;
-  const colors = useThemeColors();
   const tintColor = colors[tint ?? TINT_TOKEN[variant]];
 
   return (

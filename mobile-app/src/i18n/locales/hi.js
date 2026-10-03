@@ -299,6 +299,13 @@ export default {
     submitAnyway: 'फिर भी नई रिपोर्ट सबमिट करें',
     upvoteAddedTitle: 'पुष्टि जोड़ी गई',
     upvoteAddedSub: 'यह पहले से मौजूद शिकायत जैसी है, इसलिए आपकी पुष्टि उसी थ्रेड में जोड़ी गई।',
+    aiSuggested: 'सुझाव: {category}',
+    aiTapToAccept: 'चुनने के लिए टैप करें',
+    aiDetecting: 'सुझाव के लिए फोटो का विश्लेषण किया जा रहा है…',
+    aiSuggestionDismiss: 'सुझाव हटाएं',
+    aiNoMatchTitle: 'कोई स्पष्ट श्रेणी नहीं मिली',
+    aiNoMatchSub: 'अपलोड की गई फ़ोटो किसी नागरिक समस्या से मेल नहीं खाती। कृपया नीचे से श्रेणी चुनें।',
+    aiAlternatives: 'संभावित श्रेणियां:',
   },
   detail: {
     issueId: 'शिकायत ID',

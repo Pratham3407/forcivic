@@ -2,7 +2,6 @@ import React from "react";
 import { Text, View } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import { cx } from "../../utils/cx";
-import { useThemeColors } from "../../theme/ThemeProvider";
 
 /** Mirrors `Issue.assignedWorker` / `Issue.officerInCharge` on the server. */
 export type Officer = {
@@ -34,7 +33,6 @@ export default function OfficerCard({
   className,
   style,
 }: OfficerCardProps) {
-  const colors = useThemeColors();
   const name = officer?.name?.trim();
 
   if (!name) return null;

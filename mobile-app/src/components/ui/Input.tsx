@@ -2,7 +2,7 @@ import React, { useState } from "react";
 import { Text, TextInput, View } from "react-native";
 import type { TextInputProps } from "react-native";
 import { cx } from "../../utils/cx";
-import { useThemeColors } from "../../theme/ThemeProvider";
+import { COLORS as colors } from "../../constants/colors";
 
 export type InputProps = TextInputProps & {
   label?: string;
@@ -42,7 +42,6 @@ export default function Input({
 }: InputProps) {
   const [focused, setFocused] = useState(false);
   const invalid = !!error;
-  const colors = useThemeColors();
 
   return (
     <View className={cx("w-full gap-1.5", containerClassName)}>

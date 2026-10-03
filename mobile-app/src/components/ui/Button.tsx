@@ -3,8 +3,7 @@ import { ActivityIndicator, Pressable, Text } from "react-native";
 import type { StyleProp, ViewStyle } from "react-native";
 import type { LucideIcon } from "lucide-react-native";
 import { cx } from "../../utils/cx";
-import { useThemeColors } from "../../theme/ThemeProvider";
-import type { TokenName } from "../../theme/palette";
+import { COLORS as colors, type ColorToken } from "../../constants/colors";
 
 export type ButtonVariant = "filled" | "outline" | "ghost" | "text" | "danger";
 export type ButtonSize = "sm" | "md" | "lg";
@@ -62,7 +61,7 @@ const LABEL_SIZE: Record<ButtonSize, string> = {
 const ICON_SIZE: Record<ButtonSize, number> = { sm: 16, md: 18, lg: 20 };
 
 /** Token used for the icon and spinner, which need a colour value not a class. */
-const TINT_TOKEN: Record<ButtonVariant, TokenName> = {
+const TINT_TOKEN: Record<ButtonVariant, ColorToken> = {
   filled: "primary-content",
   outline: "base-content",
   ghost: "base-content",
@@ -97,7 +96,6 @@ export default function Button({
 }: ButtonProps) {
   const inert = disabled || loading;
   const tint = LABEL[variant];
-  const colors = useThemeColors();
   const tintColor = colors[TINT_TOKEN[variant]];
   const LeftIcon = iconLeft;
   const RightIcon = iconRight;
