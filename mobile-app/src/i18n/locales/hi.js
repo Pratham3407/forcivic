@@ -123,6 +123,7 @@ export default {
     searchPlaceholder: 'शिकायतें या क्षेत्र खोजें…',
     detectingLocation: 'आपका स्थान पता लगाया जा रहा है…',
     loadingFeed: 'नागरिक शिकायतें लोड हो रही हैं…',
+    wardArea: 'वार्ड क्षेत्र',
     noIssues: 'आपके क्षेत्र में अभी कोई शिकायत नहीं मिली।',
     noIssuesSub: 'सबसे पहले रिपोर्ट करें और सिविक पॉइंट्स पाएं।',
     errorBanner: 'सर्वर से संपर्क नहीं हो सका। अंतिम ज्ञात डेटा दिखाया जा रहा है।',
@@ -153,6 +154,9 @@ export default {
     comments: 'टिप्पणियाँ',
     flag: 'ध्वज',
     confirmations: 'पुष्टि',
+    // Accessibility label for the photo/title tap targets, which otherwise
+    // announce as an unnamed button.
+    openIssue: 'समस्या खोलें: {title}',
   },
   map: {
     noMatch: 'आपके फ़िल्टर से कोई शिकायत मेल नहीं खाती',
@@ -181,6 +185,9 @@ export default {
     priorityLow: 'निम्न',
     readMore: 'और पढ़ें',
     directions: 'दिशा-निर्देश',
+    zoomIn: 'ज़ूम इन करें',
+    zoomOut: 'ज़ूम आउट करें',
+    myLocation: 'मेरी लोकेशन',
   },
   report: {
     title: 'शिकायत दर्ज करें',
@@ -292,6 +299,13 @@ export default {
     submitAnyway: 'फिर भी नई रिपोर्ट सबमिट करें',
     upvoteAddedTitle: 'पुष्टि जोड़ी गई',
     upvoteAddedSub: 'यह पहले से मौजूद शिकायत जैसी है, इसलिए आपकी पुष्टि उसी थ्रेड में जोड़ी गई।',
+    aiSuggested: 'सुझाव: {category}',
+    aiTapToAccept: 'चुनने के लिए टैप करें',
+    aiDetecting: 'सुझाव के लिए फोटो का विश्लेषण किया जा रहा है…',
+    aiSuggestionDismiss: 'सुझाव हटाएं',
+    aiNoMatchTitle: 'कोई स्पष्ट श्रेणी नहीं मिली',
+    aiNoMatchSub: 'अपलोड की गई फ़ोटो किसी नागरिक समस्या से मेल नहीं खाती। कृपया नीचे से श्रेणी चुनें।',
+    aiAlternatives: 'संभावित श्रेणियां:',
   },
   detail: {
     issueId: 'शिकायत ID',

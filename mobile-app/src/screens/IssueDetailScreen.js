@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useState, useMemo } from "react";
 import {
   View,
   Text,
@@ -10,7 +10,7 @@ import {
   ActivityIndicator,
 } from "react-native";
 import { useVideoPlayer, VideoView } from "expo-video";
-import { COLORS, FONTS, RADIUS, SHADOWS } from "../theme/colors";
+import { COLORS as colors } from "../constants/colors";
 import Icon from "../components/Icon";
 import StatusBadge from "../components/StatusBadge";
 import CommentItem from "../components/CommentItem";
@@ -38,6 +38,7 @@ const STATUS_KEY = {
 // playback errors (falls back to the poster + localized error message).
 function VideoEvidence({ item }) {
   const { t } = useI18n();
+  const styles = useMemo(() => createStyles(colors), []);
   const [playing, setPlaying] = useState(false);
   const [playerStatus, setPlayerStatus] = useState("idle");
   const [thumbFailed, setThumbFailed] = useState(false);
@@ -61,8 +62,8 @@ function VideoEvidence({ item }) {
 
   if (!hasUrl) {
     return (
-      <View style={[styles.fieldPhoto, SHADOWS.card, styles.videoPlaceholder]}>
-        <Icon name="videocam" size={28} color={COLORS.onSurfaceVariant} />
+      <View style={[styles.fieldPhoto, styles.videoPlaceholder]}>
+        <Icon name="videocam" size={28} color={colors.muted} />
         <Text style={styles.videoErrorText}>{t("detail.videoError")}</Text>
       </View>
     );
@@ -71,8 +72,8 @@ function VideoEvidence({ item }) {
   if (playing) {
     if (playerStatus === "error") {
       return (
-        <View style={[styles.fieldPhoto, SHADOWS.card, styles.videoPlaceholder]}>
-          <Icon name="error_outline" size={28} color={COLORS.onSurfaceVariant} />
+        <View style={[styles.fieldPhoto, styles.videoPlaceholder]}>
+          <Icon name="error_outline" size={28} color={colors.muted} />
           <Text style={styles.videoErrorText}>{t("detail.videoError")}</Text>
           <TouchableOpacity
             onPress={stopPlayback}
@@ -86,13 +87,13 @@ function VideoEvidence({ item }) {
     }
     if (playerStatus === "loading" || playerStatus === "idle") {
       return (
-        <View style={[styles.fieldPhoto, SHADOWS.card, styles.videoPlaceholder]}>
-          <ActivityIndicator size="large" color={COLORS.primary} />
+        <View style={[styles.fieldPhoto, styles.videoPlaceholder]}>
+          <ActivityIndicator size="large" color={colors.primary} />
         </View>
       );
     }
     return (
-      <View style={[styles.fieldPhoto, SHADOWS.card]}>
+      <View style={styles.fieldPhoto}>
         <VideoView
           player={player}
           style={styles.fieldPhotoImg}
@@ -105,34 +106,30 @@ function VideoEvidence({ item }) {
 
   return (
     <TouchableOpacity
-      style={[styles.fieldPhoto, SHADOWS.card]}
+      style={styles.fieldPhoto}
       activeOpacity={0.85}
       onPress={() => {
         setPlaying(true);
         player.play();
       }}
-      hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
     >
-      {item.thumbnailUrl && !thumbFailed ? (
+      {thumbFailed || !item.thumbnailUrl ? (
+        <View style={[styles.fieldPhotoImg, styles.videoPlaceholder]}>
+          <Icon name="videocam" size={28} color={colors.muted} />
+        </View>
+      ) : (
         <Image
-          source={{ uri: item.thumbnailUrl }}
+          source={{ uri: resolveMediaUrl(item.thumbnailUrl) }}
           style={styles.fieldPhotoImg}
-          resizeMode="cover"
           onError={() => setThumbFailed(true)}
         />
-      ) : (
-        <View style={[styles.fieldPhotoImg, styles.videoPlaceholder]}>
-          <Icon name="videocam" size={28} color={COLORS.onSurfaceVariant} />
-        </View>
       )}
-      {duration ? (
-        <View style={styles.videoDurationBadge}>
-          <Icon name="videocam" size={11} color={COLORS.onPrimary} />
-          <Text style={styles.videoDurationText}>{duration}</Text>
-        </View>
-      ) : null}
-      <View style={styles.videoPlayBadge}>
-        <Icon name="play_arrow" size={22} color={COLORS.onPrimary} />
+      <View style={styles.videoDurationBadge} pointerEvents="none">
+        <Icon name="videocam" size={11} color={colors["primary-content"]} />
+        <Text style={styles.videoDurationText}>{duration}</Text>
+      </View>
+      <View style={styles.videoPlayBadge} pointerEvents="none">
+        <Icon name="play_arrow" size={22} color={colors["primary-content"]} />
       </View>
     </TouchableOpacity>
   );
@@ -149,6 +146,8 @@ export default function IssueDetailScreen({
   onFlagIssue,
 }) {
   const { t } = useI18n();
+  const styles = useMemo(() => createStyles(colors), []);
+
   const [busy, setBusy] = useState(false);
   const [comments, setComments] = useState([]);
   const [commentsLoading, setCommentsLoading] = useState(true);
@@ -244,7 +243,7 @@ export default function IssueDetailScreen({
             activeOpacity={0.7}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Icon name="arrow_back" size={22} color={COLORS.onSurfaceVariant} />
+            <Icon name="arrow_back" size={22} color={colors.muted} />
           </TouchableOpacity>
           <Text style={styles.topBarTitle}>{t("tabs.issues")}</Text>
         </View>
@@ -255,13 +254,13 @@ export default function IssueDetailScreen({
             activeOpacity={0.7}
             hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
           >
-            <Icon name="flag" size={20} color={COLORS.onSurfaceVariant} />
+            <Icon name="flag" size={20} color={colors.muted} />
           </TouchableOpacity>
         </View>
       </View>
 
       <ScrollView
-        contentContainerStyle={styles.content}
+        contentContainerStyle={[styles.content, { paddingBottom: 110 }]}
         showsVerticalScrollIndicator={false}
       >
         {/* Header Info */}
@@ -272,14 +271,14 @@ export default function IssueDetailScreen({
             <Text style={styles.issueId}>#{issue.ticketId || issue.id || issue._id}</Text>
           </View>
           <View style={styles.categoryIcon}>
-            <Icon name="construction" size={24} color={COLORS.onPrimaryContainer} />
+            <Icon name="construction" size={24} color={colors["primary-container-content"]} />
           </View>
         </View>
 
         {/* Moderation flag banner */}
         {issue.status === "Flagged" && (
           <View style={styles.flaggedBanner}>
-            <Icon name="flag" size={16} color={COLORS.error} />
+            <Icon name="flag" size={16} color={colors.error} />
             <Text style={styles.flaggedBannerText}>{t("detail.flaggedNotice")}</Text>
           </View>
         )}
@@ -289,7 +288,7 @@ export default function IssueDetailScreen({
           <TouchableOpacity
             style={[
               styles.engageBtn,
-              upvoted && { backgroundColor: COLORS.primaryFixed },
+              upvoted && { backgroundColor: colors["primary-container"] },
             ]}
             onPress={() => onUpvote && onUpvote(targetId)}
             activeOpacity={0.75}
@@ -298,19 +297,19 @@ export default function IssueDetailScreen({
             <Icon
               name="thumb_up"
               size={18}
-              color={upvoted ? COLORS.primary : COLORS.onSurfaceVariant}
+              color={upvoted ? colors.primary : colors.muted}
             />
             <Text
               style={[
                 styles.engageText,
-                upvoted && { color: COLORS.primary, fontWeight: "700" },
+                upvoted && { color: colors.primary, fontWeight: "700" },
               ]}
             >
               {issue.upvotes || 0} {upvoted ? t("feed.upvoted") : t("feed.upvote")}
             </Text>
           </TouchableOpacity>
           <View style={styles.engageBtn}>
-            <Icon name="chat_bubble" size={17} color={COLORS.onSurfaceVariant} />
+            <Icon name="chat_bubble" size={17} color={colors.muted} />
             <Text style={styles.engageText}>
               {comments.length} {t("feed.comments")}
             </Text>
@@ -322,7 +321,7 @@ export default function IssueDetailScreen({
           <View style={styles.assignItem}>
             <Text style={styles.assignLabel}>{t("detail.assignedTo").toUpperCase()}</Text>
             <View style={styles.assignValue}>
-              <Icon name="domain" size={16} color={COLORS.primary} />
+              <Icon name="domain" size={16} color={colors.primary} />
               <Text style={styles.assignText}>{issue.department}</Text>
             </View>
           </View>
@@ -331,7 +330,7 @@ export default function IssueDetailScreen({
               {t("detail.estResolution").toUpperCase()}
             </Text>
             <View style={styles.assignValue}>
-              <Icon name="calendar_today" size={16} color={COLORS.primary} />
+              <Icon name="calendar_today" size={16} color={colors.primary} />
               <Text style={styles.assignText}>
                 {t("detail.hoursRemaining", { n: issue.slaHoursRemaining })}
               </Text>
@@ -340,7 +339,7 @@ export default function IssueDetailScreen({
         </View>
 
         {/* Status Timeline */}
-        <View style={[styles.timelineCard, SHADOWS.card]}>
+        <View style={styles.timelineCard}>
           <Text style={styles.timelineTitle}>{t("detail.liveProgress")}</Text>
           <View style={styles.timeline}>
             {[...STATUS_LIFECYCLE].reverse().map((status, idx) => {
@@ -361,31 +360,31 @@ export default function IssueDetailScreen({
                     <View
                       style={[
                         styles.timelineLine,
-                        isDone && { backgroundColor: COLORS.secondary },
-                        isCurrent && { backgroundColor: COLORS.surfaceVariant },
+                        isDone && { backgroundColor: colors.secondary },
+                        isCurrent && { backgroundColor: colors["base-300"] },
                       ]}
                     />
                   )}
                   <View
                     style={[
                       styles.timelineDot,
-                      isDone && { backgroundColor: COLORS.secondary },
-                      isCurrent && { backgroundColor: COLORS.primary },
+                      isDone && { backgroundColor: colors.secondary },
+                      isCurrent && { backgroundColor: colors.primary },
                       isFuture && {
-                        backgroundColor: COLORS.surfaceContainerHighest,
+                        backgroundColor: colors["base-300"],
                         borderWidth: 2,
-                        borderColor: COLORS.outlineVariant,
+                        borderColor: colors["base-300"],
                       },
                     ]}
                   >
-                    {isDone && <Icon name="check" size={12} color={COLORS.onSecondary} />}
-                    {isCurrent && <Icon name="sync" size={12} color={COLORS.onPrimary} />}
+                    {isDone && <Icon name="check" size={12} color={colors["secondary-content"]} />}
+                    {isCurrent && <Icon name="sync" size={12} color={colors["primary-content"]} />}
                   </View>
                   <View style={styles.timelineText}>
                     <Text
                       style={[
                         styles.timelineStatus,
-                        isCurrent && { color: COLORS.primary, fontWeight: "700" },
+                        isCurrent && { color: colors.primary, fontWeight: "700" },
                       ]}
                     >
                       {t(STATUS_KEY[status] || "detail.statusReported")}
@@ -421,8 +420,8 @@ export default function IssueDetailScreen({
                 : videos.length
                   ? t("detail.videoCount", { n: videos.length })
                   : t("detail.photoCount", {
-                      n: issue.photoUrl && issue.resolutionPhotoUrl ? 2 : 1,
-                    });
+                    n: issue.photoUrl && issue.resolutionPhotoUrl ? 2 : 1,
+                  });
           return (
             <View style={styles.fieldSection}>
               <View style={styles.fieldHeader}>
@@ -434,7 +433,7 @@ export default function IssueDetailScreen({
                   m.type === "video" ? (
                     <VideoEvidence key={`ev-${i}`} item={m} />
                   ) : (
-                    <View key={`ev-${i}`} style={[styles.fieldPhoto, SHADOWS.card]}>
+                    <View key={`ev-${i}`} style={styles.fieldPhoto}>
                       <Image
                         source={{ uri: resolveMediaUrl(m.url) }}
                         style={styles.fieldPhotoImg}
@@ -443,7 +442,7 @@ export default function IssueDetailScreen({
                   ),
                 )}
                 {mediaItems.length === 0 && issue.photoUrl && (
-                  <View style={[styles.fieldPhoto, SHADOWS.card]}>
+                  <View style={styles.fieldPhoto}>
                     <Image
                       source={{ uri: resolveMediaUrl(issue.photoUrl) }}
                       style={styles.fieldPhotoImg}
@@ -451,7 +450,7 @@ export default function IssueDetailScreen({
                   </View>
                 )}
                 {issue.resolutionPhotoUrl && (
-                  <View style={[styles.fieldPhoto, SHADOWS.card]}>
+                  <View style={styles.fieldPhoto}>
                     <Image
                       source={{ uri: resolveMediaUrl(issue.resolutionPhotoUrl) }}
                       style={styles.fieldPhotoImg}
@@ -469,7 +468,7 @@ export default function IssueDetailScreen({
             <Text style={styles.officerTitle}>{t("detail.officerFeedback")}</Text>
             <View style={styles.officerMsg}>
               <View style={styles.officerAvatar}>
-                <Icon name="person" size={18} color={COLORS.primary} />
+                <Icon name="person" size={18} color={colors.primary} />
               </View>
               <View style={styles.officerBubble}>
                 <View style={styles.officerBubbleTop}>
@@ -490,7 +489,7 @@ export default function IssueDetailScreen({
 
           {commentsLoading ? (
             <View style={styles.commentsLoading}>
-              <ActivityIndicator color={COLORS.primary} size="small" />
+              <ActivityIndicator color={colors.primary} size="small" />
             </View>
           ) : comments.length === 0 ? (
             <Text style={styles.commentsEmpty}>{t("detail.noComments")}</Text>
@@ -505,7 +504,7 @@ export default function IssueDetailScreen({
             <TextInput
               style={styles.composerInput}
               placeholder={t("detail.commentPlaceholder")}
-              placeholderTextColor={COLORS.outline}
+              placeholderTextColor={colors.muted}
               value={commentText}
               onChangeText={setCommentText}
               multiline
@@ -521,7 +520,7 @@ export default function IssueDetailScreen({
               activeOpacity={0.85}
               hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
             >
-              <Icon name="send" size={18} color={COLORS.onPrimary} />
+              <Icon name="send" size={18} color={colors["primary-content"]} />
             </TouchableOpacity>
           </View>
           <Text style={styles.composerHint}>
@@ -541,7 +540,7 @@ export default function IssueDetailScreen({
             disabled={busy}
             activeOpacity={0.85}
           >
-            <Icon name="verified" size={20} color={COLORS.onPrimary} />
+            <Icon name="verified" size={20} color={colors["primary-content"]} />
             <Text style={styles.verifyBtnText}>{t("detail.verifyResolution")}</Text>
           </TouchableOpacity>
           <TouchableOpacity
@@ -550,7 +549,7 @@ export default function IssueDetailScreen({
             disabled={busy}
             activeOpacity={0.85}
           >
-            <Icon name="replay" size={20} color={COLORS.onSurfaceVariant} />
+            <Icon name="replay" size={20} color={colors.muted} />
             <Text style={styles.reopenBtnText}>{t("detail.notResolvedReopen")}</Text>
           </TouchableOpacity>
           <Text style={styles.verifyHint}>{t("detail.verifyHint")}</Text>
@@ -558,8 +557,8 @@ export default function IssueDetailScreen({
       )}
       {issue.status === "Verified/Closed" && (
         <View style={styles.bottomAction}>
-          <View style={[styles.verifyBtn, { backgroundColor: COLORS.secondary }]}>
-            <Icon name="check_circle" size={20} color={COLORS.onPrimary} />
+          <View style={[styles.verifyBtn, { backgroundColor: colors.secondary }]}>
+            <Icon name="check_circle" size={20} color={colors["primary-content"]} />
             <Text style={styles.verifyBtnText}>{t("detail.resolutionVerified")}</Text>
           </View>
           <Text style={styles.verifyHint}>{t("detail.verifiedHint")}</Text>
@@ -569,338 +568,349 @@ export default function IssueDetailScreen({
       <FlagModal
         visible={flagVisible}
         issueTitle={issue.title}
-        onClose={() => setFlagVisible(false)}
         onSubmit={handleFlagSubmit}
+        onCancel={() => setFlagVisible(false)}
         submitting={flagSubmitting}
       />
     </View>
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
+function createStyles(colors) {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors["base-100"] },
 
-  // Top Bar
-  topBar: {
-    height: 56,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderBottomWidth: 1,
-    borderBottomColor: COLORS.outlineVariant,
-  },
-  topBarLeft: { flexDirection: "row", alignItems: "center", gap: 16 },
-  topBarRight: { flexDirection: "row", alignItems: "center", gap: 8 },
-  backBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  iconBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  topBarTitle: { ...FONTS.headlineMdMobile, color: COLORS.primary },
+    // Top Bar
+    topBar: {
+      height: 56,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: 16,
+      backgroundColor: colors["base-100"],
+      borderBottomWidth: 1,
+      borderBottomColor: colors["base-300"],
+    },
+    topBarLeft: { flexDirection: "row", alignItems: "center", gap: 16 },
+    topBarRight: { flexDirection: "row", alignItems: "center", gap: 8 },
+    backBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    iconBtn: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    topBarTitle: { fontSize: 18, fontFamily: "Outfit-Bold", color: colors.primary, fontWeight: "700" },
 
-  content: { padding: 16 },
+    content: { padding: 16 },
 
-  // Header
-  headerSection: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    marginBottom: 16,
-  },
-  headerLeft: { flex: 1, gap: 8 },
-  issueTitle: { ...FONTS.headlineMdMobile, color: COLORS.onSurface, marginTop: 4 },
-  issueId: { ...FONTS.labelMd, color: COLORS.outline, letterSpacing: 1 },
-  categoryIcon: {
-    width: 48,
-    height: 48,
-    borderRadius: RADIUS.xl,
-    backgroundColor: COLORS.primaryContainer,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  flaggedBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    backgroundColor: COLORS.errorContainer,
-    borderRadius: RADIUS.lg,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 16,
-  },
-  flaggedBannerText: {
-    ...FONTS.bodyMd,
-    color: COLORS.onErrorContainer,
-    flex: 1,
-  },
+    // Header
+    headerSection: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "flex-start",
+      marginBottom: 16,
+    },
+    headerLeft: { flex: 1, gap: 8 },
+    issueTitle: { fontSize: 20, fontFamily: "Outfit-Bold", color: colors["base-content"], marginTop: 4, fontWeight: "700" },
+    issueId: { fontSize: 12, fontFamily: "Inter-Regular", color: colors.muted, letterSpacing: 1 },
+    categoryIcon: {
+      width: 48,
+      height: 48,
+      borderRadius: 16,
+      backgroundColor: colors["primary-container"],
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    flaggedBanner: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      backgroundColor: colors["error-container"],
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      marginBottom: 16,
+    },
+    flaggedBannerText: {
+      fontSize: 14,
+      fontFamily: "Inter-Regular",
+      color: colors["error-container-content"],
+      flex: 1,
+    },
 
-  // Engagement row
-  engageRow: { flexDirection: "row", gap: 8, marginBottom: 20 },
-  engageBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    borderRadius: RADIUS.lg,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    backgroundColor: COLORS.surfaceContainerLowest,
-  },
-  engageText: { ...FONTS.labelMd, color: COLORS.onSurfaceVariant },
+    // Engagement row
+    engageRow: { flexDirection: "row", gap: 8, marginBottom: 20 },
+    engageBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 6,
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 8,
+      backgroundColor: colors["base-100"],
+    },
+    engageText: { fontSize: 13, fontFamily: "Inter-Medium", color: colors.muted },
 
-  // Assignment Grid
-  assignGrid: {
-    flexDirection: "row",
-    gap: 16,
-    paddingTop: 20,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.outlineVariant,
-    marginBottom: 24,
-  },
-  assignItem: { flex: 1, gap: 4 },
-  assignLabel: {
-    ...FONTS.labelSm,
-    color: COLORS.outline,
-    textTransform: "uppercase",
-    letterSpacing: 2,
-  },
-  assignValue: { flexDirection: "row", alignItems: "center", gap: 6 },
-  assignText: { ...FONTS.labelLg, color: COLORS.onSurface, fontWeight: "700" },
+    // Assignment Grid
+    assignGrid: {
+      flexDirection: "row",
+      gap: 16,
+      paddingTop: 20,
+      borderTopWidth: 1,
+      borderTopColor: colors["base-300"],
+      marginBottom: 24,
+    },
+    assignItem: { flex: 1, gap: 4 },
+    assignLabel: {
+      fontSize: 11,
+      fontFamily: "Inter-Regular",
+      color: colors.muted,
+      textTransform: "uppercase",
+      letterSpacing: 2,
+    },
+    assignValue: { flexDirection: "row", alignItems: "center", gap: 6 },
+    assignText: { fontSize: 14, fontFamily: "Outfit-Bold", color: colors["base-content"], fontWeight: "700" },
 
-  // Timeline
-  timelineCard: {
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    borderRadius: RADIUS.xl,
-    padding: 24,
-    marginBottom: 24,
-  },
-  timelineTitle: { ...FONTS.labelLg, color: COLORS.onSurface, marginBottom: 24 },
-  timeline: { gap: 24 },
-  timelineItem: { flexDirection: "row", gap: 16 },
-  timelineLine: {
-    position: "absolute",
-    left: 11,
-    top: 24,
-    bottom: -24,
-    width: 2,
-    backgroundColor: COLORS.surfaceVariant,
-  },
-  timelineDot: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  timelineText: { flex: 1 },
-  timelineStatus: { ...FONTS.labelLg, color: COLORS.onSurface },
-  timelineNote: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginTop: 2 },
-  timelineTime: { ...FONTS.labelSm, color: COLORS.outline, marginTop: 2 },
+    // Timeline
+    timelineCard: {
+      backgroundColor: colors["base-100"],
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+      borderRadius: 16,
+      padding: 24,
+      marginBottom: 24,
+    },
+    timelineTitle: { fontSize: 15, fontFamily: "Outfit-Bold", color: colors["base-content"], marginBottom: 24, fontWeight: "700" },
+    timeline: { gap: 24 },
+    timelineItem: { flexDirection: "row", gap: 16 },
+    timelineLine: {
+      position: "absolute",
+      left: 11,
+      top: 24,
+      bottom: -24,
+      width: 2,
+      backgroundColor: colors["base-300"],
+    },
+    timelineDot: {
+      width: 24,
+      height: 24,
+      borderRadius: 12,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    timelineText: { flex: 1 },
+    timelineStatus: { fontSize: 14, fontFamily: "Outfit-Bold", color: colors["base-content"] },
+    timelineNote: { fontSize: 13, fontFamily: "Inter-Regular", color: colors.muted, marginTop: 2 },
+    timelineTime: { fontSize: 11, fontFamily: "Inter-Regular", color: colors.muted, marginTop: 2 },
 
-  // Field Updates
-  fieldSection: { marginBottom: 24 },
-  fieldHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 16,
-  },
-  fieldTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
-  fieldCount: {
-    ...FONTS.labelSm,
-    color: COLORS.primary,
-    textTransform: "uppercase",
-    fontWeight: "700",
-    letterSpacing: 2,
-  },
-  fieldPhoto: {
-    width: 192,
-    height: 108,
-    borderRadius: RADIUS.xl,
-    overflow: "hidden",
-    marginRight: 16,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-  },
-  fieldPhotoImg: { width: "100%", height: "100%", resizeMode: "cover" },
-  videoPlaceholder: {
-    backgroundColor: COLORS.surfaceContainerHigh,
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-  },
-  videoErrorText: {
-    ...FONTS.labelSm,
-    color: COLORS.outline,
-    textAlign: "center",
-    paddingHorizontal: 8,
-  },
-  videoBackText: {
-    ...FONTS.labelSm,
-    color: COLORS.primary,
-    fontWeight: "700",
-    marginTop: 2,
-  },
-  videoPlayBadge: {
-    position: "absolute",
-    alignSelf: "center",
-    top: "50%",
-    marginTop: -20,
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: "rgba(0, 0, 0, 0.55)",
-    alignItems: "center",
-    justifyContent: "center",
-    borderWidth: 2,
-    borderColor: "rgba(255, 255, 255, 0.8)",
-  },
-  videoDurationBadge: {
-    position: "absolute",
-    left: 8,
-    bottom: 8,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 3,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: RADIUS.sm,
-    backgroundColor: "rgba(0, 0, 0, 0.65)",
-  },
-  videoDurationText: { ...FONTS.labelSm, color: COLORS.onPrimary, fontWeight: "700" },
+    // Field Updates
+    fieldSection: { marginBottom: 24 },
+    fieldHeader: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 16,
+    },
+    fieldTitle: { fontSize: 15, fontFamily: "Outfit-Bold", color: colors["base-content"], fontWeight: "700" },
+    fieldCount: {
+      fontSize: 12,
+      fontFamily: "Inter-Regular",
+      color: colors.primary,
+      textTransform: "uppercase",
+      fontWeight: "700",
+      letterSpacing: 2,
+    },
+    fieldPhoto: {
+      width: 192,
+      height: 108,
+      borderRadius: 16,
+      overflow: "hidden",
+      marginRight: 16,
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+    },
+    fieldPhotoImg: { width: "100%", height: "100%", resizeMode: "cover" },
+    videoPlaceholder: {
+      backgroundColor: colors["base-200"],
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+    },
+    videoErrorText: {
+      fontSize: 12,
+      fontFamily: "Inter-Regular",
+      color: colors.muted,
+      textAlign: "center",
+      paddingHorizontal: 8,
+    },
+    videoBackText: {
+      fontSize: 12,
+      fontFamily: "Inter-Bold",
+      color: colors.primary,
+      fontWeight: "700",
+      marginTop: 2,
+    },
+    videoPlayBadge: {
+      position: "absolute",
+      alignSelf: "center",
+      top: "50%",
+      marginTop: -20,
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: "rgba(0, 0, 0, 0.55)",
+      alignItems: "center",
+      justifyContent: "center",
+      borderWidth: 2,
+      borderColor: "rgba(255, 255, 255, 0.8)",
+    },
+    videoDurationBadge: {
+      position: "absolute",
+      left: 8,
+      bottom: 8,
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 3,
+      paddingHorizontal: 6,
+      paddingVertical: 2,
+      borderRadius: 4,
+      backgroundColor: "rgba(0, 0, 0, 0.65)",
+    },
+    videoDurationText: { fontSize: 11, fontFamily: "Inter-Bold", color: colors["primary-content"], fontWeight: "700" },
 
-  // Officer
-  officerSection: { gap: 16, marginBottom: 24 },
-  officerTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
-  officerMsg: { flexDirection: "row", gap: 12 },
-  officerAvatar: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: COLORS.primaryContainer + "50",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  officerBubble: {
-    flex: 1,
-    backgroundColor: COLORS.surfaceContainer,
-    padding: 16,
-    borderRadius: 16,
-    borderTopLeftRadius: 0,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-  },
-  officerBubbleTop: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 4,
-  },
-  officerName: { ...FONTS.labelMd, color: COLORS.onSurface, fontWeight: "700" },
-  officerText: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant },
+    // Officer
+    officerSection: { gap: 16, marginBottom: 24 },
+    officerTitle: { fontSize: 15, fontFamily: "Outfit-Bold", color: colors["base-content"], fontWeight: "700" },
+    officerMsg: { flexDirection: "row", gap: 12 },
+    officerAvatar: {
+      width: 40,
+      height: 40,
+      borderRadius: 20,
+      backgroundColor: colors["primary-container"],
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    officerBubble: {
+      flex: 1,
+      backgroundColor: colors["base-200"],
+      padding: 16,
+      borderRadius: 16,
+      borderTopLeftRadius: 0,
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+    },
+    officerBubbleTop: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+      marginBottom: 4,
+    },
+    officerName: { fontSize: 13, fontFamily: "Outfit-Bold", color: colors["base-content"], fontWeight: "700" },
+    officerText: { fontSize: 13, fontFamily: "Inter-Regular", color: colors.muted },
 
-  // Comments
-  commentsSection: { marginBottom: 24 },
-  commentsHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 8,
-    marginBottom: 16,
-  },
-  commentsTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
-  commentsCount: {
-    ...FONTS.labelMd,
-    color: COLORS.primary,
-    fontWeight: "700",
-    backgroundColor: COLORS.primaryFixed,
-    borderRadius: RADIUS.full,
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  commentsLoading: { paddingVertical: 16, alignItems: "center" },
-  commentsEmpty: { ...FONTS.bodyMd, color: COLORS.onSurfaceVariant, marginBottom: 12 },
-  composer: { flexDirection: "row", alignItems: "flex-end", gap: 8, marginTop: 8 },
-  composerInput: {
-    flex: 1,
-    ...FONTS.bodyMd,
-    color: COLORS.onSurface,
-    backgroundColor: COLORS.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    borderRadius: RADIUS.lg,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    minHeight: 42,
-    maxHeight: 100,
-    textAlignVertical: "top",
-  },
-  sendBtn: {
-    width: 42,
-    height: 42,
-    borderRadius: 21,
-    backgroundColor: COLORS.primary,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  composerHint: {
-    ...FONTS.labelSm,
-    color: COLORS.outline,
-    marginTop: 4,
-    textAlign: "right",
-  },
+    // Comments
+    commentsSection: { marginBottom: 24 },
+    commentsHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 8,
+      marginBottom: 16,
+    },
+    commentsTitle: { fontSize: 15, fontFamily: "Outfit-Bold", color: colors["base-content"], fontWeight: "700" },
+    commentsCount: {
+      fontSize: 13,
+      fontFamily: "Outfit-Bold",
+      color: colors["primary-container-content"],
+      fontWeight: "700",
+      backgroundColor: colors["primary-container"],
+      borderRadius: 9999,
+      paddingHorizontal: 8,
+      paddingVertical: 2,
+    },
+    commentsLoading: { paddingVertical: 16, alignItems: "center" },
+    commentsEmpty: { fontSize: 14, fontFamily: "Inter-Regular", color: colors.muted, marginBottom: 12 },
+    composer: { flexDirection: "row", alignItems: "flex-end", gap: 8, marginTop: 8 },
+    composerInput: {
+      flex: 1,
+      fontSize: 14,
+      fontFamily: "Inter-Regular",
+      color: colors["base-content"],
+      backgroundColor: colors["base-200"],
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      minHeight: 42,
+      maxHeight: 100,
+      textAlignVertical: "top",
+    },
+    sendBtn: {
+      width: 42,
+      height: 42,
+      borderRadius: 21,
+      backgroundColor: colors.primary,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    composerHint: {
+      fontSize: 11,
+      fontFamily: "Inter-Regular",
+      color: colors.muted,
+      marginTop: 4,
+      textAlign: "right",
+    },
 
-  // Bottom Action
-  bottomAction: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.outlineVariant,
-    padding: 16,
-  },
-  verifyBtn: {
-    height: 48,
-    backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.xl,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  verifyBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary },
-  reopenBtn: {
-    height: 48,
-    marginTop: 10,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    borderRadius: RADIUS.xl,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    backgroundColor: COLORS.surfaceContainerLowest,
-  },
-  reopenBtnText: { ...FONTS.labelLg, color: COLORS.onSurfaceVariant, fontWeight: "700" },
-  verifyHint: {
-    ...FONTS.labelSm,
-    color: COLORS.outline,
-    textAlign: "center",
-    marginTop: 8,
-  },
-});
+    // Bottom Action
+    bottomAction: {
+      position: "absolute",
+      bottom: 0,
+      left: 0,
+      right: 0,
+      backgroundColor: colors["base-100"],
+      borderTopWidth: 1,
+      borderTopColor: colors["base-300"],
+      padding: 16,
+    },
+    verifyBtn: {
+      height: 48,
+      backgroundColor: colors.primary,
+      borderRadius: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+    },
+    verifyBtnText: { fontSize: 15, fontFamily: "Outfit-Bold", color: colors["primary-content"], fontWeight: "700" },
+    reopenBtn: {
+      height: 48,
+      marginTop: 10,
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+      borderRadius: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      backgroundColor: colors["base-100"],
+    },
+    reopenBtnText: { fontSize: 15, fontFamily: "Outfit-Bold", color: colors["base-content"], fontWeight: "700" },
+    verifyHint: {
+      fontSize: 11,
+      fontFamily: "Inter-Regular",
+      color: colors.muted,
+      textAlign: "center",
+      marginTop: 8,
+    },
+  });
+}

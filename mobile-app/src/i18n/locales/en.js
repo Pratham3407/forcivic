@@ -123,6 +123,7 @@ export default {
     greeting: 'Good day',
     searchPlaceholder: 'Search issues or area…',
     detectingLocation: 'Detecting your location…',
+    wardArea: 'Ward Area',
     loadingFeed: 'Loading civic issues…',
     noIssues: 'No issues found in your area yet.',
     noIssuesSub: 'Be the first to report one and earn civic points.',
@@ -154,6 +155,9 @@ export default {
     comments: 'Comments',
     flag: 'Flag',
     confirmations: 'confirmed',
+    // Accessibility label for the photo/title tap targets, which otherwise
+    // announce as an unnamed button.
+    openIssue: 'Open issue: {title}',
   },
   map: {
     noMatch: 'No issues match your filters',
@@ -182,6 +186,9 @@ export default {
     priorityLow: 'Low',
     readMore: 'Read more',
     directions: 'Directions',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    myLocation: 'My location',
   },
   report: {
     title: 'Report an Issue',
@@ -293,6 +300,13 @@ export default {
     submitAnyway: 'Submit as new report anyway',
     upvoteAddedTitle: 'Upvote added',
     upvoteAddedSub: 'This looks like an existing issue, so your confirmation was added to that thread instead of creating a duplicate report.',
+    aiSuggested: 'Suggested: {category}',
+    aiTapToAccept: 'Tap to select',
+    aiDetecting: 'Analyzing photo for suggestion…',
+    aiSuggestionDismiss: 'Dismiss suggestion',
+    aiNoMatchTitle: 'No clear category detected',
+    aiNoMatchSub: 'The uploaded image doesn’t clearly match a civic issue. Please select a category below.',
+    aiAlternatives: 'Possible matches:',
   },
   detail: {
     issueId: 'Issue ID',

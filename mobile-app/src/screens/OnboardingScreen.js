@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useMemo } from "react";
 import {
   View,
   Text,
@@ -12,7 +12,7 @@ import {
   Animated,
   Easing,
 } from "react-native";
-import { COLORS, FONTS, RADIUS, SHADOWS } from "../theme/colors";
+import { COLORS as colors } from "../constants/colors";
 import Icon from "../components/Icon";
 import OptionPicker from "../components/OptionPicker";
 import { INDIAN_STATES } from "../shared/constants";
@@ -24,14 +24,6 @@ import { useI18n } from "../i18n/LanguageContext";
 
 const DEV_OTP = "123456";
 
-// Real phone-OTP auth: the backend generates/validates a 6-digit OTP and issues
-// a JWT. Identity is never constructed on the device — it comes from the server.
-//
-// Signup flow (step 1 → 3): details (name + phone) → LOCATION (auto GPS detect
-// via the backend reverse-geocoding proxy, confirmed or corrected manually,
-// with a pincode lookup as fallback) → OTP. The backend re-validates the
-// pincode and stores canonical state/city/district — the app never ships an
-// arbitrary pairing.
 export default function OnboardingScreen({
   onAuthSuccess,
   sessionExpired = false,
@@ -43,6 +35,7 @@ export default function OnboardingScreen({
   onOpenSettings = null,
 }) {
   const { t } = useI18n();
+  const styles = useMemo(() => createStyles(colors), []);
   const flowIdRef = useRef(0);
   const modeMotion = useRef(new Animated.Value(1)).current;
   const [mode, setMode] = useState("signup"); // signup | login
@@ -564,9 +557,9 @@ export default function OnboardingScreen({
     >
       {/* Indian Tricolor Bar */}
       <View style={styles.tricolor}>
-        <View style={[styles.triStripe, { backgroundColor: COLORS.flagSaffron }]} />
-        <View style={[styles.triStripe, { backgroundColor: COLORS.flagWhite }]} />
-        <View style={[styles.triStripe, { backgroundColor: COLORS.flagGreen }]} />
+        <View style={[styles.triStripe, { backgroundColor: FLAG_SAFFRON }]} />
+        <View style={[styles.triStripe, { backgroundColor: FLAG_WHITE }]} />
+        <View style={[styles.triStripe, { backgroundColor: FLAG_GREEN }]} />
       </View>
 
       {sessionExpired && (
@@ -582,14 +575,14 @@ export default function OnboardingScreen({
       >
         <View style={styles.brandSection}>
           <View style={styles.logoCircle}>
-            <Icon name="account_balance" size={36} color={COLORS.primary} />
+            <Icon name="account_balance" size={36} color={colors.primary} />
           </View>
           <Text style={styles.appName}>ForLok</Text>
           <Text style={styles.tagline}>{t("app.tagline")}</Text>
         </View>
 
         <View
-          style={[styles.loginCard, step === 1 && styles.authCardFixed, SHADOWS.card]}
+          style={[styles.loginCard, step === 1 && styles.authCardFixed]}
         >
           {/* Mode switcher */}
           <View style={styles.modeRow}>
@@ -643,7 +636,7 @@ export default function OnboardingScreen({
                   hitSlop={{ top: 12, bottom: 12, left: 12, right: 12 }}
                   activeOpacity={0.7}
                 >
-                  <Icon name="arrow_back" size={18} color={COLORS.primary} />
+                  <Icon name="arrow_back" size={18} color={colors.primary} />
                   <Text style={styles.backLabel}>{t("common.back")}</Text>
                 </TouchableOpacity>
                 <Text style={styles.stepCounter}>
@@ -660,7 +653,7 @@ export default function OnboardingScreen({
                     <TextInput
                       style={[styles.input, errors.name && styles.inputError]}
                       placeholder={t("auth.enterNameHint")}
-                      placeholderTextColor={COLORS.outline + "80"}
+                      placeholderTextColor={colors.muted}
                       value={name}
                       onChangeText={(v) => {
                         setName(v);
@@ -681,7 +674,7 @@ export default function OnboardingScreen({
                     <TextInput
                       style={styles.phoneInput}
                       placeholder={t("auth.enterMobileHint")}
-                      placeholderTextColor={COLORS.outline + "80"}
+                      placeholderTextColor={colors.muted}
                       value={phone}
                       onChangeText={(v) => {
                         setPhone(v.replace(/\D/g, "").slice(0, 10));
@@ -739,7 +732,7 @@ export default function OnboardingScreen({
                           : t("auth.requestOtp")}
                   </Text>
                   {!busy && countdown === 0 && (
-                    <Icon name="arrow_forward" size={18} color={COLORS.onPrimary} />
+                    <Icon name="arrow_forward" size={18} color={colors['primary-content']} />
                   )}
                 </TouchableOpacity>
 
@@ -772,7 +765,7 @@ export default function OnboardingScreen({
                         }}
                         activeOpacity={0.85}
                       >
-                        <Icon name="my_location" size={18} color={COLORS.primary} />
+                        <Icon name="my_location" size={18} color={colors.primary} />
                         <Text style={styles.locationChoiceActiveText}>
                           Current location
                         </Text>
@@ -786,7 +779,7 @@ export default function OnboardingScreen({
                         }}
                         activeOpacity={0.85}
                       >
-                        <Icon name="pin_drop" size={18} color={COLORS.onSurfaceVariant} />
+                        <Icon name="pin_drop" size={18} color={colors.muted} />
                         <Text style={styles.locationChoiceText}>Use pincode</Text>
                       </TouchableOpacity>
                     </View>
@@ -794,7 +787,7 @@ export default function OnboardingScreen({
                     {/* Auto-detect result / progress / failure */}
                     {detecting && (
                       <View style={styles.locationBox}>
-                        <Icon name="gps_fixed" size={16} color={COLORS.secondary} />
+                        <Icon name="gps_fixed" size={16} color={colors.secondary} />
                         <View style={styles.locationBoxBody}>
                           <Text style={styles.locationBoxText}>
                             {t("auth.detectingLocation")}
@@ -805,7 +798,7 @@ export default function OnboardingScreen({
 
                     {!detecting && locResult && (
                       <View style={[styles.locationBox, styles.locationBoxConfirmed]}>
-                        <Icon name="check_circle" size={18} color={COLORS.success} />
+                        <Icon name="check_circle" size={18} color={colors.success} />
                         <View style={styles.locationBoxBody}>
                           <Text style={styles.locationConfirmedTitle}>
                             {t("auth.locationDetected")}
@@ -828,7 +821,7 @@ export default function OnboardingScreen({
 
                     {!detecting && !locResult && detectError && (
                       <View style={styles.locationBox}>
-                        <Icon name="gps_off" size={16} color={COLORS.error} />
+                        <Icon name="gps_off" size={16} color={colors.error} />
                         <View style={styles.locationBoxBody}>
                           <Text style={styles.locationBoxText}>{detectError}</Text>
                         </View>
@@ -837,7 +830,7 @@ export default function OnboardingScreen({
 
                     {!detecting && coordinates && !locResult && (
                       <View style={styles.locationBox}>
-                        <Icon name="my_location" size={16} color={COLORS.success} />
+                        <Icon name="my_location" size={16} color={colors.success} />
                         <View style={styles.locationBoxBody}>
                           <Text style={styles.locationConfirmedTitle}>
                             GPS location detected
@@ -856,7 +849,7 @@ export default function OnboardingScreen({
                       !locationError &&
                       !locationWaitExpired && (
                         <View style={styles.locationBox}>
-                          <Icon name="gps_fixed" size={16} color={COLORS.secondary} />
+                          <Icon name="gps_fixed" size={16} color={colors.secondary} />
                           <View style={styles.locationBoxBody}>
                             <Text style={styles.locationBoxText}>
                               {t("auth.detectingLocation")}
@@ -870,7 +863,7 @@ export default function OnboardingScreen({
 
                     {!detecting && !locResult && !detectError && locationWaitExpired && (
                       <View style={styles.locationBox}>
-                        <Icon name="gps_off" size={16} color={COLORS.error} />
+                        <Icon name="gps_off" size={16} color={colors.error} />
                         <View style={styles.locationBoxBody}>
                           <Text style={styles.locationBoxText}>
                             We could not get a GPS fix. Check Location Services and try
@@ -892,7 +885,7 @@ export default function OnboardingScreen({
 
                     {!detecting && !locResult && locationError && (
                       <View style={styles.locationBox}>
-                        <Icon name="gps_off" size={16} color={COLORS.error} />
+                        <Icon name="gps_off" size={16} color={colors.error} />
                         <View style={styles.locationBoxBody}>
                           <Text style={styles.locationBoxText}>
                             {locationError.message || t("auth.locationDeniedHint")}
@@ -949,7 +942,7 @@ export default function OnboardingScreen({
                           {busy ? t("auth.sending") : t("auth.confirmLocation")}
                         </Text>
                         {!busy && (
-                          <Icon name="check" size={18} color={COLORS.onPrimary} />
+                          <Icon name="check" size={18} color={colors['primary-content']} />
                         )}
                       </TouchableOpacity>
                     </View>
@@ -974,7 +967,7 @@ export default function OnboardingScreen({
                         <Icon
                           name="my_location"
                           size={18}
-                          color={COLORS.onSurfaceVariant}
+                          color={colors.muted}
                         />
                         <Text style={styles.locationChoiceText}>Current location</Text>
                       </TouchableOpacity>
@@ -983,7 +976,7 @@ export default function OnboardingScreen({
                         onPress={() => setLocMode("pincode")}
                         activeOpacity={0.85}
                       >
-                        <Icon name="pin_drop" size={18} color={COLORS.primary} />
+                        <Icon name="pin_drop" size={18} color={colors.primary} />
                         <Text style={styles.locationChoiceActiveText}>Use pincode</Text>
                       </TouchableOpacity>
                     </View>
@@ -995,7 +988,7 @@ export default function OnboardingScreen({
                         <TextInput
                           style={styles.phoneInput}
                           placeholder={t("auth.enterPincodeHint")}
-                          placeholderTextColor={COLORS.outline + "80"}
+                          placeholderTextColor={colors.muted}
                           value={lookupCode}
                           onChangeText={(v) => {
                             setLookupCode(v.replace(/\D/g, "").slice(0, 6));
@@ -1027,7 +1020,7 @@ export default function OnboardingScreen({
 
                     {locResult && (
                       <View style={[styles.locationBox, styles.locationBoxConfirmed]}>
-                        <Icon name="check_circle" size={18} color={COLORS.success} />
+                        <Icon name="check_circle" size={18} color={colors.success} />
                         <View style={styles.locationBoxBody}>
                           <Text style={styles.locationConfirmedTitle}>Area found</Text>
                           <Text style={styles.locationConfirmedText}>
@@ -1052,7 +1045,7 @@ export default function OnboardingScreen({
                         <Text style={styles.primaryBtnText}>
                           {t("auth.confirmLocation")}
                         </Text>
-                        <Icon name="check" size={18} color={COLORS.onPrimary} />
+                        <Icon name="check" size={18} color={colors['primary-content']} />
                       </TouchableOpacity>
                     </View>
                   </>
@@ -1081,7 +1074,7 @@ export default function OnboardingScreen({
                       styles.otpInput,
                     ]}
                     placeholder={t("auth.otpPlaceholder")}
-                    placeholderTextColor={COLORS.outline + "80"}
+                    placeholderTextColor={colors.muted}
                     value={otp}
                     onChangeText={(v) => {
                       setOtp(v.replace(/\D/g, "").slice(0, 6));
@@ -1109,7 +1102,7 @@ export default function OnboardingScreen({
                   <Text style={styles.primaryBtnText}>
                     {busy ? t("auth.verifying") : t("auth.verifyOtp")}
                   </Text>
-                  {!busy && <Icon name="check" size={18} color={COLORS.onPrimary} />}
+                  {!busy && <Icon name="check" size={18} color={colors['primary-content']} />}
                 </TouchableOpacity>
 
                 <View style={styles.resendRow}>
@@ -1140,7 +1133,7 @@ export default function OnboardingScreen({
             {/* Trust Indicator */}
             <View style={styles.trustSection}>
               <View style={styles.trustIcon}>
-                <Icon name="verified_user" size={18} color={COLORS.secondary} />
+                <Icon name="verified_user" size={18} color={colors.secondary} />
               </View>
               <View style={styles.trustContent}>
                 <Text style={styles.trustTitle}>{t("auth.governmentIdentity")}</Text>
@@ -1157,7 +1150,7 @@ export default function OnboardingScreen({
             <Text style={styles.footerLink}>{t("auth.privacy")}</Text>
           </View>
           <View style={styles.footerSecure}>
-            <Icon name="lock" size={14} color={COLORS.onSurfaceVariant} />
+            <Icon name="lock" size={14} color={colors.muted} />
             <Text style={styles.footerSecureText}>{t("app.secureGateway")}</Text>
           </View>
         </View>
@@ -1195,286 +1188,311 @@ export default function OnboardingScreen({
   );
 }
 
-const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg },
-  tricolor: { flexDirection: "row", height: 4 },
-  triStripe: { flex: 1 },
-  sessionExpiredBanner: {
-    backgroundColor: COLORS.errorContainer,
-    paddingVertical: 8,
-    paddingHorizontal: 16,
-  },
-  sessionExpiredText: {
-    ...FONTS.labelMd,
-    color: COLORS.onErrorContainer,
-    textAlign: "center",
-  },
-  scrollContent: {
-    flexGrow: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    padding: 16,
-    paddingTop: 24,
-    paddingBottom: 24,
-  },
-  brandSection: { alignItems: "center", marginBottom: 18 },
-  logoCircle: {
-    width: 78,
-    height: 78,
-    borderRadius: 39,
-    backgroundColor: COLORS.primaryFixed,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: 8,
-  },
-  appName: { ...FONTS.headlineLgMobile, color: COLORS.primary },
-  tagline: {
-    ...FONTS.bodyMd,
-    color: COLORS.onSurfaceVariant,
-    textAlign: "center",
-    maxWidth: 280,
-    marginTop: 4,
-  },
-  loginCard: {
-    width: "100%",
-    maxWidth: 440,
-    minHeight: 620,
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderRadius: RADIUS.xl,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    padding: 20,
-    gap: 16,
-  },
-  authCardFixed: {
-    height: 620,
-  },
-  authTransition: {
-    minHeight: 390,
-    paddingTop: 8,
-    gap: 18,
-  },
-  modeRow: {
-    flexDirection: "row",
-    backgroundColor: COLORS.surfaceContainerLow,
-    borderRadius: RADIUS.xl,
-    padding: 4,
-    gap: 4,
-    marginBottom: 4,
-  },
-  stepHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  backBtn: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingVertical: 4,
-    paddingRight: 8,
-  },
-  backLabel: { ...FONTS.labelLg, color: COLORS.primary, fontWeight: "600" },
-  stepCounter: { ...FONTS.labelSm, color: COLORS.outline },
-  modeTab: {
-    flex: 1,
-    minHeight: 44,
-    paddingVertical: 11,
-    borderRadius: RADIUS.lg,
-    alignItems: "center",
-  },
-  modeTabActive: { backgroundColor: COLORS.primary },
-  modeTabText: { ...FONTS.labelLg, color: COLORS.onSurfaceVariant },
-  modeTabTextActive: { color: COLORS.onPrimary },
-  cardHeading: { alignItems: "center", gap: 6, paddingTop: 2, marginBottom: 4 },
-  cardHeadingTitle: { ...FONTS.headlineMd, color: COLORS.onSurface, textAlign: "center" },
-  cardHeadingSub: {
-    ...FONTS.bodyMd,
-    color: COLORS.onSurfaceVariant,
-    textAlign: "center",
-    maxWidth: 300,
-  },
-  fieldGroup: { gap: 8, marginBottom: 4 },
-  fieldLabel: { ...FONTS.labelLg, color: COLORS.onSurface, paddingLeft: 4 },
-  phoneRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    borderRadius: RADIUS.lg,
-    overflow: "hidden",
-    minHeight: 50,
-  },
-  countryCode: {
-    ...FONTS.bodyMd,
-    color: COLORS.onSurfaceVariant,
-    paddingLeft: 12,
-    paddingRight: 4,
-  },
-  phoneInput: {
-    flex: 1,
-    ...FONTS.bodyLg,
-    color: COLORS.onSurface,
-    paddingVertical: 12,
-    paddingHorizontal: 8,
-  },
-  input: {
-    ...FONTS.bodyLg,
-    color: COLORS.onSurface,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    borderRadius: RADIUS.lg,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-    minHeight: 50,
-  },
-  otpInput: { textAlign: "center", fontSize: 24, letterSpacing: 12, fontWeight: "700" },
-  selectField: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    borderRadius: RADIUS.lg,
-    minHeight: 50,
-    paddingVertical: 12,
-    paddingHorizontal: 14,
-  },
-  selectText: { ...FONTS.bodyLg, color: COLORS.onSurface },
-  selectPlaceholder: { ...FONTS.bodyLg, color: COLORS.outline },
-  inputError: { borderColor: COLORS.error },
-  errorText: { ...FONTS.labelSm, color: COLORS.error, paddingLeft: 4 },
-  formError: { ...FONTS.labelMd, color: COLORS.error, textAlign: "center" },
-  pivotBtn: {
-    marginTop: 8,
-    alignSelf: "center",
-    paddingVertical: 8,
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    backgroundColor: COLORS.primaryContainer,
-  },
-  pivotBtnText: { ...FONTS.labelMd, color: COLORS.primary, textAlign: "center" },
-  otpTitle: { ...FONTS.bodyLg, color: COLORS.onSurface, textAlign: "center" },
-  resendRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  resendHint: { ...FONTS.labelMd, color: COLORS.outline },
-  resendBtn: { ...FONTS.labelLg, color: COLORS.primary, fontWeight: "600" },
-  locationBox: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 8,
-    backgroundColor: COLORS.surfaceContainerLow,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant + "80",
-    borderRadius: RADIUS.lg,
-    paddingHorizontal: 12,
-    paddingVertical: 10,
-    marginBottom: 4,
-  },
-  locationBoxConfirmed: {
-    backgroundColor: COLORS.success + "12",
-    borderColor: COLORS.success + "60",
-  },
-  locationChoiceRow: {
-    flexDirection: "row",
-    gap: 8,
-    marginBottom: 2,
-    marginTop: 2,
-  },
-  locationChoice: {
-    flex: 1,
-    minHeight: 54,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 6,
-    paddingHorizontal: 8,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    borderRadius: RADIUS.lg,
-    backgroundColor: COLORS.surfaceContainerLowest,
-  },
-  locationChoiceActive: {
-    borderColor: COLORS.primary,
-    backgroundColor: COLORS.primaryFixed,
-  },
-  locationChoiceText: { ...FONTS.labelMd, color: COLORS.onSurfaceVariant },
-  locationChoiceActiveText: {
-    ...FONTS.labelMd,
-    color: COLORS.primary,
-    fontWeight: "700",
-  },
-  locationHintText: {
-    ...FONTS.labelSm,
-    color: COLORS.onSurfaceVariant,
-    textAlign: "center",
-  },
-  locationBoxBody: { flex: 1, gap: 4 },
-  locationBoxText: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, lineHeight: 16 },
-  locationConfirmedTitle: { ...FONTS.labelMd, color: COLORS.success, fontWeight: "700" },
-  locationConfirmedText: { ...FONTS.bodyMd, color: COLORS.onSurface, fontWeight: "600" },
-  locationBoxActions: { flexDirection: "row", gap: 16 },
-  locationAction: { ...FONTS.labelMd, color: COLORS.primary, fontWeight: "600" },
-  inlineBtn: {
-    paddingHorizontal: 12,
-    paddingVertical: 12,
-    backgroundColor: COLORS.primary,
-    justifyContent: "center",
-  },
-  inlineBtnText: { ...FONTS.labelMd, color: COLORS.onPrimary, fontWeight: "600" },
-  btnFlex: { flex: 1 },
-  linkRow: { alignItems: "center", paddingVertical: 2 },
-  linkText: { ...FONTS.labelMd, color: COLORS.primary, fontWeight: "600" },
-  primaryBtn: {
-    height: 48,
-    backgroundColor: COLORS.primary,
-    borderRadius: RADIUS.xl,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    marginTop: 4,
-  },
-  btnDisabled: { opacity: 0.6 },
-  primaryBtnText: { ...FONTS.labelLg, color: COLORS.onPrimary },
-  otpInfo: { ...FONTS.labelSm, color: COLORS.outline, textAlign: "center" },
-  trustSection: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: 12,
-    marginTop: 8,
-    paddingTop: 16,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.outlineVariant + "50",
-  },
-  trustIcon: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    backgroundColor: COLORS.secondary + "18",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  trustContent: { flex: 1, gap: 2 },
-  trustTitle: {
-    ...FONTS.labelMd,
-    color: COLORS.onSurface,
-    fontWeight: "600",
-    textTransform: "uppercase",
-  },
-  trustDesc: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, lineHeight: 16 },
-  footer: { alignItems: "center", marginTop: 20, gap: 8 },
-  footerLinks: { flexDirection: "row", alignItems: "center", gap: 16 },
-  footerLink: { ...FONTS.labelMd, color: COLORS.primary },
-  footerDot: {
-    width: 4,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: COLORS.outlineVariant,
-  },
-  footerSecure: { flexDirection: "row", alignItems: "center", gap: 4, opacity: 0.6 },
-  footerSecureText: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant },
-});
+const FLAG_SAFFRON = "#FF9933";
+const FLAG_WHITE = "#FFFFFF";
+const FLAG_GREEN = "#138808";
+
+function createStyles(colors) {
+  return StyleSheet.create({
+    root: { flex: 1, backgroundColor: colors["base-100"] },
+    tricolor: { flexDirection: "row", height: 4 },
+    triStripe: { flex: 1 },
+    sessionExpiredBanner: {
+      backgroundColor: colors["error-container"],
+      paddingVertical: 8,
+      paddingHorizontal: 16,
+    },
+    sessionExpiredText: {
+      fontSize: 12,
+      lineHeight: 16,
+      fontWeight: "500",
+      color: colors["error-container-content"],
+      textAlign: "center",
+    },
+    scrollContent: {
+      flexGrow: 1,
+      alignItems: "center",
+      justifyContent: "center",
+      padding: 16,
+      paddingTop: 24,
+      paddingBottom: 24,
+    },
+    brandSection: { alignItems: "center", marginBottom: 18 },
+    logoCircle: {
+      width: 78,
+      height: 78,
+      borderRadius: 39,
+      backgroundColor: colors["primary-container"],
+      alignItems: "center",
+      justifyContent: "center",
+      marginBottom: 8,
+    },
+    appName: { fontSize: 24, lineHeight: 32, fontWeight: "700", color: colors.primary },
+    tagline: {
+      fontSize: 14,
+      lineHeight: 20,
+      fontWeight: "400",
+      color: colors.muted,
+      textAlign: "center",
+      maxWidth: 280,
+      marginTop: 4,
+    },
+    loginCard: {
+      width: "100%",
+      maxWidth: 440,
+      minHeight: 620,
+      backgroundColor: colors["base-100"],
+      borderRadius: 16,
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+      padding: 20,
+      gap: 16,
+    },
+    authCardFixed: {
+      height: 620,
+    },
+    authTransition: {
+      minHeight: 390,
+      paddingTop: 8,
+      gap: 18,
+    },
+    modeRow: {
+      flexDirection: "row",
+      backgroundColor: colors["base-200"],
+      borderRadius: 16,
+      padding: 4,
+      gap: 4,
+      marginBottom: 4,
+    },
+    stepHeader: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+    },
+    backBtn: {
+      flexDirection: "row",
+      alignItems: "center",
+      gap: 4,
+      paddingVertical: 4,
+      paddingRight: 8,
+    },
+    backLabel: { fontSize: 14, lineHeight: 20, fontWeight: "600", color: colors.primary },
+    stepCounter: { fontSize: 11, lineHeight: 14, fontWeight: "500", color: colors.muted },
+    modeTab: {
+      flex: 1,
+      minHeight: 44,
+      paddingVertical: 11,
+      borderRadius: 12,
+      alignItems: "center",
+    },
+    modeTabActive: { backgroundColor: colors.primary },
+    modeTabText: { fontSize: 14, lineHeight: 20, fontWeight: "600", color: colors.muted },
+    modeTabTextActive: { color: colors["primary-content"] },
+    cardHeading: { alignItems: "center", gap: 6, paddingTop: 2, marginBottom: 4 },
+    cardHeadingTitle: { fontSize: 22, lineHeight: 28, fontWeight: "600", color: colors.baseContent, textAlign: "center" },
+    cardHeadingSub: {
+      fontSize: 14,
+      lineHeight: 20,
+      fontWeight: "400",
+      color: colors.muted,
+      textAlign: "center",
+      maxWidth: 300,
+    },
+    fieldGroup: { gap: 8, marginBottom: 4 },
+    fieldLabel: { fontSize: 14, lineHeight: 20, fontWeight: "600", color: colors.baseContent, paddingLeft: 4 },
+    phoneRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+      borderRadius: 12,
+      overflow: "hidden",
+      minHeight: 50,
+      backgroundColor: colors["base-100"],
+    },
+    countryCode: {
+      fontSize: 14,
+      lineHeight: 20,
+      fontWeight: "400",
+      color: colors.muted,
+      paddingLeft: 12,
+      paddingRight: 4,
+    },
+    phoneInput: {
+      flex: 1,
+      fontSize: 16,
+      lineHeight: 24,
+      fontWeight: "400",
+      color: colors.baseContent,
+      paddingVertical: 12,
+      paddingHorizontal: 8,
+    },
+    input: {
+      fontSize: 16,
+      lineHeight: 24,
+      fontWeight: "400",
+      color: colors.baseContent,
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+      borderRadius: 12,
+      paddingVertical: 12,
+      paddingHorizontal: 14,
+      minHeight: 50,
+      backgroundColor: colors["base-100"],
+    },
+    otpInput: { textAlign: "center", fontSize: 24, letterSpacing: 12, fontWeight: "700", color: colors.baseContent },
+    selectField: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+      borderRadius: 12,
+      minHeight: 50,
+      paddingVertical: 12,
+      paddingHorizontal: 14,
+      backgroundColor: colors["base-100"],
+    },
+    selectText: { fontSize: 16, lineHeight: 24, fontWeight: "400", color: colors.baseContent },
+    selectPlaceholder: { fontSize: 16, lineHeight: 24, fontWeight: "400", color: colors.muted },
+    inputError: { borderColor: colors.error },
+    errorText: { fontSize: 11, lineHeight: 14, fontWeight: "500", color: colors.error, paddingLeft: 4 },
+    formError: { fontSize: 12, lineHeight: 16, fontWeight: "500", color: colors.error, textAlign: "center" },
+    pivotBtn: {
+      marginTop: 8,
+      alignSelf: "center",
+      paddingVertical: 8,
+      paddingHorizontal: 14,
+      borderRadius: 10,
+      backgroundColor: colors["primary-container"],
+    },
+    pivotBtnText: { fontSize: 12, lineHeight: 16, fontWeight: "500", color: colors["primary-container-content"], textAlign: "center" },
+    otpTitle: { fontSize: 16, lineHeight: 24, fontWeight: "400", color: colors.baseContent, textAlign: "center" },
+    resendRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+      alignItems: "center",
+    },
+    resendHint: { fontSize: 12, lineHeight: 16, fontWeight: "500", color: colors.muted },
+    resendBtn: { fontSize: 14, lineHeight: 20, fontWeight: "600", color: colors.primary },
+    locationBox: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 8,
+      backgroundColor: colors["base-200"],
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+      borderRadius: 12,
+      paddingHorizontal: 12,
+      paddingVertical: 10,
+      marginBottom: 4,
+    },
+    locationBoxConfirmed: {
+      backgroundColor: colors["success-container"],
+      borderColor: colors.success,
+    },
+    locationChoiceRow: {
+      flexDirection: "row",
+      gap: 8,
+      marginBottom: 2,
+      marginTop: 2,
+    },
+    locationChoice: {
+      flex: 1,
+      minHeight: 54,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 6,
+      paddingHorizontal: 8,
+      borderWidth: 1,
+      borderColor: colors["base-300"],
+      borderRadius: 12,
+      backgroundColor: colors["base-100"],
+    },
+    locationChoiceActive: {
+      borderColor: colors.primary,
+      backgroundColor: colors["primary-container"],
+    },
+    locationChoiceText: { fontSize: 12, lineHeight: 16, fontWeight: "500", color: colors.muted },
+    locationChoiceActiveText: {
+      fontSize: 12,
+      lineHeight: 16,
+      color: colors["primary-container-content"],
+      fontWeight: "700",
+    },
+    locationHintText: {
+      fontSize: 11,
+      lineHeight: 14,
+      fontWeight: "500",
+      color: colors.muted,
+      textAlign: "center",
+    },
+    locationBoxBody: { flex: 1, gap: 4 },
+    locationBoxText: { fontSize: 11, lineHeight: 16, fontWeight: "500", color: colors.muted },
+    locationConfirmedTitle: { fontSize: 12, lineHeight: 16, color: colors.success, fontWeight: "700" },
+    locationConfirmedText: { fontSize: 14, lineHeight: 20, color: colors.baseContent, fontWeight: "600" },
+    locationBoxActions: { flexDirection: "row", gap: 16 },
+    locationAction: { fontSize: 12, lineHeight: 16, color: colors.primary, fontWeight: "600" },
+    inlineBtn: {
+      paddingHorizontal: 12,
+      paddingVertical: 12,
+      backgroundColor: colors.primary,
+      justifyContent: "center",
+    },
+    inlineBtnText: { fontSize: 12, lineHeight: 16, color: colors["primary-content"], fontWeight: "600" },
+    btnFlex: { flex: 1 },
+    linkRow: { alignItems: "center", paddingVertical: 2 },
+    linkText: { fontSize: 12, lineHeight: 16, color: colors.primary, fontWeight: "600" },
+    primaryBtn: {
+      height: 48,
+      backgroundColor: colors.primary,
+      borderRadius: 16,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: 8,
+      marginTop: 4,
+    },
+    btnDisabled: { opacity: 0.6 },
+    primaryBtnText: { fontSize: 14, lineHeight: 20, fontWeight: "600", color: colors["primary-content"] },
+    otpInfo: { fontSize: 11, lineHeight: 14, fontWeight: "500", color: colors.muted, textAlign: "center" },
+    trustSection: {
+      flexDirection: "row",
+      alignItems: "flex-start",
+      gap: 12,
+      marginTop: 8,
+      paddingTop: 16,
+      borderTopWidth: 1,
+      borderTopColor: colors["base-300"],
+    },
+    trustIcon: {
+      width: 36,
+      height: 36,
+      borderRadius: 18,
+      backgroundColor: colors["secondary-container"],
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    trustContent: { flex: 1, gap: 2 },
+    trustTitle: {
+      fontSize: 12,
+      lineHeight: 16,
+      color: colors.baseContent,
+      fontWeight: "600",
+      textTransform: "uppercase",
+    },
+    trustDesc: { fontSize: 11, lineHeight: 16, fontWeight: "500", color: colors.muted },
+    footer: { alignItems: "center", marginTop: 20, gap: 8 },
+    footerLinks: { flexDirection: "row", alignItems: "center", gap: 16 },
+    footerLink: { fontSize: 12, lineHeight: 16, color: colors.primary },
+    footerDot: {
+      width: 4,
+      height: 4,
+      borderRadius: 2,
+      backgroundColor: colors["base-300"],
+    },
+    footerSecure: { flexDirection: "row", alignItems: "center", gap: 4, opacity: 0.6 },
+    footerSecureText: { fontSize: 11, lineHeight: 14, fontWeight: "500", color: colors.muted },
+  });
+}

@@ -82,3 +82,4 @@ export async function loadLanguage() {
     return DEFAULT_LANGUAGE;
   }
 }
+

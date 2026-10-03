@@ -123,6 +123,7 @@ export default {
     searchPlaceholder: 'ફરિયાદો અથવા વિસ્તાર શોધો…',
     detectingLocation: 'તમારું સ્થાન શોધાઈ રહ્યું છે…',
     loadingFeed: 'નાગરિક ફરિયાદો લોડ થઈ રહી છે…',
+    wardArea: 'વાર્ડ વિસ્તાર',
     noIssues: 'તમારા વિસ્તારમાં હજી કોઈ ફરિયાદ મળી નથી.',
     noIssuesSub: 'સૌથી પહેલા રિપોર્ટ કરો અને સિવિક પોઇન્ટ્સ મેળવો.',
     errorBanner: 'સર્વર સાથે સંપર્ક નથી. છેલ્લો જાણીતો ડેટા બતાવાઈ રહ્યો છે.',
@@ -153,6 +154,9 @@ feed: {
     comments: 'ટિપ્પણીઓ',
     flag: 'ધ્વજ',
     confirmations: 'પુષ્ટિ',
+    // Accessibility label for the photo/title tap targets, which otherwise
+    // announce as an unnamed button.
+    openIssue: 'મુદ્દો ખોલો: {title}',
   },
   map: {
     noMatch: 'તમારા ફિલ્ટર સાથે કોઈ ફરિયાદ મેળ ખાતી નથી',
@@ -181,6 +185,9 @@ feed: {
     priorityLow: 'નિમ્ન',
     readMore: 'વધુ વાંચો',
     directions: 'દિશા-નિર્દેશો',
+    zoomIn: 'ઝૂમ ઇન કરો',
+    zoomOut: 'ઝૂમ આઉટ કરો',
+    myLocation: 'મારું સ્થાન',
   },
   report: {
     title: 'ફરિયાદ નોંધો',
@@ -292,6 +299,13 @@ feed: {
     submitAnyway: 'છતાં પણ નવો રિપોર્ટ સબમિટ કરો',
     upvoteAddedTitle: 'પુષ્ટિ ઉમેરાઈ',
     upvoteAddedSub: 'આ પહેલેથી અસ્તિત્વ ધરાવતી ફરિયાદ જેવી લાગે છે, તેથી તમારી પુષ્ટિ તે થ્રેડમાં ઉમેરાઈ.',
+    aiSuggested: 'સૂચન: {category}',
+    aiTapToAccept: 'પસંદ કરવા માટે ટેપ કરો',
+    aiDetecting: 'સૂચન માટે ફોટોનું વિશ્લેષણ થઈ રહ્યું છે…',
+    aiSuggestionDismiss: 'સૂચન કાઢી નાખો',
+    aiNoMatchTitle: 'કોઈ સ્પષ્ટ શ્રેણી મળી નથી',
+    aiNoMatchSub: 'અપલોડ કરેલો ફોટો નાગરિક સમસ્યા સાથે મેળ ખાતો નથી. કૃપા કરીને નીચેથી શ્રેણી પસંદ કરો.',
+    aiAlternatives: 'સંભવિત શ્રેણીઓ:',
   },
   detail: {
     issueId: 'ફરિયાદ ID',

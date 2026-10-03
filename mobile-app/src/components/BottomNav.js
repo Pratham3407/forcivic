@@ -1,116 +1,85 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { COLORS, FONTS, SHADOWS, RADIUS } from '../theme/colors';
-import Icon from './Icon';
-import { LinearGradient } from 'expo-linear-gradient';
+import { Pressable, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { House, Map as MapIcon, CirclePlus, ClipboardList, User } from './icons/lucide';
+import PressableScale from './PressableScale';
 import { useI18n } from '../i18n/LanguageContext';
+import { COLORS as colors } from '../constants/colors';
 
 const TABS = [
-  { key: 'feed', labelKey: 'tabs.home', icon: 'home' },
-  { key: 'map', labelKey: 'tabs.map', icon: 'map' },
-  { key: 'report', labelKey: 'tabs.report', icon: 'add_circle', isFab: true },
-  { key: 'my_issues', labelKey: 'tabs.issues', icon: 'assignment' },
-  { key: 'profile', labelKey: 'tabs.profile', icon: 'person' },
+  { key: 'feed', labelKey: 'tabs.home', Icon: House },
+  { key: 'map', labelKey: 'tabs.map', Icon: MapIcon },
+  { key: 'report', labelKey: 'tabs.report', Icon: CirclePlus, isFab: true },
+  { key: 'my_issues', labelKey: 'tabs.issues', Icon: ClipboardList },
+  { key: 'profile', labelKey: 'tabs.profile', Icon: User },
 ];
+
+function useSafeBottomInset() {
+  try {
+    const insets = useSafeAreaInsets();
+    return insets?.bottom ?? 0;
+  } catch {
+    return 0;
+  }
+}
 
 export default function BottomNav({ activeTab, onTabSelect }) {
   const { t } = useI18n();
-  return (
-    <View style={[styles.container, SHADOWS.nav]}>
-      {TABS.map((tab) => {
-        const isActive = activeTab === tab.key;
+  const bottomInset = useSafeBottomInset();
 
-        if (tab.isFab) {
+  return (
+    <View
+      style={{ height: 64 + bottomInset, paddingBottom: bottomInset }}
+      className="flex-row items-center justify-around rounded-t-box border-t border-base-300 bg-base-100 px-3"
+    >
+      {TABS.map(({ key, labelKey, Icon: Glyph, isFab }) => {
+        const isActive = activeTab === key;
+        const label = t(labelKey);
+
+        if (isFab) {
+          const isReportFlow = activeTab === 'report';
           return (
-            <TouchableOpacity
-              key={tab.key}
-              style={styles.fabWrapper}
-              onPress={() => onTabSelect(tab.key)}
-              activeOpacity={0.85}
+            <PressableScale
+              key={key}
+              className="min-h-tap min-w-tap items-center justify-center"
+              onPress={() => onTabSelect(key)}
+              accessibilityRole="button"
+              accessibilityLabel={label}
+              accessibilityState={{ selected: isActive }}
             >
-              <LinearGradient
-                colors={[COLORS.gradientStart, COLORS.gradientEnd]}
-                start={{ x: 0, y: 0 }}
-                end={{ x: 1, y: 1 }}
-                style={styles.fab}
-              >
-                <Icon name={tab.icon} size={28} color={COLORS.onPrimary} />
-              </LinearGradient>
-              <Text style={[styles.fabLabel, isActive && styles.activeLabel]}>
-                {t(tab.labelKey)}
+              {isReportFlow ? (
+                <View className="h-11 w-11 items-center justify-center rounded-full border border-base-300 bg-base-200">
+                  <Glyph size={22} color={colors.muted} />
+                </View>
+              ) : (
+                <View className="h-11 w-11 items-center justify-center rounded-full bg-primary shadow-sm">
+                  <Glyph size={24} color={colors['primary-content']} />
+                </View>
+              )}
+              <Text className={isReportFlow ? 'mt-0.5 text-eyebrow text-muted' : 'mt-0.5 text-eyebrow text-primary'}>
+                {label}
               </Text>
-            </TouchableOpacity>
+            </PressableScale>
           );
         }
 
         return (
-          <TouchableOpacity
-            key={tab.key}
-            style={styles.tab}
-            onPress={() => onTabSelect(tab.key)}
+          <Pressable
+            key={key}
+            className="min-h-tap min-w-tap items-center justify-center rounded-field px-3 active:opacity-70"
+            onPress={() => onTabSelect(key)}
+            accessibilityRole="button"
+            accessibilityLabel={label}
+            accessibilityState={{ selected: isActive }}
             activeOpacity={0.7}
           >
-            <Icon
-              name={tab.icon}
-              size={22}
-              color={isActive ? COLORS.primary : COLORS.onSurfaceVariant}
-            />
-            <Text style={[styles.label, isActive && styles.activeLabel]}>
-              {t(tab.labelKey)}
+            <Glyph size={22} color={isActive ? colors.primary : colors.muted} />
+            <Text className={isActive ? 'mt-0.5 text-eyebrow text-primary' : 'mt-0.5 text-eyebrow text-muted'}>
+              {label}
             </Text>
-          </TouchableOpacity>
+          </Pressable>
         );
       })}
     </View>
   );
 }
-
-const styles = StyleSheet.create({
-  container: {
-    height: 64,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-around',
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderTopWidth: 1,
-    borderTopColor: COLORS.outlineVariant,
-    borderTopLeftRadius: 14,
-    borderTopRightRadius: 14,
-    paddingHorizontal: 12,
-  },
-  tab: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 4,
-    paddingHorizontal: 16,
-    borderRadius: 14,
-  },
-  label: {
-    ...FONTS.labelSm,
-    color: COLORS.onSurfaceVariant,
-    marginTop: 2,
-  },
-  activeLabel: {
-    color: COLORS.primary,
-    fontWeight: '700',
-  },
-  fabWrapper: {
-    alignItems: 'center',
-    marginTop: -28,
-  },
-  fab: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 4,
-    borderColor: COLORS.bg,
-  },
-  fabLabel: {
-    ...FONTS.labelSm,
-    color: COLORS.primary,
-    fontWeight: '700',
-    marginTop: 2,
-  },
-});

@@ -1,3 +1,4 @@
+import "./global.css";
 import React, { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   StyleSheet,
@@ -20,7 +21,8 @@ import ProfileScreen from "./src/screens/ProfileScreen";
 import LanguageSelectionScreen from "./src/screens/LanguageSelectionScreen";
 import NotificationsScreen from "./src/screens/NotificationsScreen";
 import IssueNotFoundScreen from "./src/screens/IssueNotFoundScreen";
-import { COLORS, FONTS } from "./src/theme/colors";
+import { useAppFonts } from "./src/theme/fonts";
+import { COLORS as colors } from "./src/constants/colors";
 import {
   api,
   setAuthToken,
@@ -46,6 +48,7 @@ import { DEFAULT_LANGUAGE } from "./src/i18n";
 
 export default function App() {
   const [language, setLanguage] = useState(DEFAULT_LANGUAGE);
+  const fontsReady = useAppFonts();
 
   const changeLanguage = useCallback(async (lang) => {
     setLanguage(lang);
@@ -54,12 +57,28 @@ export default function App() {
     } catch {}
   }, []);
 
+  // Hold the first paint until the typeface is ready.
+  if (!fontsReady) {
+    return <BrandSplash />;
+  }
+
   return (
     <SafeAreaProvider>
       <LanguageProvider language={language} onChangeLanguage={changeLanguage}>
         <AppShell onSetLanguage={setLanguage} />
       </LanguageProvider>
     </SafeAreaProvider>
+  );
+}
+
+// Pre-hydration splash. Pure className styling on the semantic tokens so it
+// already follows the active colour scheme.
+function BrandSplash() {
+  return (
+    <View className="flex-1 items-center justify-center gap-3 bg-primary">
+      <StatusBar barStyle="light-content" />
+      <Text className="text-display text-primary-content">ForLok</Text>
+    </View>
   );
 }
 
@@ -74,7 +93,15 @@ function Overlay({ children }) {
     Animated.timing(fade, { toValue: 1, duration: 220, useNativeDriver: true }).start();
   }, [fade]);
   return (
-    <Animated.View style={[styles.detailOverlay, { opacity: fade }]}>
+    <Animated.View
+      style={{
+        ...StyleSheet.absoluteFillObject,
+        zIndex: 1000,
+        elevation: 1000,
+        opacity: fade,
+      }}
+      className="bg-base-100"
+    >
       {children}
     </Animated.View>
   );
@@ -89,8 +116,6 @@ function AppShell() {
   const [activeTab, setActiveTab] = useState("feed");
   const [issues, setIssues] = useState([]);
   const [selectedIssue, setSelectedIssue] = useState(null);
-  // When a popped issue detail is opened from the Map tab, remember it so the
-  // map can re-open the bottom sheet when the user comes back (continuity).
   const [mapResumeIssue, setMapResumeIssue] = useState(null);
   const [notificationsOpen, setNotificationsOpen] = useState(false);
   const [issueFilters, setIssueFilters] = useState(DEFAULT_ISSUE_FILTERS);
@@ -514,18 +539,20 @@ function AppShell() {
   // --- Phase rendering ---
   if (phase === "booting") {
     return (
-      <SafeAreaView style={styles.centered}>
-        <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
-        <ActivityIndicator size="large" color={COLORS.primary} />
-        <Text style={styles.bootText}>ForLok</Text>
+      <SafeAreaView className="flex-1 items-center justify-center gap-3 bg-base-100">
+        <StatusBar barStyle="dark-content" backgroundColor={colors["base-100"]} />
+        <ActivityIndicator size="large" color={colors.primary} />
+        <Text className="text-display text-primary">
+          ForLok
+        </Text>
       </SafeAreaView>
     );
   }
 
   if (phase === "language") {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
+      <SafeAreaView className="flex-1 bg-base-100">
+        <StatusBar barStyle="dark-content" backgroundColor={colors["base-100"]} />
         <LanguageSelectionScreen
           onSelect={(lang) => {
             setLanguage(lang);
@@ -539,8 +566,8 @@ function AppShell() {
 
   if (phase === "auth") {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
+      <SafeAreaView className="flex-1 bg-base-100">
+        <StatusBar barStyle="dark-content" backgroundColor={colors["base-100"]} />
         <OnboardingScreen
           onAuthSuccess={handleAuthSuccess}
           sessionExpired={sessionExpired}
@@ -556,8 +583,8 @@ function AppShell() {
   }
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <StatusBar barStyle="light-content" backgroundColor={COLORS.primary} />
+    <SafeAreaView className="flex-1 bg-base-100">
+      <StatusBar barStyle="dark-content" backgroundColor={colors["base-100"]} />
 
       <Header
         pincode={pincode}
@@ -566,14 +593,14 @@ function AppShell() {
       />
 
       {offline && (
-        <View style={styles.offlineBanner}>
-          <Text style={styles.offlineBannerText}>
+        <View className="bg-error-container py-1.5 px-4">
+          <Text className="text-center text-label text-error">
             {t("common.offline")} · {t("common.offlineSub")}
           </Text>
         </View>
       )}
 
-      <View style={styles.bodyContainer}>
+      <View className="flex-1 bg-base-100">
         {activeTab === "feed" && (
           <HomeScreen
             issues={orderedFeedIssues}
@@ -690,31 +717,3 @@ function AppShell() {
   );
 }
 
-const styles = StyleSheet.create({
-  safeArea: { flex: 1, backgroundColor: COLORS.bg },
-  bodyContainer: { flex: 1, backgroundColor: COLORS.bg },
-  detailOverlay: {
-    ...StyleSheet.absoluteFillObject,
-    zIndex: 1000,
-    elevation: 1000,
-    backgroundColor: COLORS.bg,
-  },
-  centered: {
-    flex: 1,
-    alignItems: "center",
-    justifyContent: "center",
-    backgroundColor: COLORS.bg,
-    gap: 12,
-  },
-  bootText: { ...FONTS.headlineMd, color: COLORS.primary },
-  offlineBanner: {
-    backgroundColor: COLORS.errorContainer,
-    paddingVertical: 6,
-    paddingHorizontal: 16,
-  },
-  offlineBannerText: {
-    ...FONTS.labelMd,
-    color: COLORS.onErrorContainer,
-    textAlign: "center",
-  },
-});
