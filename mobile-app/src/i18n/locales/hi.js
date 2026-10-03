@@ -185,6 +185,9 @@ export default {
     priorityLow: 'निम्न',
     readMore: 'और पढ़ें',
     directions: 'दिशा-निर्देश',
+    zoomIn: 'ज़ूम इन करें',
+    zoomOut: 'ज़ूम आउट करें',
+    myLocation: 'मेरी लोकेशन',
   },
   report: {
     title: 'शिकायत दर्ज करें',

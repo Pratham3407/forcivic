@@ -185,6 +185,9 @@ feed: {
     priorityLow: 'નિમ્ન',
     readMore: 'વધુ વાંચો',
     directions: 'દિશા-નિર્દેશો',
+    zoomIn: 'ઝૂમ ઇન કરો',
+    zoomOut: 'ઝૂમ આઉટ કરો',
+    myLocation: 'મારું સ્થાન',
   },
   report: {
     title: 'ફરિયાદ નોંધો',

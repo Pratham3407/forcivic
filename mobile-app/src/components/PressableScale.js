@@ -8,10 +8,12 @@ import { Animated, Pressable } from 'react-native';
 export default function PressableScale({
   children,
   style,
+  className,
   onPress,
   disabled,
   hitSlop,
   scaleTo = 0.96,
+  ...accessibility
 }) {
   const scale = useRef(new Animated.Value(1)).current;
 
@@ -30,8 +32,17 @@ export default function PressableScale({
       onPressIn={() => animateTo(scaleTo)}
       onPressOut={() => animateTo(1)}
       onPress={onPress}
+      // Callers pass accessibilityRole/Label/State/hint; without this spread they
+      // were silently dropped, which is how the map's filter chips and sheet
+      // handle ended up unlabelled.
+      {...accessibility}
     >
-      <Animated.View style={[{ transform: [{ scale }] }, style]}>{children}</Animated.View>
+      {/* className is applied to the inner view alongside style so callers can
+          use the semantic token layer. style stays supported for the overlay
+          screens (Map) that still position with absolute z-index values. */}
+      <Animated.View style={[{ transform: [{ scale }] }, style]} className={className}>
+        {children}
+      </Animated.View>
     </Pressable>
   );
 }

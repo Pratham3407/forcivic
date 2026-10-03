@@ -186,6 +186,9 @@ export default {
     priorityLow: 'Low',
     readMore: 'Read more',
     directions: 'Directions',
+    zoomIn: 'Zoom in',
+    zoomOut: 'Zoom out',
+    myLocation: 'My location',
   },
   report: {
     title: 'Report an Issue',

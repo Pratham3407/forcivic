@@ -9,6 +9,8 @@ export type InputProps = TextInputProps & {
   /** Validation message. Presence switches the field to its error treatment. */
   error?: string;
   hint?: string;
+  /** Rendered inside the field, leading edge. Used by the search affordances. */
+  left?: React.ReactNode;
   /** Rendered inside the field, trailing edge. Used by the geocode lookup action. */
   right?: React.ReactNode;
   containerClassName?: string;
@@ -28,6 +30,7 @@ export default function Input({
   label,
   error,
   hint,
+  left,
   right,
   multiline,
   containerClassName,
@@ -55,6 +58,7 @@ export default function Input({
           focused && !invalid ? "border-primary" : null,
         )}
       >
+        {left}
         <TextInput
           className={cx(
             "flex-1 py-3 text-body text-base-content",

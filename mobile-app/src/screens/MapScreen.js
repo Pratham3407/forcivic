@@ -1,9 +1,13 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
-import { View, Text, TouchableOpacity, Pressable, ScrollView, TextInput, Image, ActivityIndicator, StyleSheet, Platform, Animated, Easing, PanResponder, Dimensions, Linking } from 'react-native';
-import { COLORS, FONTS, RADIUS, SHADOWS } from '../theme/colors';
+import { View, Text, Pressable, ScrollView, Image, ActivityIndicator, StyleSheet, Platform, Animated, Easing, PanResponder, Dimensions, Linking } from 'react-native';
+import { SHADOWS } from '../theme/colors';
+import { useThemeColors } from '../theme/ThemeProvider';
 import { resolveMediaUrl } from '../services/api';
 import Icon from '../components/Icon';
 import StatusBadge from '../components/StatusBadge';
+import Input from '../components/ui/Input';
+import IconButton from '../components/ui/IconButton';
+import Button from '../components/ui/Button';
 import MapView from '../components/MapViewShim';
 import IssueMarker from '../components/IssueMarker';
 import OptionPicker from '../components/OptionPicker';
@@ -21,6 +25,8 @@ import { PRIORITY_VISUALS, PIN_VISUALS, PRIORITY_MARKER_ICONS, priorityBadgeText
 import { localizedTimeAgo, formatDistance } from '../utils/feedUtils';
 import { useI18n } from '../i18n/LanguageContext';
 import { categoryLabel } from '../i18n';
+import { ChevronDown, CircleCheck, Funnel, Info, Locate, Minus, Navigation, Play, Plus, Search, X } from '../components/icons/lucide';
+import { cx } from '../utils/cx';
 
 const DEFAULT_DELTA = 0.02;
 // Generic country viewport shown only while waiting for the first GPS fix —
@@ -43,9 +49,41 @@ const PRIORITY_OPTIONS = (t) => [
 // Teardrop map pin — icon circle + stem. Critical pins get an expanding pulse
 // ring (Animated.loop). Shared by the native markers and the web canvas so the
 // two platforms can never disagree about how an issue looks.
+// MapScreen is the one screen whose surfaces could not move onto className:
+// its overlays are absolutely positioned with an explicit z-index stack on top
+// of react-native-maps, which is fragile on Android and worth keeping literal
+// and reviewable. So the geometry stays in StyleSheet and only the colour is
+// bridged onto the semantic tokens.
+//
+// This bridge is also a real bug fix. The screen used to read every colour from
+// the legacy light-only COLORS table, so it ignored dark mode entirely and kept
+// rendering the old blue primary.
+function useMapColors() {
+  const t = useThemeColors();
+  return useMemo(
+    () => ({
+      primary: t.primary,
+      onPrimary: t['primary-content'],
+      surface: t['base-100'],
+      surfaceMuted: t['base-200'],
+      surfaceStrong: t['base-300'],
+      onSurface: t['base-content'],
+      onSurfaceVariant: t.muted,
+      outline: t.muted,
+      outlineVariant: t['base-300'],
+      success: t.success,
+      warning: t.warning,
+      // Pins and the user dot draw a white ring; that stays literal.
+      onFixed: '#ffffff',
+    }),
+    [t]
+  );
+}
+
 function IssuePin({ levelKey, isActive }) {
   const pin = PIN_VISUALS[levelKey] || PIN_VISUALS.low;
   const pulse = useRef(new Animated.Value(0)).current;
+  const c = useMapColors();
 
   useEffect(() => {
     if (levelKey !== 'critical') return undefined;
@@ -77,11 +115,12 @@ function IssuePin({ levelKey, isActive }) {
           styles.pinCircle,
           { backgroundColor: pin.bg, borderColor: pin.ring },
           isActive && styles.pinCircleActive,
+          isActive && { borderColor: c.onFixed },
         ]}
       >
         <Icon name={PRIORITY_MARKER_ICONS[levelKey]} size={17} color={pin.fg} />
-        <View style={[styles.pinBadge, { backgroundColor: pin.ring }]}>
-          <Text style={styles.pinBadgeText}>{priorityBadgeText(levelKey)}</Text>
+        <View style={[styles.pinBadge, { backgroundColor: pin.ring, borderColor: c.onFixed }]}>
+          <Text style={[styles.pinBadgeText, { color: c.onFixed }]}>{priorityBadgeText(levelKey)}</Text>
         </View>
       </View>
     </View>
@@ -124,26 +163,39 @@ function MapScreenCanvas({ issues = [], onSelectIssue, onBackgroundPress, coordi
     return { top: `${y}%`, left: `${x}%` };
   };
 
+  const tone = useMapColors();
+
   return (
     <View
-      style={styles.mapBg}
+      style={[styles.mapBg, { backgroundColor: tone.surfaceMuted }]}
       onLayout={(e) => setSize({ width: e.nativeEvent.layout.width, height: e.nativeEvent.layout.height })}
     >
       <View style={styles.mapGrid}>
         {/* Tap any empty map area to close the issue preview; markers sit on top */}
         <Pressable onPress={onBackgroundPress} style={StyleSheet.absoluteFill} />
         {Array.from({ length: 8 }).map((_, i) => (
-          <View key={`h${i}`} style={[styles.gridLineH, { top: `${(i + 1) * 12}%` }]} />
+          <View
+            key={`h${i}`}
+            style={[styles.gridLineH, { top: `${(i + 1) * 12}%`, backgroundColor: `${tone.outlineVariant}40` }]}
+          />
         ))}
         {Array.from({ length: 6 }).map((_, i) => (
-          <View key={`v${i}`} style={[styles.gridLineV, { left: `${(i + 1) * 16}%` }]} />
+          <View
+            key={`v${i}`}
+            style={[styles.gridLineV, { left: `${(i + 1) * 16}%`, backgroundColor: `${tone.outlineVariant}40` }]}
+          />
         ))}
 
         {/* User location marker — single, centered while following */}
         {center && (
           <View style={styles.userDotWrap}>
-            <View style={styles.userDotPulse} />
-            <View style={styles.userDot} />
+            <View style={[styles.userDotPulse, { backgroundColor: `${tone.primary}25` }]} />
+            <View
+              style={[
+                styles.userDot,
+                { backgroundColor: tone.primary, borderColor: tone.onFixed },
+              ]}
+            />
           </View>
         )}
 
@@ -516,8 +568,10 @@ export default function MapScreen({
       })()
     : '';
 
+  const c = useMapColors();
+
   return (
-    <View style={styles.root}>
+    <View className="flex-1 bg-base-200" style={{ zIndex: 0 }}>
       {/* Map Area */}
       <View style={styles.mapContainer}>
         {isWeb ? (
@@ -565,147 +619,189 @@ export default function MapScreen({
           </MapView>
         )}
 
-        {/* Search + filter chip rail (floating over the map) */}
-        <View style={styles.topControls}>
-          <View style={[styles.searchBar, SHADOWS.card]}>
-            <Icon name="search" size={18} color={COLORS.outline} />
-            <TextInput
-              style={styles.searchInput}
-              value={search}
-              onChangeText={setSearch}
-              placeholder={t('home.searchPlaceholder')}
-              placeholderTextColor={COLORS.outline}
-            />
-            {search.length > 0 && (
+        {/* Search + filter chip rail (floating over the map).
+            z-index 40 keeps the rail above the markers (20), the empty overlay
+            (25) and the location card (30). */}
+        <View className="absolute left-3 right-3 top-3 gap-2.5" style={{ zIndex: 40 }}>
+          <Input
+            value={search}
+            onChangeText={setSearch}
+            placeholder={t('home.searchPlaceholder')}
+            accessibilityLabel={t('home.searchPlaceholder')}
+            returnKeyType="search"
+            left={<Search size={18} color={c.outline} />}
+            right={
+              search.length > 0 ? (
+                <IconButton
+                  icon={X}
+                  accessibilityLabel={t('common.close')}
+                  onPress={() => setSearch('')}
+                  size={18}
+                  className="-mr-2"
+                />
+              ) : null
+            }
+          />
+
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.railContent}
+          >
+            {filterGroups.map((group) => {
+              const activeValue = filters[group.key];
+              const active = activeValue !== 'all';
+              const valueLabel = (group.options.find((o) => o.value === activeValue) || {}).label || t('map.all');
+              return (
+                <PressableScale
+                  key={group.key}
+                  className={cx(
+                    'max-w-[220px] flex-row items-center gap-1.5 rounded-full border border-base-300 bg-base-100 px-3 py-2',
+                    active && 'border-primary bg-primary'
+                  )}
+                  onPress={() => openPicker(group)}
+                  scaleTo={0.94}
+                  accessibilityRole="button"
+                  accessibilityLabel={`${group.label}: ${valueLabel}`}
+                  accessibilityState={{ expanded: false }}
+                >
+                  <Funnel size={15} color={active ? c.onPrimary : c.primary} />
+                  <Text
+                    className={cx('shrink text-label', active ? 'text-primary-content' : 'text-base-content')}
+                    numberOfLines={1}
+                  >
+                    {active ? `${group.label}: ${valueLabel}` : group.label}
+                  </Text>
+                  <ChevronDown size={16} color={active ? c.onPrimary : c.onSurfaceVariant} />
+                </PressableScale>
+              );
+            })}
+            {hasActiveFilters && (
               <PressableScale
-                style={styles.searchClear}
-                onPress={() => setSearch('')}
-                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                className="flex-row items-center gap-1 rounded-full border border-base-300 bg-base-100 px-2.5 py-2"
+                onPress={clearFilters}
+                scaleTo={0.94}
+                accessibilityRole="button"
+                accessibilityLabel={t('map.clear')}
               >
-                <Icon name="close" size={18} color={COLORS.onSurfaceVariant} />
+                <X size={15} color={c.onSurfaceVariant} />
+                <Text className="text-label text-muted">{t('map.clear')}</Text>
               </PressableScale>
             )}
-          </View>
-
-          <View style={styles.rail}>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.railContent}
-            >
-              {filterGroups.map((group) => {
-                const activeValue = filters[group.key];
-                const active = activeValue !== 'all';
-                const valueLabel = (group.options.find((o) => o.value === activeValue) || {}).label || t('map.all');
-                return (
-                  <PressableScale
-                    key={group.key}
-                    style={[styles.railChip, active && styles.railChipActive]}
-                    onPress={() => openPicker(group)}
-                    scaleTo={0.94}
-                  >
-                    <Icon name="filter_list" size={15} color={active ? COLORS.onPrimary : COLORS.primary} />
-                    <Text style={[styles.railChipText, active && styles.railChipTextActive]} numberOfLines={1}>
-                      {active ? `${group.label}: ${valueLabel}` : group.label}
-                    </Text>
-                    <Icon name="keyboard_arrow_down" size={16} color={active ? COLORS.onPrimary : COLORS.onSurfaceVariant} />
-                  </PressableScale>
-                );
-              })}
-              {hasActiveFilters && (
-                <PressableScale style={styles.railChipClear} onPress={clearFilters} scaleTo={0.94}>
-                  <Icon name="close" size={15} color={COLORS.onSurfaceVariant} />
-                  <Text style={styles.railChipClearText}>{t('map.clear')}</Text>
-                </PressableScale>
-              )}
-            </ScrollView>
-          </View>
+          </ScrollView>
         </View>
 
         {/* Empty states — no stale markers, a clear message instead */}
         {(noIssuesAtAll || noIssuesAfterFilter) && (
-          <View style={styles.emptyOverlay}>
-            <Icon name="map" size={34} color={COLORS.outline} />
-            <Text style={styles.emptyTitle}>
+          <View
+            className="absolute left-8 right-8 top-[148px] items-center gap-2 rounded-box border border-base-300 bg-base-100/95 p-5"
+            style={[{ zIndex: 25 }, SHADOWS.card]}
+          >
+            <Icon name="map" size={34} color={c.outline} />
+            <Text className="text-title text-center text-base-content">
               {noIssuesAfterFilter ? t('map.noMatch') : t('home.noIssues')}
             </Text>
             {noIssuesAfterFilter && (
-              <PressableScale style={styles.emptyAction} onPress={clearFilters} scaleTo={0.95}>
-                <Icon name="close" size={15} color={COLORS.onPrimary} />
-                <Text style={styles.emptyActionText}>{t('map.clear')}</Text>
-              </PressableScale>
+              <Button
+                variant="filled"
+                size="sm"
+                onPress={clearFilters}
+                iconLeft={X}
+                label={t('map.clear')}
+                className="mt-1"
+              />
             )}
           </View>
         )}
 
         {/* Location status card / chips */}
         {blockingCard ? (
-          <View style={[styles.statusCard, SHADOWS.card]}>
-            <View style={styles.statusCardIcon}>
-              <Icon name={blockingCard.icon} size={22} color={COLORS.onSurfaceVariant} />
+          <View
+            className="absolute left-4 right-4 top-[120px] flex-row items-center gap-3 rounded-box border border-base-300 bg-base-100 p-3.5"
+            style={{ zIndex: 30 }}
+          >
+            <View className="h-10 w-10 items-center justify-center rounded-full bg-base-300">
+              <Icon name={blockingCard.icon} size={22} color={c.onSurfaceVariant} />
             </View>
-            <View style={styles.statusCardBody}>
-              <Text style={styles.statusCardTitle}>{blockingCard.title}</Text>
-              <Text style={styles.statusCardMsg}>{blockingCard.message}</Text>
+            <View className="flex-1 gap-0.5">
+              <Text className="text-label text-base-content">{blockingCard.title}</Text>
+              <Text className="text-label leading-4 text-muted">{blockingCard.message}</Text>
             </View>
-            <View style={styles.statusCardActions}>
+            <View className="gap-1.5">
               {blockingCard.actions.map((action) => (
-                <TouchableOpacity
+                <Button
                   key={action.label}
-                  style={[styles.statusCardBtn, action.primary && styles.statusCardBtnPrimary]}
+                  variant={action.primary ? 'filled' : 'outline'}
+                  size="sm"
                   onPress={action.onPress}
-                  activeOpacity={0.8}
-                >
-                  <Text style={[styles.statusCardBtnText, action.primary && { color: COLORS.onPrimary }]}>
-                    {action.label}
-                  </Text>
-                </TouchableOpacity>
+                  label={action.label}
+                />
               ))}
             </View>
           </View>
         ) : (
           <>
             {showLocatingChip && (
-              <View style={styles.smallChip}>
-                <Icon name="gps_fixed" size={14} color={COLORS.primary} />
-                <Text style={styles.smallChipText}>{t('home.detectingLocation')}</Text>
+              <View
+                className="absolute top-[126px] flex-row items-center gap-1.5 self-center rounded-full border border-base-300 bg-base-100 px-3 py-1.5"
+                style={[{ zIndex: 30 }, SHADOWS.card]}
+              >
+                <Locate size={14} color={c.primary} />
+                <Text className="text-label text-base-content">{t('home.detectingLocation')}</Text>
               </View>
             )}
             {showPincodeUnavailableChip && (
-              <View style={styles.smallChip}>
-                <Icon name="info" size={14} color={COLORS.warning} />
-                <Text style={styles.smallChipText}>{t('map.pincodeUnavailable')}</Text>
+              <View
+                className="absolute top-[126px] flex-row items-center gap-1.5 self-center rounded-full border border-base-300 bg-base-100 px-3 py-1.5"
+                style={[{ zIndex: 30 }, SHADOWS.card]}
+              >
+                <Info size={14} color={c.warning} />
+                <Text className="text-label text-base-content">{t('map.pincodeUnavailable')}</Text>
               </View>
             )}
           </>
         )}
 
         {/* Zoom + My Location controls */}
-        <View style={styles.zoomControls}>
-          <View style={styles.zoomCard}>
-            <PressableScale style={styles.zoomBtn} onPress={() => zoomBy(0.5)} scaleTo={0.9}>
-              <Icon name="add" size={22} color={COLORS.onSurface} />
-            </PressableScale>
-            <View style={styles.zoomDivider} />
-            <PressableScale style={styles.zoomBtn} onPress={() => zoomBy(2)} scaleTo={0.9}>
-              <Icon name="remove" size={22} color={COLORS.onSurface} />
-            </PressableScale>
-          </View>
-          <PressableScale
-            style={[styles.zoomBtn, styles.zoomBtnPrimary, following && styles.zoomBtnActive]}
-            onPress={handleMyLocation}
-            scaleTo={0.9}
+        <View className="absolute bottom-6 right-4 gap-2.5" style={{ zIndex: 20 }}>
+          <View
+            className="overflow-hidden rounded-box border border-base-300 bg-base-100"
+            style={SHADOWS.card}
           >
-            <Icon name="my_location" size={22} color={COLORS.onPrimary} />
-          </PressableScale>
+            <IconButton
+              icon={Plus}
+              accessibilityLabel={t('map.zoomIn')}
+              onPress={() => zoomBy(0.5)}
+              className="h-12 w-12 rounded-none"
+              size={22}
+            />
+            <View className="h-px bg-base-300" />
+            <IconButton
+              icon={Minus}
+              accessibilityLabel={t('map.zoomOut')}
+              onPress={() => zoomBy(2)}
+              className="h-12 w-12 rounded-none"
+              size={22}
+            />
+          </View>
+          <IconButton
+            icon={Locate}
+            accessibilityLabel={t('map.myLocation')}
+            onPress={handleMyLocation}
+            className={cx('h-12 w-12 rounded-full border bg-primary', following && 'border-secondary border-2')}
+            tint="primary-content"
+            size={22}
+          />
         </View>
       </View>
 
-      {/* Bottom Sheet — Issue Preview */}
+      {/* Bottom Sheet — Issue Preview. z-index 50 sits above every other overlay. */}
       {sheetOpen && selectedIssue && (
         <Animated.View
+          className="absolute bottom-0 left-0 right-0 rounded-t-sheet bg-base-100"
           style={[
-            styles.bottomSheet,
+            { zIndex: 50 },
+            SHADOWS.nav,
             {
               transform: [
                 { translateY: slideAnim.interpolate({ inputRange: [0, 1], outputRange: [0, sheetHeight] }) },
@@ -716,16 +812,22 @@ export default function MapScreen({
           onLayout={(e) => setSheetHeight(e.nativeEvent.layout.height)}
         >
           {/* Drag handle */}
-          <View style={styles.sheetHandleArea}>
-            <PressableScale style={styles.sheetHandle} onPress={dismissSheet} hitSlop={{ top: 10, bottom: 10, left: 32, right: 32 }}>
-              <View style={styles.sheetHandleBar} />
+          <View className="items-center pb-1 pt-2.5">
+            <PressableScale
+              className="px-8 py-1.5"
+              onPress={dismissSheet}
+              hitSlop={{ top: 10, bottom: 10, left: 32, right: 32 }}
+              accessibilityRole="button"
+              accessibilityLabel={t('common.close')}
+            >
+              <View className="h-1 w-10 rounded-full bg-base-300" />
             </PressableScale>
           </View>
 
-          <View style={styles.sheetContent}>
+          <View className="px-4 pb-5">
             {/* Header: Photo + Title/Category + Priority */}
-            <View style={styles.sheetHeader}>
-              <View style={styles.sheetThumb}>
+            <View className="flex-row gap-3">
+              <View className="h-[92px] w-[92px] items-center justify-center overflow-hidden rounded-field bg-base-200">
                 {selectedIssue.photoUrl && !sheetPhotoFailed ? (
                   <View style={styles.sheetThumbImgWrap}>
                     <Image
@@ -733,40 +835,49 @@ export default function MapScreen({
                       style={styles.sheetThumbImg}
                       onError={() => setSheetPhotoFailed(true)}
                     />
-                    <ActivityIndicator size="small" color={COLORS.primary} style={styles.sheetThumbLoading} pointerEvents="none" />
+                    <ActivityIndicator size="small" color={c.primary} style={styles.sheetThumbLoading} pointerEvents="none" />
                     {Array.isArray(selectedIssue.media) && selectedIssue.media.some((m) => m && m.type === 'video') && (
                       <View style={styles.sheetVideoBadge}>
-                        <Icon name="play_arrow" size={16} color={COLORS.onPrimary} />
+                        <Play size={16} color={c.onPrimary} />
                       </View>
                     )}
                   </View>
                 ) : (
-                  <Icon name="construction" size={28} color={sheetPhotoFailed ? COLORS.outlineVariant : COLORS.onSurfaceVariant} />
+                  <Icon name="construction" size={28} color={sheetPhotoFailed ? c.outlineVariant : c.onSurfaceVariant} />
                 )}
               </View>
 
-              <View style={styles.sheetHeaderBody}>
-                <View style={styles.sheetTitleRow}>
-                  <Text style={styles.sheetTitle} numberOfLines={2}>{selectedIssue.title}</Text>
+              <View className="flex-1 justify-center">
+                <View className="flex-row items-start gap-2">
+                  <Text className="flex-1 text-title leading-6 text-base-content" numberOfLines={2}>
+                    {selectedIssue.title}
+                  </Text>
                   {sheetPriority && sheetPriorityLabel ? (
-                    <View style={[styles.priorityPill, { backgroundColor: sheetPriority.bg, borderColor: sheetPriority.border }]}>
-                      <Text style={[styles.priorityPillText, { color: sheetPriority.text }]}>{sheetPriorityLabel}</Text>
+                    <View
+                      className="mt-0.5 flex-row items-center rounded-full border px-2 py-0.5"
+                      style={{ backgroundColor: sheetPriority.bg, borderColor: sheetPriority.border }}
+                    >
+                      <Text className="text-label font-bold uppercase" style={{ color: sheetPriority.text }}>
+                        {sheetPriorityLabel}
+                      </Text>
                     </View>
                   ) : null}
                 </View>
                 {selectedIssue.category ? (
-                  <Text style={styles.sheetCategory} numberOfLines={1}>{categoryLabel(t, selectedIssue.category)}</Text>
+                  <Text className="mt-0.5 text-body text-muted" numberOfLines={1}>
+                    {categoryLabel(t, selectedIssue.category)}
+                  </Text>
                 ) : null}
               </View>
             </View>
 
             {/* Status + Confirmation pills */}
-            <View style={styles.sheetPillRow}>
+            <View className="mt-3 flex-row flex-wrap items-center gap-2">
               <StatusBadge status={selectedIssue.status} />
               {sheetConfirms > 0 && (
-                <View style={styles.confirmPill}>
-                  <Text style={styles.confirmPillIcon}>✓</Text>
-                  <Text style={styles.confirmPillText}>
+                <View className="flex-row items-center gap-1 rounded-full bg-success-container px-2.5 py-1">
+                  <CircleCheck size={12} color={c.success} />
+                  <Text className="text-label font-bold text-success">
                     {sheetConfirms} {t('feed.confirmations')}
                   </Text>
                 </View>
@@ -774,40 +885,40 @@ export default function MapScreen({
             </View>
 
             {/* Metadata: distance + timestamp */}
-            <View style={styles.sheetMeta}>
+            <View className="mt-3 flex-row flex-wrap items-center gap-1.5">
               {sheetDist ? (
-                <View style={styles.sheetMetaItem}>
-                  <Icon name="distance" size={14} color={COLORS.outline} />
-                  <Text style={styles.sheetMetaText}>{t('map.distanceAway', { distance: sheetDist })}</Text>
+                <View className="flex-row items-center gap-1">
+                  <Icon name="distance" size={14} color={c.outline} />
+                  <Text className="text-label text-muted">{t('map.distanceAway', { distance: sheetDist })}</Text>
                 </View>
               ) : null}
-              {sheetDist && sheetTimeAgo ? (
-                <Text style={styles.sheetMetaDot}>·</Text>
-              ) : null}
+              {sheetDist && sheetTimeAgo ? <Text className="text-label text-muted">·</Text> : null}
               {sheetTimeAgo ? (
-                <View style={styles.sheetMetaItem}>
-                  <Icon name="schedule" size={14} color={COLORS.outline} />
-                  <Text style={styles.sheetMetaText}>{sheetTimeAgo}</Text>
+                <View className="flex-row items-center gap-1">
+                  <Icon name="schedule" size={14} color={c.outline} />
+                  <Text className="text-label text-muted">{sheetTimeAgo}</Text>
                 </View>
               ) : null}
             </View>
 
             {/* Location */}
             {selectedIssue.locationName ? (
-              <View style={styles.sheetLocationRow}>
-                <Icon name="location_on" size={15} color={COLORS.primary} />
-                <Text style={styles.sheetLocationText} numberOfLines={1}>{selectedIssue.locationName}</Text>
+              <View className="mt-2 flex-row items-center gap-1.5">
+                <Icon name="location_on" size={15} color={c.primary} />
+                <Text className="flex-1 text-body text-base-content" numberOfLines={1}>
+                  {selectedIssue.locationName}
+                </Text>
               </View>
             ) : null}
 
             {/* Divider */}
-            <View style={styles.sheetDivider} />
+            <View className="mt-3 h-px bg-base-300/70" />
 
             {/* Description */}
             {selectedIssue.description ? (
-              <View style={styles.sheetDescWrap}>
+              <View className="mt-3">
                 <Text
-                  style={styles.sheetDesc}
+                  className="text-body leading-[21px] text-muted"
                   numberOfLines={3}
                   onTextLayout={(e) => setDescTruncated(e.nativeEvent.lines.length >= 3)}
                 >
@@ -815,45 +926,44 @@ export default function MapScreen({
                 </Text>
                 {descTruncated && (
                   <PressableScale
-                    style={styles.sheetReadMore}
+                    className="mt-1 self-start"
                     onPress={() => {
                       dismissSheet();
                       onSelectIssue(selectedIssue);
                     }}
                     hitSlop={{ top: 8, bottom: 8, left: 4, right: 4 }}
                     scaleTo={0.97}
+                    accessibilityRole="button"
                   >
-                    <Text style={styles.sheetReadMoreText}>{t('map.readMore')}</Text>
+                    <Text className="text-label font-bold text-primary">{t('map.readMore')}</Text>
                   </PressableScale>
                 )}
               </View>
             ) : null}
 
             {/* Actions */}
-            <View style={styles.sheetActions}>
+            <View className="mt-4 flex-row gap-2.5">
               <PressableScale
-                style={styles.viewDetailsWrap}
+                className="flex-1"
                 onPress={() => {
                   dismissSheet();
                   onSelectIssue(selectedIssue);
                 }}
                 scaleTo={0.97}
               >
-                <View style={styles.viewDetailsBtn}>
-                  <Icon name="group" size={20} color={COLORS.onPrimary} />
-                  <Text style={styles.viewDetailsBtnText}>{t('map.viewDetails')}</Text>
+                <View className="h-[50px] flex-row items-center justify-center gap-2.5 rounded-field bg-primary px-6">
+                  <Icon name="group" size={20} color={c.onPrimary} />
+                  <Text className="text-body-medium text-primary-content">{t('map.viewDetails')}</Text>
                 </View>
               </PressableScale>
-              <PressableScale
-                style={styles.directionsWrap}
+              <IconButton
+                icon={Navigation}
+                accessibilityLabel={t('map.directions')}
                 onPress={openDirections}
-                scaleTo={0.9}
-                hitSlop={{ top: 4, bottom: 4, left: 4, right: 4 }}
-              >
-                <View style={styles.directionsBtn}>
-                  <Icon name="directions" size={20} color={COLORS.primary} />
-                </View>
-              </PressableScale>
+                className="h-[50px] w-[50px] rounded-field border-[1.5px] border-base-300 bg-base-200"
+                tint="primary"
+                size={20}
+              />
             </View>
           </View>
         </Animated.View>
@@ -873,21 +983,28 @@ export default function MapScreen({
   );
 }
 
+/**
+ * Geometry only.
+ *
+ * Everything with a colour moved onto the semantic token layer (className) or
+ * onto `useMapColors()` for the few APIs that need a real value -- SVG strokes,
+ * shadows, alpha variants. What stays here is the absolute positioning and the
+ * z-index stack that has to sit on top of react-native-maps, because that
+ * layering is fragile on Android and is easier to trust when it is literal.
+ */
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: COLORS.bg, zIndex: 0 },
-
   // Map
   mapContainer: { flex: 1, position: 'relative' },
   nativeMap: { flex: 1 },
-  mapBg: { flex: 1, backgroundColor: COLORS.surfaceContainerLow },
+  mapBg: { flex: 1 },
   mapGrid: { flex: 1, position: 'relative' },
-  gridLineH: { position: 'absolute', left: 0, right: 0, height: 1, backgroundColor: COLORS.outlineVariant + '40' },
-  gridLineV: { position: 'absolute', top: 0, bottom: 0, width: 1, backgroundColor: COLORS.outlineVariant + '40' },
+  gridLineH: { position: 'absolute', left: 0, right: 0, height: 1 },
+  gridLineV: { position: 'absolute', top: 0, bottom: 0, width: 1 },
 
   // User location dot (canvas fallback)
   userDotWrap: { position: 'absolute', top: '50%', left: '50%', width: 44, height: 44, marginLeft: -22, marginTop: -22, alignItems: 'center', justifyContent: 'center', zIndex: 30 },
-  userDotPulse: { position: 'absolute', width: 44, height: 44, borderRadius: 22, backgroundColor: COLORS.primary + '25' },
-  userDot: { width: 18, height: 18, borderRadius: 9, backgroundColor: COLORS.primary, borderWidth: 3, borderColor: '#ffffff' },
+  userDotPulse: { position: 'absolute', width: 44, height: 44, borderRadius: 22 },
+  userDot: { width: 18, height: 18, borderRadius: 9, borderWidth: 3 },
 
   // Teardrop pins
   marker: { position: 'absolute', zIndex: 20 },
@@ -909,122 +1026,14 @@ const styles = StyleSheet.create({
     shadowRadius: 3,
     elevation: 4,
   },
-  pinCircleActive: { borderColor: '#ffffff', borderWidth: 3, elevation: 8 },
-  pinBadge: { position: 'absolute', bottom: -2, right: -2, minWidth: 15, height: 15, borderRadius: 8, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'center', borderWidth: 1, borderColor: '#ffffff' },
-  pinBadgeText: { color: '#ffffff', fontSize: 8, fontWeight: '800', lineHeight: 11 },
+  pinCircleActive: { borderWidth: 3, elevation: 8 },
+  pinBadge: { position: 'absolute', bottom: -2, right: -2, minWidth: 15, height: 15, borderRadius: 8, paddingHorizontal: 2, alignItems: 'center', justifyContent: 'center', borderWidth: 1 },
+  pinBadgeText: { fontSize: 8, fontWeight: '800', lineHeight: 11 },
 
-  // Search + filter rail (floating controls)
-  topControls: { position: 'absolute', top: 12, left: 12, right: 12, zIndex: 40, gap: 10 },
-  searchBar: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 8,
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderRadius: RADIUS.xl,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    paddingHorizontal: 12,
-    height: 44,
-  },
-  searchInput: { ...FONTS.bodyMd, color: COLORS.onSurface, flex: 1, paddingVertical: 0 },
-  searchClear: { width: 28, height: 28, borderRadius: 14, alignItems: 'center', justifyContent: 'center', backgroundColor: COLORS.surfaceContainer },
-  rail: { flexDirection: 'row' },
+  // Search + filter rail
   railContent: { gap: 8, paddingRight: 4 },
-  railChip: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderWidth: 1,
-    borderColor: COLORS.outlineVariant,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    borderRadius: RADIUS.full,
-    ...SHADOWS.card,
-    maxWidth: 220,
-  },
-  railChipActive: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  railChipText: { ...FONTS.labelMd, color: COLORS.onSurface, flexShrink: 1 },
-  railChipTextActive: { color: COLORS.onPrimary },
-  railChipClear: { flexDirection: 'row', alignItems: 'center', gap: 4, backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, paddingHorizontal: 10, paddingVertical: 8, borderRadius: RADIUS.full, ...SHADOWS.card },
-  railChipClearText: { ...FONTS.labelMd, color: COLORS.onSurfaceVariant },
 
-  // Empty state
-  emptyOverlay: { position: 'absolute', top: 148, left: 32, right: 32, zIndex: 25, alignItems: 'center', gap: 8, backgroundColor: COLORS.surfaceContainerLowest + 'F2', borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 20, ...SHADOWS.card },
-  emptyTitle: { ...FONTS.headlineSm, color: COLORS.onSurface, textAlign: 'center' },
-  emptyAction: { marginTop: 4, backgroundColor: COLORS.primary, paddingHorizontal: 16, paddingVertical: 8, borderRadius: RADIUS.lg, flexDirection: 'row', alignItems: 'center', gap: 6 },
-  emptyActionText: { ...FONTS.labelMd, color: COLORS.onPrimary, fontWeight: '700' },
-
-  // Location status card
-  statusCard: { position: 'absolute', top: 120, left: 16, right: 16, zIndex: 30, flexDirection: 'row', alignItems: 'center', gap: 12, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.xl, borderWidth: 1, borderColor: COLORS.outlineVariant, padding: 14 },
-  statusCardIcon: { width: 40, height: 40, borderRadius: 20, backgroundColor: COLORS.surfaceContainerHigh, alignItems: 'center', justifyContent: 'center' },
-  statusCardBody: { flex: 1, gap: 2 },
-  statusCardTitle: { ...FONTS.labelLg, color: COLORS.onSurface },
-  statusCardMsg: { ...FONTS.labelSm, color: COLORS.onSurfaceVariant, lineHeight: 16 },
-  statusCardActions: { gap: 6 },
-  statusCardBtn: { paddingHorizontal: 12, paddingVertical: 8, borderRadius: RADIUS.lg, borderWidth: 1, borderColor: COLORS.outlineVariant, alignItems: 'center' },
-  statusCardBtnPrimary: { backgroundColor: COLORS.primary, borderColor: COLORS.primary },
-  statusCardBtnText: { ...FONTS.labelMd, color: COLORS.primary },
-
-  // Small status chips
-  smallChip: { position: 'absolute', top: 126, alignSelf: 'center', zIndex: 30, flexDirection: 'row', alignItems: 'center', gap: 6, backgroundColor: COLORS.surfaceContainerLowest, borderRadius: RADIUS.full, borderWidth: 1, borderColor: COLORS.outlineVariant, paddingHorizontal: 12, paddingVertical: 6, ...SHADOWS.card },
-  smallChipText: { ...FONTS.labelMd, color: COLORS.onSurface },
-
-  // Zoom + My Location
-  zoomControls: { position: 'absolute', right: 16, bottom: 24, gap: 10, zIndex: 20 },
-  zoomCard: { backgroundColor: COLORS.surfaceContainerLowest, borderWidth: 1, borderColor: COLORS.outlineVariant, borderRadius: RADIUS.xl, overflow: 'hidden', ...SHADOWS.card },
-  zoomBtn: { width: 48, height: 48, alignItems: 'center', justifyContent: 'center' },
-  zoomDivider: { height: 1, backgroundColor: COLORS.outlineVariant },
-  zoomBtnPrimary: { backgroundColor: COLORS.primary, borderColor: COLORS.primary, borderRadius: RADIUS.full, borderWidth: 1 },
-  zoomBtnActive: { borderColor: COLORS.secondary, borderWidth: 2 },
-
-  // Bottom Sheet — Issue Preview
-  bottomSheet: {
-    position: 'absolute',
-    bottom: 0,
-    left: 0,
-    right: 0,
-    zIndex: 50,
-    backgroundColor: COLORS.surfaceContainerLowest,
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
-    ...SHADOWS.nav,
-  },
-  sheetHandleArea: {
-    alignItems: 'center',
-    paddingTop: 10,
-    paddingBottom: 4,
-  },
-  sheetHandle: {
-    alignItems: 'center',
-    paddingVertical: 6,
-    paddingHorizontal: 32,
-  },
-  sheetHandleBar: {
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    backgroundColor: COLORS.outlineVariant,
-  },
-  sheetContent: {
-    paddingHorizontal: 16,
-    paddingBottom: 20,
-  },
-
-  // Header: Photo + Title/Category + Priority
-  sheetHeader: {
-    flexDirection: 'row',
-    gap: 12,
-  },
-  sheetThumb: {
-    width: 92,
-    height: 92,
-    borderRadius: RADIUS.lg,
-    backgroundColor: COLORS.surfaceContainer,
-    overflow: 'hidden',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
+  // Sheet media helpers
   sheetThumbImgWrap: { width: '100%', height: '100%' },
   sheetThumbImg: { width: '100%', height: '100%', resizeMode: 'cover' },
   sheetThumbLoading: { position: 'absolute', top: '50%', left: '50%', marginTop: -10, marginLeft: -10 },
@@ -1041,173 +1050,5 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     borderWidth: 2,
     borderColor: 'rgba(255, 255, 255, 0.75)',
-  },
-  sheetHeaderBody: {
-    flex: 1,
-    justifyContent: 'center',
-  },
-  sheetTitleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 8,
-  },
-  sheetTitle: {
-    flex: 1,
-    ...FONTS.headlineSm,
-    color: COLORS.onSurface,
-    lineHeight: 24,
-  },
-  sheetCategory: {
-    ...FONTS.bodyMd,
-    color: COLORS.onSurfaceVariant,
-    marginTop: 2,
-  },
-  priorityPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderWidth: 1,
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    borderRadius: RADIUS.full,
-    marginTop: 2,
-  },
-  priorityPillText: {
-    ...FONTS.labelSm,
-    fontWeight: '700',
-    textTransform: 'uppercase',
-  },
-
-  // Status + Confirmation pills
-  sheetPillRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 8,
-    marginTop: 12,
-  },
-  confirmPill: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-    backgroundColor: COLORS.successBg,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: RADIUS.full,
-  },
-  confirmPillIcon: {
-    fontSize: 12,
-    color: COLORS.success,
-    fontWeight: '700',
-  },
-  confirmPillText: {
-    ...FONTS.labelMd,
-    color: COLORS.success,
-    fontWeight: '700',
-  },
-
-  // Metadata row
-  sheetMeta: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    flexWrap: 'wrap',
-    gap: 6,
-    marginTop: 12,
-  },
-  sheetMetaItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 4,
-  },
-  sheetMetaText: {
-    ...FONTS.labelMd,
-    color: COLORS.outline,
-  },
-  sheetMetaDot: {
-    ...FONTS.labelMd,
-    color: COLORS.outline,
-    marginHorizontal: 2,
-  },
-
-  // Location row
-  sheetLocationRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    marginTop: 8,
-  },
-  sheetLocationText: {
-    ...FONTS.bodyMd,
-    color: COLORS.onSurface,
-    flex: 1,
-  },
-
-  // Divider
-  sheetDivider: {
-    height: 1,
-    backgroundColor: COLORS.outlineVariant + '60',
-    marginTop: 12,
-  },
-
-  // Description
-  sheetDescWrap: {
-    marginTop: 12,
-  },
-  sheetDesc: {
-    ...FONTS.bodyMd,
-    color: COLORS.onSurfaceVariant,
-    lineHeight: 21,
-  },
-  sheetReadMore: {
-    alignSelf: 'flex-start',
-    marginTop: 4,
-  },
-  sheetReadMoreText: {
-    ...FONTS.labelMd,
-    color: COLORS.primary,
-    fontWeight: '700',
-  },
-
-  // Action buttons
-  sheetActions: {
-    flexDirection: 'row',
-    gap: 10,
-    marginTop: 16,
-  },
-  viewDetailsWrap: {
-    flex: 1,
-  },
-  viewDetailsBtn: {
-    height: 50,
-    borderRadius: 14,
-    backgroundColor: COLORS.primary,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'center',
-    gap: 10,
-    paddingHorizontal: 24,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.12,
-    shadowRadius: 3,
-    elevation: 2,
-  },
-  viewDetailsBtnText: {
-    fontSize: 16,
-    lineHeight: 22,
-    fontWeight: '600',
-    color: COLORS.onPrimary,
-  },
-  directionsWrap: {
-    width: 50,
-    height: 50,
-  },
-  directionsBtn: {
-    flex: 1,
-    borderWidth: 1.5,
-    borderColor: COLORS.outlineVariant,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: COLORS.surfaceContainerLow,
   },
 });
