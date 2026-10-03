@@ -65,6 +65,8 @@ Implemented as JWT + RBAC (`civilian`, `worker`, `district_admin`, `city_admin`,
 | Layer | Choice | Why |
 |---|---|---|
 | Mobile app (civilian) | React Native | Single codebase, reuses React/JS skills |
+| Mobile styling | NativeWind v4 + Tailwind v3, semantic tokens (daisyUI-style names recreated natively) | daisyUI is web-only; tokens live in `mobile-app/global.css` + generated `src/theme/palette.ts`, read via `useThemeColors()`; persisted `system\|light\|dark` (see §13 [2026-10-03]) |
+| Mobile icons | `lucide-react-native` 1.50 via deep imports only (`src/components/icons/lucide.ts`) | Tree-shaken allow-list; package-root import pulls the full barrel (see §13 [2026-10-03]) |
 | Web portals (admin) | React.js | Consistent with mobile, fast dashboards |
 | Backend API | Node.js + Express | MERN-consistent |
 | Database | MongoDB with `2dsphere` geospatial indexes | Native geo-queries for pincode/area/radius search |
@@ -248,6 +250,20 @@ OTP_REQUEST_WINDOW_MINUTES=10
 ---
  
 ## 13. Context Log (append-only — newest entry on top)
+
+### [2026-10-03] — antigravity — mobile-app NativeWind redesign closed out (Steps 1–5c), MapScreen test suite fixed. Mobile 18 suites / 199 tests green, `tsc --noEmit` clean.
+
+**Scope:** `mobile-app` only. Redesign onto semantic NativeWind tokens + UI primitives while preserving behaviour (App phases `booting → language → auth → app`, tab keys, API/socket calls, report gates, 650ms geocode debounce, list virtualization, en/hi/gu key parity).
+
+**Commits (branch `feature/multi-state-multicity`):** `d7376e58` toolchain (NativeWind v4 + Tailwind v3, Metro/Babel, `global.css`, hybrid TS, `typecheck` script) · `bc6ea217` Plus Jakarta Sans + persisted `system|light|dark` theme controller · `59149013` Lucide migration (92-icon deep-import allow-list `src/components/icons/lucide.ts`, compat `icons/registry.ts`, `constants/categoryVisuals.ts`) · `45a9b975` primitives `src/components/ui/*` (Button, IconButton, Input, Badge, Card, Skeleton, EmptyState/LoadingState, Sheet, OfficerCard), `utils/cx.ts`, generated `theme/palette.ts`, `useThemeColors()` · `a91df85a` feed card (`SocialIssueCard`, `StatusBadge`, `PriorityChip`) · `b1591331` `Header`, `BottomNav`, `HomeScreen` (+ `home.wardArea` ×3) · `4f7a5df9` `MapScreen` hybrid (+ `map.zoomIn/zoomOut/myLocation` ×3, `Funnel` icon, `Input` `left` slot, `PressableScale` forwards a11y props).
+
+**This session:** `__tests__/MapScreen.test.js` had 7 failures — all harness bugs, not production: (1) RNTL v14 `fireEvent.press` is async and `openSheet` didn't await it, so the sheet never opened before assertions; (2) the `drag` helper searched rendered props for `onMoveShouldSetPanResponder`, but `panHandlers` only expose responder-system names (`onMoveShouldSetResponder`, `onResponderMove`, …). Helper now asserts those are attached to the sheet, spies `PanResponder.create` to drive the screen's real config with a synthetic gestureState (respecting the `dy > 6` gate), and wraps updates in `act`. No assertions loosened, nothing skipped. Also fixed a real web bug: `MapScreen.js` `MapScreenCanvas` used `TouchableOpacity` without importing it.
+
+**Decisions:** daisyUI is web-only, so its semantic token/component names are recreated in NativeWind (not installed). Colours are `rgb(var(--color-token) / <alpha-value>)` under top-level `:root` / `.dark:root`; utility names stay literal (no `bg-${variant}`) so `__tests__/tailwindClasses.test.js` can scan them. Lucide is back (supersedes the older note about removing `lucide-react-native` for React 19 peer conflicts) but ONLY via deep imports through `icons/lucide.ts`; v1.50 renamed `Filter` → `Funnel`, and `__tests__/iconExports.test.js` guards the allow-list. `MapScreen` keeps its z-index stack (0/20/25/30/40/50) and geometry in literal StyleSheet on purpose (react-native-maps layering on Android); colours bridge through `useMapColors()`. Invariants untouched: sheet PanResponder thresholds (`dy>6` gate; close on `dy>120`, `dy>35%` height, or `vy>0.8 && dy>40`), `IssueMarker` Fabric `tracksViewChanges` 600ms workaround, module-level `HomeHeader`, priority tiers 4.5/3.5/2.5.
+
+**Static sweep:** no package-root `lucide-react-native` imports; no `@expo/vector-icons`; no leftover `AnimatedCard`; migrated files (Home, Map, Header, BottomNav, SocialIssueCard) no longer read the legacy `COLORS` table (MapScreen only keeps `SHADOWS` geometry; `Icon.js` keeps a `COLORS` default for unmigrated callers). No lint script exists in `mobile-app/package.json`.
+
+**Open issues / not yet migrated:** `ReportIssueScreen`, `IssueDetailScreen`, `ProfileScreen`, `OnboardingScreen`, `NotificationsScreen`, `LanguageSelectionScreen`, `IssueNotFoundScreen`, plus `CommentItem`, `FlagModal`, `OptionPicker` remain StyleSheet/`COLORS`-based (light-only in dark mode until migrated). On-device QA (Expo Go fonts, haptics, light/dark, small/large phones) not done — no emulator available. `react-reconciler@0.34.0` peer warning wants React `^19.3.0`; don't `npm audit fix --force` blindly.
 
 ### [2026-09-25] — opencode — request-otp now honors `mode` (account gates): login on an unknown number → 404 `ACCOUNT_NOT_FOUND`, signup on a registered number → 404 `ACCOUNT_EXISTS`, client pivots preserves the entered phone. Backend verify-suite gate checks ×8 + new mobile RNTL gates suite (3) all green.
 

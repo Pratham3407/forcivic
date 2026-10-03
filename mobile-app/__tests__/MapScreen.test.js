@@ -1,4 +1,5 @@
 import React from 'react';
+import { PanResponder } from 'react-native';
 import { render, screen, fireEvent, act } from '@testing-library/react-native';
 import MapScreen from '../src/screens/MapScreen';
 import { LanguageProvider } from '../src/i18n/LanguageContext';
@@ -99,35 +100,67 @@ const collectZIndices = (result) => {
   return found;
 };
 
-// Pressing a marker opens the preview sheet. fireEvent already wraps in act;
-// wrapping it again nests scopes and detaches the tree from the result object.
+// Pressing a marker opens the preview sheet. In RNTL v14 fireEvent is async
+// (it awaits its own act scope), so it must be awaited or the state update
+// lands after the assertions run.
 const openSheet = async (result) => {
-  fireEvent.press(result.getByTestId('issue-marker'));
+  await fireEvent.press(result.getByTestId('issue-marker'));
 };
 
 // The sheet measures itself with onLayout, and the "35% of sheet height" rule is
 // meaningless until that has fired, so drag tests report a 400px sheet first.
-const layoutSheet = (result) => {
+const layoutSheet = async (result) => {
+  const callbacks = [];
   const walk = (node) => {
     if (!node || typeof node !== 'object') return;
-    node.props?.onLayout?.({ nativeEvent: { layout: { height: 400, width: 400 } } });
+    if (typeof node.props?.onLayout === 'function') callbacks.push(node.props.onLayout);
     (node.children ?? []).forEach(walk);
   };
   walk(result.toJSON());
+  await act(async () => {
+    callbacks.forEach((cb) => cb({ nativeEvent: { layout: { height: 400, width: 400, x: 0, y: 0 } } }));
+  });
 };
 
-const drag = (result, dy, vy = 0) => {
-  let handlers = null;
+// PanResponder.create hands back panHandlers keyed by the responder system
+// (onMoveShouldSetResponder, onResponderMove, ...), which need a full native
+// touchHistory to drive. The thresholds under test live in the config the
+// screen passes to create(), so we spy on create() and drive that config with
+// a synthetic gestureState instead.
+let panCreateSpy;
+beforeEach(() => {
+  panCreateSpy = jest.spyOn(PanResponder, 'create');
+});
+afterEach(() => {
+  panCreateSpy.mockRestore();
+});
+
+const drag = async (result, dy, vy = 0) => {
+  // The handlers must actually be attached to the rendered sheet, otherwise the
+  // gesture can't reach them on device no matter what the config says.
+  let attached = false;
   const walk = (node) => {
-    if (!node || typeof node !== 'object' || handlers) return;
-    if (node.props?.onMoveShouldSetPanResponder) handlers = node.props;
+    if (!node || typeof node !== 'object' || attached) return;
+    const p = node.props;
+    if (p && typeof p.onMoveShouldSetResponder === 'function' && typeof p.onResponderMove === 'function') {
+      attached = true;
+      return;
+    }
     (node.children ?? []).forEach(walk);
   };
   walk(result.toJSON());
-  if (!handlers) throw new Error('sheet pan responder not found');
-  handlers.onMoveShouldSetPanResponder({ dy, vy, dx: 0, moveX: 0, moveY: 0 });
-  handlers.onPanResponderMove({}, { dy, vy, dx: 0, moveX: 0, moveY: 0 });
-  handlers.onPanResponderRelease({}, { dy, vy, dx: 0, moveX: 0, moveY: 0 });
+  if (!attached) throw new Error('sheet pan responder not found');
+
+  const config = panCreateSpy.mock.calls.at(-1)?.[0];
+  if (!config) throw new Error('PanResponder.create was never called');
+  const g = { dy, vy, dx: 0, vx: 0, moveX: 0, moveY: 0, x0: 0, y0: 0, numberActiveTouches: 1 };
+
+  // Respect the gate: a gesture the sheet refuses never gets move/release.
+  if (!config.onMoveShouldSetPanResponder({}, g)) return;
+  await act(async () => {
+    config.onPanResponderMove({}, g);
+    config.onPanResponderRelease({}, g);
+  });
 };
 
 describe('MapScreen overlay layering', () => {
@@ -153,7 +186,7 @@ describe('MapScreen overlay layering', () => {
   it('lifts the preview sheet above every other overlay', async () => {
     const result = await renderMap();
     await openSheet(result);
-    layoutSheet(result);
+    await layoutSheet(result);
     const zs = collectZIndices(result);
     expect(zs).toContain(50);
     expect(Math.max(...zs)).toBe(50);
@@ -219,7 +252,7 @@ describe('MapScreen sheet drag', () => {
   const openSheetAndLayout = async (props) => {
     const result = await renderMap(props);
     await openSheet(result);
-    layoutSheet(result);
+    await layoutSheet(result);
     return result;
   };
 
@@ -231,13 +264,13 @@ describe('MapScreen sheet drag', () => {
 
   it('ignores a drag too small to be intentional', async () => {
     const result = await openSheetAndLayout();
-    drag(result, 4);
+    await drag(result, 4);
     expect(result.getByText('Broken streetlight')).toBeTruthy();
   });
 
   it('dismisses on a long downward drag', async () => {
     const result = await openSheetAndLayout();
-    drag(result, 200);
+    await drag(result, 200);
     expect(result.queryByText('Broken streetlight')).toBeNull();
   });
 
@@ -245,13 +278,13 @@ describe('MapScreen sheet drag', () => {
     const result = await openSheetAndLayout();
     // 50px is under the 120px threshold and under 35% of 400px, so only the
     // velocity rule can close it.
-    drag(result, 50, 1.2);
+    await drag(result, 50, 1.2);
     expect(result.queryByText('Broken streetlight')).toBeNull();
   });
 
   it('keeps the sheet for a slow drag under every threshold', async () => {
     const result = await openSheetAndLayout();
-    drag(result, 50, 0.1);
+    await drag(result, 50, 0.1);
     expect(result.getByText('Broken streetlight')).toBeTruthy();
   });
 });

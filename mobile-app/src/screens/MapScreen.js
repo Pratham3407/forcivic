@@ -1,5 +1,5 @@
 import React, { useState, useRef, useCallback, useEffect, useMemo } from 'react';
-import { View, Text, Pressable, ScrollView, Image, ActivityIndicator, StyleSheet, Platform, Animated, Easing, PanResponder, Dimensions, Linking } from 'react-native';
+import { View, Text, Pressable, TouchableOpacity, ScrollView, Image, ActivityIndicator, StyleSheet, Platform, Animated, Easing, PanResponder, Dimensions, Linking } from 'react-native';
 import { SHADOWS } from '../theme/colors';
 import { useThemeColors } from '../theme/ThemeProvider';
 import { resolveMediaUrl } from '../services/api';
