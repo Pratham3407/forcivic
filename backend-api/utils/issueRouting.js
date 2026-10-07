@@ -1,6 +1,7 @@
 const Zone = require('../models/Zone');
 const City = require('../models/City');
 const State = require('../models/State');
+const Ward = require('../models/Ward');
 const { lookupPincode } = require('./pincodeLookup');
 
 // Geo-routing for a newly reported issue into its administrative tier.
@@ -21,6 +22,7 @@ const NO_TIER = {
   city: '',
   cityId: null,
   zoneId: null,
+  wardId: null,
   routingStatus: 'unrouted',
 };
 
@@ -39,6 +41,7 @@ async function tierFromZone(zone, routingStatus) {
     city: cityName,
     cityId: zone.cityId || null,
     zoneId: zone._id,
+    wardId: null,
     routingStatus,
   };
 }
@@ -72,11 +75,12 @@ async function tierFromPincode(pincodeRecord) {
     city,
     cityId,
     zoneId: null,
+    wardId: null,
     routingStatus: 'geolocated',
   };
 }
 
-async function routeIssueToTier({ pincode, longitude, latitude, pincodeRecord } = {}) {
+async function routeIssueToTier({ pincode, longitude, latitude, pincodeRecord, department } = {}) {
   const lon = Number(longitude);
   const lat = Number(latitude);
   const hasCoords = Number.isFinite(lon) && Number.isFinite(lat);
@@ -88,8 +92,43 @@ async function routeIssueToTier({ pincode, longitude, latitude, pincodeRecord } 
         isActive: true,
         boundary: { $geoIntersects: { $geometry: point } },
       }).lean();
+
       if (zone) {
-        return tierFromZone(zone, 'routed');
+        let ward = null;
+        if (department) {
+          ward = await Ward.findOne({
+            isActive: true,
+            zoneIds: zone._id,
+            department,
+          }).lean();
+        }
+        
+        const tier = await tierFromZone(zone, 'routed');
+        if (ward) tier.wardId = ward._id;
+        return tier;
+      }
+
+
+
+      const city = await City.findOne({
+        isActive: true,
+        boundary: { $geoIntersects: { $geometry: point } }
+      }).lean();
+
+      if (city) {
+        let stateName = city.stateCode;
+        const state = await State.findOne({ code: city.stateCode }).lean();
+        if (state) stateName = state.name;
+        
+        return {
+          state: stateName,
+          stateCode: city.stateCode,
+          city: city.name,
+          cityId: city._id,
+          zoneId: null,
+          wardId: null,
+          routingStatus: 'city_routed'
+        };
       }
 
       const nearest = await Zone.findOne({

@@ -57,7 +57,7 @@ const getAdminById = async (req, res, next) => {
 // @access  Private (Super Admin)
 const createAdmin = async (req, res, next) => {
   try {
-    const { name, email, password, role, assignedArea, department, phone, designation, stateCode, cityId, zoneId } = req.body;
+    const { name, email, password, role, assignedArea, department, phone, designation, stateCode, cityId, zoneId, zoneIds, wardName } = req.body;
 
     if (!name || !email || !password) {
       return fail(res, 400, 'MISSING_FIELDS', 'Name, email, and password are required');
@@ -67,7 +67,7 @@ const createAdmin = async (req, res, next) => {
     if (scope === null) {
       return fail(res, 403, 'FORBIDDEN', 'Super admin state scope is not configured');
     }
-    const effectiveRole = role === ROLES.CITY_ADMIN || role === ROLES.DISTRICT_ADMIN ? role : ROLES.DISTRICT_ADMIN;
+    let effectiveRole = role === ROLES.CITY_ADMIN || role === ROLES.DISTRICT_ADMIN || role === ROLES.WARD_ADMIN ? role : ROLES.DISTRICT_ADMIN;
 
     // Generate unique adminId
     const randomNum = Math.floor(1000 + Math.random() * 9000);
@@ -89,6 +89,24 @@ const createAdmin = async (req, res, next) => {
       cityId: cityId || null,
       zoneId: zoneId || null,
     });
+
+    if (effectiveRole === ROLES.WARD_ADMIN && zoneIds && Array.isArray(zoneIds) && cityId) {
+      try {
+        const Ward = require('../models/Ward');
+        const newWard = await Ward.create({
+          name: wardName || `Ward for ${name}`,
+          zoneIds,
+          cityId,
+          stateCode: scope.stateCode,
+          department: department || '',
+          isActive: true
+        });
+        admin.wardId = newWard._id;
+        await admin.save();
+      } catch (err) {
+        console.error('Failed to auto-create Ward for admin:', err);
+      }
+    }
 
     const doc = admin.toObject();
     delete doc.password;
@@ -115,7 +133,7 @@ const createAdmin = async (req, res, next) => {
 // @access  Private (Super Admin)
 const updateAdmin = async (req, res, next) => {
   try {
-    const { name, email, role, assignedArea, department, phone, designation, cityId, zoneId, isActive, password } = req.body;
+    const { name, email, role, assignedArea, department, phone, designation, cityId, zoneId, zoneIds, isActive, password } = req.body;
 
     const scope = stateScope(req.user);
     if (scope === null) {

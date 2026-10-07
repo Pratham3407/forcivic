@@ -224,10 +224,12 @@ class AdminApiService {
     return this.request(`/issues/${encodeURIComponent(id)}`);
   }
 
-  async updateIssueStatus(id, status, note) {
+  async updateIssueStatus(id, status, note, resolutionReport = null) {
+    const body = { status, note };
+    if (resolutionReport) body.resolutionReport = resolutionReport;
     return this.request(`/issues/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
-      body: { status, note },
+      body,
     });
   }
 

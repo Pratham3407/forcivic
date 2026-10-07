@@ -1,7 +1,7 @@
 const { ROLES } = require('../../shared/constants');
 
 // Administrative roles that get server-side scope enforcement on issue queries.
-const ADMIN_ROLES = [ROLES.SUPER_ADMIN, ROLES.CITY_ADMIN, ROLES.DISTRICT_ADMIN];
+const ADMIN_ROLES = [ROLES.SUPER_ADMIN, ROLES.CITY_ADMIN, ROLES.DISTRICT_ADMIN, ROLES.WARD_ADMIN];
 
 // Roles that are scope-governed on issue reads. Workers join this set: the
 // worker-login tab of the admin portal is NOT the public feed — a worker only
@@ -39,7 +39,10 @@ function scopeFilterQuery(user) {
         };
       }
       return {};
+    case ROLES.WARD_ADMIN:
+      return user.wardId ? { wardId: user.wardId } : {};
     case ROLES.WORKER:
+      if (user.wardId) return { wardId: user.wardId };
       if (user.zoneId) return { zoneId: user.zoneId };
       return { 'assignedWorker.workerId': user.id };
     default:

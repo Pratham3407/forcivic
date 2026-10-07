@@ -8,12 +8,14 @@ import IssueManagementAudit from '../pages/IssueManagementAudit';
 import WorkforceOperations from '../pages/WorkforceOperations';
 import VerificationQueue from '../pages/VerificationQueue';
 import CityZoneManagement from '../pages/CityZoneManagement';
+import CityWardManagement from '../pages/CityWardManagement';
 import ZoneAdminForm from '../pages/ZoneAdminForm';
 import WorkerForm from '../pages/WorkerForm';
+import WardAdminForm from '../pages/WardAdminForm';
 import Settings from '../pages/Settings';
 import NotFound from '../pages/NotFound';
 
-const ADMIN_ROLES = ['super_admin', 'city_admin', 'district_admin'];
+const ADMIN_ROLES = ['super_admin', 'city_admin', 'district_admin', 'ward_admin'];
 
 function ProtectedRoute({ children, roles }) {
   const { user, loading } = useAuth();
@@ -100,6 +102,30 @@ export default function AppRoutes() {
         element={
           <ProtectedRoute roles={['super_admin']}>
             <ZoneAdminForm />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/ward-management"
+        element={
+          <ProtectedRoute roles={['super_admin']}>
+            <CityWardManagement />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/ward-management/create"
+        element={
+          <ProtectedRoute roles={['super_admin', 'city_admin']}>
+            <WardAdminForm />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/ward-management/edit/:id"
+        element={
+          <ProtectedRoute roles={['super_admin', 'city_admin']}>
+            <WardAdminForm />
           </ProtectedRoute>
         }
       />

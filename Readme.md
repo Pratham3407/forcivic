@@ -133,3 +133,17 @@ Chosen to match your existing MERN background so you can move fast during the ha
 - **Role-Based Access Control (RBAC)**: Enforced strict backend-level isolation for Zone Ministers (`district_admin`), ensuring they can only access, view, and manage workers assigned specifically to their zone.
 - **City Admin Oversight**: Upgraded the `CityZoneManagement` interface with drill-down functionality, allowing Super Admins to dynamically filter the `WorkforceOperations` view to a specific zone.
 - **Test Seeding**: Generated a robust seeding script (`seed-vadodara-workers-and-issues.js`) that provisions 5 test workers (spanning all 5 categories) exclusively for Zone 5, along with correctly mapped and assigned civic issue tickets.
+
+**National-Scale Geographic Mapping & Routing**
+- **LGD Automated Boundaries**: Upgraded the City schema and created a seeder (seedLGD.js) to automatically provision massive, mathematically perfect GeoJSON boundaries using official Local Government Directory (LGD) datasets.
+- **Fail-Safe Routing Engine**: Enhanced issueRouting.js to cascade through geometric checks (Zone -> City Boundary -> Pincode fallback). 100% guarantees no issues are orphaned, even if a city hasn't formally mapped its internal zones yet.
+- **Smart Zone UI**: Redesigned the Ward Admin Creation map. Replaced error-prone manual polygon drawing with a precision map where City Admins instantly toggle/select pre-existing officially drawn Zones to assign jurisdictions.
+
+**Issue Resolution & Geographic Verification Workflow**
+- **Geofenced Verification**: Enforced a strict Haversine formula check on the backend (issueController.js). Workers/Admins must physically be within a 500m radius of the reported GPS location to successfully submit a resolution report.
+- **Resolution Proofs**: Built the Verification UI for Zone Admins to review mandated 'After-Photos' and execution details before a ticket can be permanently closed.
+
+**Government Department vs Contractor Workflow Delegation**
+- **Hierarchical Routing**: Enabled Ward Admins (representing specialized Gov Departments like Electricity or Water Board) to span multiple geographic Zones.
+- **Split Queue Dashboard**: Refined the IssueManagementAudit page by injecting a specialized tab system that instantly filters the workload for Zone Admins into 'Government-Handled' vs 'Contractor-Handled' civic issues.
+

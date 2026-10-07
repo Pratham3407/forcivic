@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Layout from '../components/Layout';
+import { useAuth } from '../context/AuthContext';
 import { api, AdminApiError } from '../services/api';
 import './ZoneAdminForm.css';
 import { MapContainer, TileLayer, FeatureGroup, useMap, GeoJSON } from 'react-leaflet';
@@ -56,8 +57,12 @@ export default function ZoneAdminForm() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
+  const { user } = useAuth();
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [otherZones, setOtherZones] = useState([]);
+  const [states, setStates] = useState([]);
+  const [cities, setCities] = useState([]);
+  const [selectedState, setSelectedState] = useState(user?.stateCode || 'Gujarat');
 
   const [formData, setFormData] = useState({
     adminId: 'ZONE-' + Math.floor(1000 + Math.random() * 9000),
@@ -68,6 +73,7 @@ export default function ZoneAdminForm() {
     assignedArea: '',
     phone: '',
     photoUrl: '',
+    cityId: user?.cityId || '',
   });
 
   useEffect(() => {
@@ -76,6 +82,16 @@ export default function ZoneAdminForm() {
         const allAdmins = await api.getAdmins({ role: 'district_admin' });
         
         // Filter out the current admin if editing, to show OTHER zones
+        const stateData = await api.getStates();
+        if (stateData && stateData.states) setStates(stateData.states);
+
+        if (selectedState) {
+          const cData = await api.getCities(selectedState);
+          if (cData && cData.cities) {
+            setCities(cData.cities);
+          }
+        }
+
         const others = allAdmins.filter(a => a._id !== id && a.assignedArea?.startsWith('{'));
         setOtherZones(others);
 
@@ -92,6 +108,7 @@ export default function ZoneAdminForm() {
             assignedArea: admin.assignedArea || '',
             phone: admin.phone || '',
             photoUrl: admin.profilePhoto || '',
+            cityId: admin.cityId || '',
           });
         }
       } catch (err) {
@@ -102,7 +119,7 @@ export default function ZoneAdminForm() {
     };
 
     fetchInitialData();
-  }, [id, isEditMode]);
+  }, [id, isEditMode, selectedState]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -115,10 +132,15 @@ export default function ZoneAdminForm() {
       alert("Passwords do not match!");
       return;
     }
+    if (!formData.cityId) {
+      alert("Please select a City.");
+      return;
+    }
     setSaving(true);
     try {
       const payload = {
         ...formData,
+        stateCode: selectedState,
         role: 'district_admin',
         department: 'Zone Administration',
         profilePhoto: formData.photoUrl
@@ -210,6 +232,31 @@ export default function ZoneAdminForm() {
             <div className="form-group">
               <label>Full Name *</label>
               <input required type="text" name="name" value={formData.name} onChange={handleInputChange} placeholder="e.g. Rahul Sharma" />
+            </div>
+
+            <div className="form-group" style={{ display: 'flex', gap: '15px' }}>
+              <div style={{ flex: 1 }}>
+                <label>Country *</label>
+                <input type="text" value="India" readOnly className="readonly-input" />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label>State *</label>
+                <select required value={selectedState} onChange={(e) => {
+                  setSelectedState(e.target.value);
+                  setFormData(prev => ({ ...prev, cityId: '' }));
+                }} className="filter-select">
+                  <option value="">-- Select State --</option>
+                  {states.map(s => <option key={s} value={s}>{s}</option>)}
+                </select>
+              </div>
+            </div>
+
+            <div className="form-group">
+              <label>City *</label>
+              <select required name="cityId" value={formData.cityId} onChange={handleInputChange} className="filter-select" disabled={!selectedState}>
+                <option value="">-- Select City --</option>
+                {cities.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
             </div>
             
             <div className="form-group">

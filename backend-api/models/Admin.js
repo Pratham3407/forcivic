@@ -9,7 +9,7 @@ const AdminSchema = new mongoose.Schema(
     password: { type: String, required: true },
     role: {
       type: String,
-      enum: ['super_admin', 'city_admin', 'district_admin'],
+      enum: ['super_admin', 'city_admin', 'district_admin', 'ward_admin'],
       default: 'district_admin',
     },
     assignedArea: { type: String, default: 'Ranchi District' },
@@ -22,6 +22,7 @@ const AdminSchema = new mongoose.Schema(
     stateCode: { type: String, uppercase: true, trim: true, default: '' },
     cityId: { type: mongoose.Schema.Types.ObjectId, ref: 'City', default: null },
     zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null },
+    wardId: { type: mongoose.Schema.Types.ObjectId, ref: 'Ward', default: null },
     // Account lifecycle: a deactivated admin's tokens are instantly refused and
     // their scope bubbles one tier up (see cron/slaChecker + issueController).
     isActive: { type: Boolean, default: true },

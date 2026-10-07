@@ -31,6 +31,7 @@ export default function Layout({ children }) {
   // (which provisions district admins) and system settings must stay behind it.
   if (isSuperAdmin) {
     navItems.push({ path: '/zone-management', label: 'City Zone Management', icon: 'admin_panel_settings' });
+    navItems.push({ path: '/ward-management', label: 'City Ward Management', icon: 'corporate_fare' });
     navItems.push({ path: '/settings', label: 'Settings', icon: 'settings' });
   }
   if (canApprove) {

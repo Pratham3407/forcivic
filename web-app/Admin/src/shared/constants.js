@@ -18,6 +18,7 @@ export const ROLES = {
   SUPER_ADMIN: 'super_admin',
   CITY_ADMIN: 'city_admin',
   DISTRICT_ADMIN: 'district_admin', // UI label "Zone Admin"
+  WARD_ADMIN: 'ward_admin',
   WORKER: 'worker',
   CIVILIAN: 'civilian',
 };
@@ -26,9 +27,10 @@ export const ROLES = {
 // one tier up). Used by scopeFilter + escalation rules, never trusted from the
 // client.
 export const ROLE_RANK = {
-  super_admin: 5,
-  city_admin: 4,
-  district_admin: 3,
+  super_admin: 6,
+  city_admin: 5,
+  district_admin: 4,
+  ward_admin: 3,
   worker: 2,
   civilian: 1,
 };
@@ -81,7 +83,7 @@ export const ROUTING_STATUS = {
 };
 
 // Administrative scopes from narrowest to widest (scopeFilter keys).
-export const SCOPE_LEVELS = ['zone', 'city', 'state'];
+export const SCOPE_LEVELS = ['ward', 'zone', 'city', 'state'];
 
 // Structural escalation destinations on an Issue (escalatedTo field).
 export const ESCALATION_TARGETS = {

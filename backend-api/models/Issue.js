@@ -23,6 +23,7 @@ const IssueSchema = new mongoose.Schema(
     city: { type: String, default: '', trim: true },
     cityId: { type: mongoose.Schema.Types.ObjectId, ref: 'City', default: null },
     zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null },
+    wardId: { type: mongoose.Schema.Types.ObjectId, ref: 'Ward', default: null },
     // Server-side routing outcome: 'routed' (zone boundary matched),
     // 'geolocated' (state+city only), 'nearest' (nearest-zone fallback),
     // 'unrouted' (nothing resolvable).
@@ -65,6 +66,24 @@ const IssueSchema = new mongoose.Schema(
         storage: { type: String, enum: ['cloudinary', 'local'] },
       },
     ],
+    resolutionReport: {
+      description: { type: String },
+      afterPhotoUrl: { type: String },
+      submittedBy: { type: mongoose.Schema.Types.ObjectId, refPath: 'resolutionReport.submittedModel' },
+      submittedModel: { type: String, enum: ['Worker', 'Admin'] },
+      submittedAt: { type: Date },
+      location: {
+        type: { type: String, enum: ['Point'], default: 'Point' },
+        coordinates: { type: [Number] }
+      },
+      verifiedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
+      verifiedAt: { type: Date }
+    },
+    citizenVerification: {
+      status: { type: String, enum: ['PENDING', 'APPROVED', 'REJECTED'], default: 'PENDING' },
+      feedback: { type: String },
+      updatedAt: { type: Date }
+    },
     status: {
       type: String,
       enum: ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed', 'Flagged'],
@@ -123,6 +142,7 @@ const IssueSchema = new mongoose.Schema(
 IssueSchema.index({ location: '2dsphere' });
 IssueSchema.index({ state: 1, city: 1, status: 1 });
 IssueSchema.index({ zoneId: 1, status: 1 });
+IssueSchema.index({ wardId: 1, status: 1 });
 IssueSchema.index({ escalatedTo: 1, status: 1 });
 
 module.exports = mongoose.model('Issue', IssueSchema);

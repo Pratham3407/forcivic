@@ -13,6 +13,7 @@ export default function IssueManagementAudit() {
   const [selectedIssueId, setSelectedIssueId] = useState(null);
 
   // Filters
+  const [activeTab, setActiveTab] = useState('all'); // 'all', 'government', 'contractor'
   const [filters, setFilters] = useState({
     department: '',
     status: '',
@@ -29,7 +30,7 @@ export default function IssueManagementAudit() {
     setLoading(true);
     setError(null);
     try {
-      const params = { limit: 200 };
+      const params = { limit: 100 };
       if (filters.status) params.status = filters.status;
       const data = await api.getIssues(params);
       // Backend returns a flat array
@@ -71,10 +72,16 @@ export default function IssueManagementAudit() {
       });
     }
 
+    if (activeTab === 'government') {
+      result = result.filter(issue => !!issue.wardId);
+    } else if (activeTab === 'contractor') {
+      result = result.filter(issue => !issue.wardId);
+    }
+
     setFilteredIssues(result);
     setTotalCount(result.length);
     setPage(1);
-  }, [issues, filters]);
+  }, [issues, filters, activeTab]);
 
   // ─── Pagination ───
   const paginatedIssues = useMemo(() => {
@@ -186,6 +193,25 @@ export default function IssueManagementAudit() {
             <button className="retry-btn" onClick={fetchIssues}>Retry</button>
           </div>
         )}
+
+        {/* ── Gov vs Contractor Tabs ── */}
+        <div className="role-tabs" style={{ display: 'flex', gap: '10px', marginBottom: '20px', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
+          <button 
+            className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`}
+            onClick={() => setActiveTab('all')}
+            style={{ padding: '8px 16px', background: activeTab === 'all' ? '#e0f2fe' : 'transparent', color: activeTab === 'all' ? '#0369a1' : '#64748b', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer' }}
+          >All Issues</button>
+          <button 
+            className={`tab-btn ${activeTab === 'government' ? 'active' : ''}`}
+            onClick={() => setActiveTab('government')}
+            style={{ padding: '8px 16px', background: activeTab === 'government' ? '#f0fdf4' : 'transparent', color: activeTab === 'government' ? '#15803d' : '#64748b', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', gap: '5px', alignItems: 'center' }}
+          ><span className="material-symbols-outlined" style={{ fontSize: '18px' }}>account_balance</span> Government (Ward Admins)</button>
+          <button 
+            className={`tab-btn ${activeTab === 'contractor' ? 'active' : ''}`}
+            onClick={() => setActiveTab('contractor')}
+            style={{ padding: '8px 16px', background: activeTab === 'contractor' ? '#fef3c7' : 'transparent', color: activeTab === 'contractor' ? '#b45309' : '#64748b', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', gap: '5px', alignItems: 'center' }}
+          ><span className="material-symbols-outlined" style={{ fontSize: '18px' }}>engineering</span> Contractors (Workers)</button>
+        </div>
 
         {/* ── Filters ── */}
         <div className="filters-panel">

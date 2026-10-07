@@ -13,6 +13,22 @@ const { decideEscalation, getEscalationConfig } = require("../utils/escalation")
 const { applyEscalation } = require("../cron/slaChecker");
 const { logAudit } = require("../utils/audit");
 
+// Haversine distance formula (returns distance in meters)
+function getDistance(lat1, lon1, lat2, lon2) {
+  const R = 6371e3; // Earth radius in meters
+  const p1 = lat1 * Math.PI / 180;
+  const p2 = lat2 * Math.PI / 180;
+  const dp = (lat2 - lat1) * Math.PI / 180;
+  const dl = (lon2 - lon1) * Math.PI / 180;
+
+  const a = Math.sin(dp/2) * Math.sin(dp/2) +
+            Math.cos(p1) * Math.cos(p2) *
+            Math.sin(dl/2) * Math.sin(dl/2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
+
+  return R * c;
+}
+
 const MAX_MEDIA_FILES = MEDIA_LIMITS.MAX_FILES;
 
 // Read-time enrichment of persisted media (history-safe): old issues stored
@@ -345,6 +361,7 @@ const createIssue = async (req, res, next) => {
       pincode: issuePincode,
       longitude,
       latitude,
+      department: department || "PWD / Roads",
     });
 
     // The 3-digit suffix is random (readable human IDs); on the rare collision
@@ -370,6 +387,7 @@ const createIssue = async (req, res, next) => {
           city: routing.city,
           cityId: routing.cityId,
           zoneId: routing.zoneId,
+          wardId: routing.wardId,
           routingStatus: routing.routingStatus,
           location: {
             type: "Point",
@@ -519,7 +537,7 @@ const upvoteIssue = async (req, res, next) => {
 // @access  Protected (civilian reporter verifies/reopens; admin roles manage)
 const updateIssueStatus = async (req, res, next) => {
   try {
-    const { status, note } = req.body;
+    const { status, note, resolutionReport } = req.body;
     const ALLOWED_STATUSES = STATUS_LIFECYCLE;
     const role = req.user.role;
 
@@ -594,6 +612,36 @@ const updateIssueStatus = async (req, res, next) => {
     // city-no-action escalation rule has a truthful clock.
     if (isAdmin) {
       issue.lastAdminActionAt = new Date();
+    }
+
+    if (status === "Resolved" && resolutionReport && resolutionReport.afterPhotoUrl) {
+      // Validate geofence if location is provided
+      if (resolutionReport.location?.coordinates?.length === 2 && issue.location?.coordinates?.length === 2) {
+        const issueLon = issue.location.coordinates[0];
+        const issueLat = issue.location.coordinates[1];
+        const repLon = resolutionReport.location.coordinates[0];
+        const repLat = resolutionReport.location.coordinates[1];
+        
+        const dist = getDistance(issueLat, issueLon, repLat, repLon);
+        // We warn or reject if distance > 50m. Let's reject for strict geofencing.
+        if (dist > 50) {
+          return fail(res, 400, "GEOFENCE_FAILED", `Resolution photo must be taken within 50m of the issue location. (Distance: ${Math.round(dist)}m)`);
+        }
+      }
+
+      issue.resolutionReport = {
+        description: resolutionReport.description || note,
+        afterPhotoUrl: resolutionReport.afterPhotoUrl,
+        submittedBy: req.user.id,
+        submittedModel: role === 'worker' ? 'Worker' : 'Admin',
+        submittedAt: new Date(),
+        location: resolutionReport.location
+      };
+    }
+
+    if (status === "Verified/Closed" && issue.resolutionReport) {
+       issue.resolutionReport.verifiedBy = req.user.id;
+       issue.resolutionReport.verifiedAt = new Date();
     }
 
     issue.status = status;

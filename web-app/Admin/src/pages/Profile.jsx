@@ -89,6 +89,7 @@ export default function Profile() {
           </div>
           <span className="profile-badge">
             {profile?.role === 'city_admin' ? 'Super Admin' : 
+             profile?.role === 'ward_admin' ? 'Ward Admin' :
              profile?.role === 'district_admin' ? 'Area Admin' : 'Worker'}
           </span>
         </div>

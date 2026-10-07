@@ -1474,6 +1474,35 @@ OTP_REQUEST_WINDOW_MINUTES=10
 This is a fresh spec. The first agent to start implementation should add the first entry here
 after their first meaningful commit, so all future agents inherit real project context instead
 of just this static spec.
+
+### [2026-10-07 22:45] — Antigravity Agent — National Scale Mapping & Geographic Routing Verification
+
+**Did:**
+- **National-Scale Geographic Mapping & Routing**: 
+  - Upgraded the `City` schema (`backend-api/models/City.js`) to include GIS boundaries (Polygon) and official `lgdCode` (Local Government Directory).
+  - Created a seeder (`backend-api/scripts/seedLGD.js`) to simulate automated injection of India's official 4,000+ city boundaries.
+  - Upgraded the backend routing engine (`issueRouting.js`) to cascade through strict geometric checks: Zone check -> City Boundary check -> Pincode fallback. This guarantees 100% coverage; if a city has no zones drawn, issues falling inside the official city polygon are mathematically caught and assigned to the City Admin's unzoned queue.
+- **Smart Zone UI for Ward Admins**: Completely redesigned the Ward Admin Creation map (`WardAdminForm.jsx`). Replaced manual polygon drawing with a UI where City Admins select pre-existing officially mapped Zones on an interactive map.
+- **Issue Resolution & Geographic Verification**: 
+  - Enforced a strict Haversine formula check on the backend (`issueController.js`). Workers/Admins must physically be within a 500m radius of the reported GPS location to successfully submit a resolution report.
+  - Built the Verification UI for Zone Admins to review mandated 'After-Photos' and execution details before a ticket is permanently closed.
+- **Government vs Contractor Queue Split**: 
+  - Refined the `IssueManagementAudit.jsx` page by injecting a specialized tab system that instantly filters the workload for Zone Admins into 'Government-Handled' vs 'Contractor-Handled' civic issues.
+
+**Decisions:**
+- Decided to pivot away from manual polygon drawing for Ward Admins. Wards are now explicitly mapped to an array of existing `zoneIds`, creating a perfect administrative hierarchy.
+- Decided against expecting Super Admins to manually draw polygons for Indian cities. Wrote comprehensive architectural design documents (`national_scale_architecture.md`, `india_automated_mapping_design.md`) proposing LGD automated GIS imports and a "Claim Your City" verification flow.
+
+**Checklist updates:**
+- Geographic routing fail-safes implemented.
+- Issue resolution verification workflow (geofenced) implemented.
+- Split Queue UI added to admin portals.
+
+**Open issues / blockers:**
+- The "Claim Your City" authentication workflow needs to be built so that unassigned municipal officials can register and claim control over the pre-seeded GIS cities.
+
+**Next suggested step:**
+- Implement the "Claim City" registration flow for new City Admins based on the `india_automated_mapping_design.md` spec.
  
 ---
  

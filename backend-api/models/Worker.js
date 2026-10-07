@@ -20,6 +20,7 @@ const WorkerSchema = new mongoose.Schema(
     stateCode: { type: String, uppercase: true, trim: true, default: '' },
     cityId: { type: mongoose.Schema.Types.ObjectId, ref: 'City', default: null },
     zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null },
+    wardId: { type: mongoose.Schema.Types.ObjectId, ref: 'Ward', default: null },
     isActive: { type: Boolean, default: true },
     tokenVersion: { type: Number, default: 1 },
     assignedIssues: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Issue' }],
