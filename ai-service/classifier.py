@@ -269,6 +269,7 @@ async def _call_gemini_api(
     b64_image: Optional[str],
     mime_type: str,
     description: str,
+    timeout_seconds: float,
 ) -> Dict[str, Any]:
     """
     Calls Google Gemini REST API using generateContent with JSON response schema.
@@ -322,7 +323,7 @@ async def _call_gemini_api(
         },
     }
 
-    async with httpx.AsyncClient(timeout=25.0) as client:
+    async with httpx.AsyncClient(timeout=timeout_seconds) as client:
         # Attempt request with one retry on 429
         for attempt in range(2):
             res = await client.post(url, json=payload)
@@ -394,7 +395,7 @@ async def classify_media(
         return cached
 
     gemini_key = os.getenv("GEMINI_API_KEY")
-    gemini_model = os.getenv("GEMINI_MODEL", "gemini-flash-lite-latest")
+    gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
 
     if not gemini_key:
         # Fallback when key is missing: keyword match on description
@@ -411,7 +412,12 @@ async def classify_media(
 
     print(f"[classify_media] Key present: {bool(gemini_key)}, Model: {gemini_model}, b64 len: {len(b64_image) if b64_image else 0}")
 
-    # Call Gemini API with hard timeout
+    # Keep the individual HTTP timeout just inside the total request budget so
+    # the service can return its fallback before the caller's deadline.
+    total_timeout = max(1.0, float(timeout_seconds))
+    request_timeout = max(1.0, total_timeout - 1.0)
+
+    # Call Gemini API with a hard, caller-provided timeout.
     try:
         result = await asyncio.wait_for(
             _call_gemini_api(
@@ -420,11 +426,15 @@ async def classify_media(
                 b64_image=b64_image,
                 mime_type=mime_type,
                 description=clean_desc,
+                timeout_seconds=request_timeout,
             ),
-            timeout=timeout_seconds,
+            timeout=total_timeout,
         )
-    except (asyncio.TimeoutError, Exception) as e:
-        print(f"[classify_media] Gemini exception: {type(e)} {e}")
+    except Exception as e:
+        print(
+            "[classify_media] Gemini exception: "
+            f"{type(e).__name__} after up to {total_timeout:.1f}s: {e}"
+        )
         # Fallback when API is down or times out: keyword match on description
         result = _fallback_keyword_classifier(clean_desc)
         return result
