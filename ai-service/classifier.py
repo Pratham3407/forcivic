@@ -113,14 +113,14 @@ async def prepare_image(media_input: str) -> Tuple[Optional[str], str]:
     if not img_bytes:
         return None, mime_type
 
-    # Resize to ~768px keeping aspect ratio
+    # Resize to ~512px keeping aspect ratio for fast vision inference
     try:
         image = Image.open(io.BytesIO(img_bytes))
         if image.mode in ("RGBA", "P"):
             image = image.convert("RGB")
-        image.thumbnail((768, 768), Image.Resampling.LANCZOS)
+        image.thumbnail((512, 512), Image.Resampling.LANCZOS)
         out = io.BytesIO()
-        image.save(out, format="JPEG", quality=80)
+        image.save(out, format="JPEG", quality=75)
         b64_str = base64.b64encode(out.getvalue()).decode("utf-8")
         return b64_str, "image/jpeg"
     except Exception:
@@ -322,7 +322,7 @@ async def _call_gemini_api(
         },
     }
 
-    async with httpx.AsyncClient(timeout=8.0) as client:
+    async with httpx.AsyncClient(timeout=25.0) as client:
         # Attempt request with one retry on 429
         for attempt in range(2):
             res = await client.post(url, json=payload)
@@ -352,6 +352,7 @@ async def _call_gemini_api(
 
             text_content = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "{}")
             parsed = json.loads(text_content)
+            print(f"[classify_media] Gemini raw parsed output: {parsed}")
             return _validate_and_normalize_category(
                 parsed.get("category"),
                 parsed.get("confidence"),
@@ -369,7 +370,7 @@ async def classify_media(
     media_url: str,
     description: Optional[str] = None,
     user_id: Optional[str] = None,
-    timeout_seconds: float = 8.5,
+    timeout_seconds: float = 25.0,
 ) -> Dict[str, Any]:
     """
     Main classifier entrypoint. Checks cache, rate limits, calls Gemini with 768px resized

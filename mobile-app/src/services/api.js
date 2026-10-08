@@ -130,7 +130,7 @@ export async function clearApiCache() {
 
 export const getAuthToken = () => authToken;
 
-async function request(endpoint, { method = "GET", body, form } = {}) {
+async function request(endpoint, { method = "GET", body, form, timeoutMs = 10000 } = {}) {
   const headers = {};
   if (authToken && authToken !== "dev-token") {
     headers.Authorization = `Bearer ${authToken}`;
@@ -140,7 +140,7 @@ async function request(endpoint, { method = "GET", body, form } = {}) {
 
   const controller =
     typeof AbortController !== "undefined" ? new AbortController() : null;
-  const timeout = setTimeout(() => controller?.abort(), 10000);
+  const timeout = setTimeout(() => controller?.abort(), timeoutMs);
   let res;
   let networkError = null;
   try {
@@ -287,6 +287,7 @@ export const api = {
     return request("/ai/suggest-category", {
       method: "POST",
       body: { mediaUrl, description },
+      timeoutMs: 25000,
     });
   },
 

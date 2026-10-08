@@ -15,7 +15,7 @@ const suggestCategory = async (req, res, next) => {
 
   const aiServiceUrl = process.env.AI_SERVICE_URL || AI_SERVICE_DEFAULT_URL;
   const controller = new AbortController();
-  const timeoutId = setTimeout(() => controller.abort(), 10000);
+  const timeoutId = setTimeout(() => controller.abort(), 25000);
 
   try {
     const upstreamRes = await fetch(`${aiServiceUrl.replace(/\/+$/, '')}/suggest-category`, {
