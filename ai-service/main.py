@@ -13,6 +13,16 @@ import uvicorn
 from taxonomy import VALID_CATEGORY_IDS, CONFIDENCE_THRESHOLD
 from classifier import classify_media
 
+
+def get_classification_timeout_seconds() -> float:
+    """Stay below the backend's 25-second upstream deadline."""
+    try:
+        configured = float(os.getenv("GEMINI_TIMEOUT_SECONDS", "20"))
+    except ValueError:
+        configured = 20.0
+    return min(23.0, max(1.0, configured))
+
+
 app = FastAPI(
     title="ForLok AI Service",
     description="Microservice for civic issue duplicate detection and category recommendation",
@@ -65,7 +75,9 @@ async def suggest_category(payload: SuggestCategoryRequest):
         result = await classify_media(
             media_url=payload.mediaUrl,
             description=payload.description,
-            timeout_seconds=8.5,
+            # The backend allows 25 seconds for this service. The prior 8.5s
+            # deadline cancelled otherwise healthy Gemini requests prematurely.
+            timeout_seconds=get_classification_timeout_seconds(),
         )
         return result
     except ValueError as e:
