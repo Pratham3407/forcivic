@@ -633,7 +633,7 @@ const updateIssueStatus = async (req, res, next) => {
         description: resolutionReport.description || note,
         afterPhotoUrl: resolutionReport.afterPhotoUrl,
         submittedBy: req.user.id,
-        submittedModel: role === 'worker' ? 'Worker' : 'Admin',
+        submittedModel: 'Admin',
         submittedAt: new Date(),
         location: resolutionReport.location
       };
@@ -717,15 +717,15 @@ const updateIssueStatus = async (req, res, next) => {
   }
 };
 
-// @desc    Assign a worker to an issue
+// @desc    Assign a contractor to an issue
 // @route   PATCH /api/v1/issues/:id/assign
 // @access  Protected (admin only)
-const assignWorker = async (req, res, next) => {
+const assignContractor = async (req, res, next) => {
   try {
-    const { workerId, workerName, workerContact } = req.body;
+    const { contractorId, contractorName, contractorContact } = req.body;
 
-    if (!workerId && !workerName) {
-      return fail(res, 400, "MISSING_WORKER", "Worker ID or name is required");
+    if (!contractorId && !contractorName) {
+      return fail(res, 400, "MISSING_CONTRACTOR", "Contractor ID or name is required");
     }
 
     const query = buildIssueIdQuery(req.params.id);
@@ -738,20 +738,20 @@ const assignWorker = async (req, res, next) => {
       return fail(res, 404, "NOT_FOUND", "Issue not found");
     }
 
-    // If workerId is a valid ObjectId, look up the worker
-    let worker = null;
-    if (workerId && mongoose.Types.ObjectId.isValid(workerId)) {
-      const Worker = require("../models/Worker");
-      worker = await Worker.findById(workerId);
+    // If contractorId is a valid ObjectId, look up the contractor
+    let contractor = null;
+    if (contractorId && mongoose.Types.ObjectId.isValid(contractorId)) {
+      const Admin = require("../models/Admin");
+      contractor = await Admin.findById(contractorId);
     }
 
-    const previousWorker = issue.assignedWorker?.name || "Unassigned";
+    const previousContractor = issue.assignedWorker?.name || "Unassigned";
 
     issue.lastAdminActionAt = new Date();
     issue.assignedWorker = {
-      name: worker ? worker.name : workerName,
-      contact: worker ? worker.contact : workerContact || "",
-      workerId: worker ? worker._id : workerId,
+      name: contractor ? contractor.name : contractorName,
+      contact: contractor ? contractor.phone : contractorContact || "",
+      workerId: contractor ? contractor._id : contractorId,
     };
 
     // Update status to 'Assigned' if currently 'Reported', 'Acknowledged', or
@@ -782,8 +782,8 @@ const assignWorker = async (req, res, next) => {
       actor: req.user.name || req.user.email || "Admin",
       actorRole: req.user.role,
       timestamp: new Date(),
-      note: `Worker changed from "${previousWorker}" to "${issue.assignedWorker.name}"`,
-      oldValue: previousWorker,
+      note: `Contractor changed from "${previousContractor}" to "${issue.assignedWorker.name}"`,
+      oldValue: previousContractor,
       newValue: issue.assignedWorker.name,
     });
 
@@ -794,7 +794,7 @@ const assignWorker = async (req, res, next) => {
       issue.reportedBy?.userId,
       issue,
       "worker_assigned",
-      `A worker (${issue.assignedWorker.name}) has been assigned to your issue ${issue.ticketId}.`,
+      `A contractor (${issue.assignedWorker.name}) has been assigned to your issue ${issue.ticketId}.`,
       req.app,
     );
 
@@ -808,7 +808,7 @@ const assignWorker = async (req, res, next) => {
       action: "issue.worker_assigned",
       entityType: "Issue",
       entityId: issue._id,
-      before: { worker: previousWorker },
+      before: { worker: previousContractor },
       after: { worker: issue.assignedWorker.name },
       note: `Assignment by ${req.user.role}`,
     });
@@ -825,7 +825,7 @@ module.exports = {
   createIssue,
   upvoteIssue,
   updateIssueStatus,
-  assignWorker,
+  assignContractor,
   buildIssueIdQuery,
   calculatePriorityScore,
   POINTS,

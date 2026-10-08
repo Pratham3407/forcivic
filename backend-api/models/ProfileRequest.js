@@ -10,7 +10,7 @@ const ProfileRequestSchema = new mongoose.Schema(
     requesterModel: {
       type: String,
       required: true,
-      enum: ['Admin', 'Worker']
+      enum: ['Admin']
     },
     requestedChanges: {
       type: Object, // Stores key-value pairs of the fields they want to change

@@ -70,7 +70,7 @@ const IssueSchema = new mongoose.Schema(
       description: { type: String },
       afterPhotoUrl: { type: String },
       submittedBy: { type: mongoose.Schema.Types.ObjectId, refPath: 'resolutionReport.submittedModel' },
-      submittedModel: { type: String, enum: ['Worker', 'Admin'] },
+      submittedModel: { type: String, enum: ['Admin'] },
       submittedAt: { type: Date },
       location: {
         type: { type: String, enum: ['Point'], default: 'Point' },
@@ -111,7 +111,7 @@ const IssueSchema = new mongoose.Schema(
     assignedWorker: {
       name: String,
       contact: String,
-      workerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Worker' },
+      workerId: { type: mongoose.Schema.Types.ObjectId, ref: 'Admin' },
     },
     officerInCharge: {
       name: String,

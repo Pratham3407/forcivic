@@ -2,9 +2,9 @@ import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { api, AdminApiError } from '../services/api';
-import './WorkerForm.css';
+import './ContractorForm.css';
 
-export default function WorkerForm() {
+export default function ContractorForm() {
   const navigate = useNavigate();
   const { id } = useParams();
   const isEditMode = Boolean(id);
@@ -18,7 +18,7 @@ export default function WorkerForm() {
   const [formData, setFormData] = useState(() => {
     const defaultPassword = isEditMode ? '' : Math.random().toString(36).slice(-8) + '!';
     return {
-      workerId: 'WRK-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000),
+      contractorId: 'WRK-' + new Date().getFullYear() + '-' + Math.floor(1000 + Math.random() * 9000),
       name: '',
       contact: '',
       department: 'Sanitation',
@@ -40,24 +40,24 @@ export default function WorkerForm() {
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        const allWorkers = await api.getWorkers();
+        const allContractors = await api.getContractors();
 
         if (isEditMode) {
-          const worker = allWorkers.find(w => w._id === id) || await api.getWorkerById(id);
-          if (!worker) throw new Error("Worker not found");
+          const contractor = allContractors.find(w => w._id === id) || await api.getContractorById(id);
+          if (!contractor) throw new Error("Contractor not found");
           
           setFormData({
-            workerId: worker.workerId || '',
-            name: worker.name || '',
-            contact: worker.contact || '',
-            department: worker.department || 'Sanitation',
-            address: worker.address || '',
-            aadharNumber: worker.aadharNumber || '',
+            contractorId: contractor.contractorId || '',
+            name: contractor.name || '',
+            contact: contractor.contact || '',
+            department: contractor.department || 'Sanitation',
+            address: contractor.address || '',
+            aadharNumber: contractor.aadharNumber || '',
             password: '',
             confirmPassword: '',
-            assignedArea: worker.assignedArea || '',
-            photoUrl: worker.photoUrl || '',
-            status: worker.status || 'active',
+            assignedArea: contractor.assignedArea || '',
+            photoUrl: contractor.photoUrl || '',
+            status: contractor.status || 'active',
           });
         }
       } catch (err) {
@@ -91,13 +91,13 @@ export default function WorkerForm() {
       }
 
       if (isEditMode) {
-        await api.updateWorker(id, payload);
+        await api.updateContractor(id, payload);
       } else {
-        await api.createWorker(payload);
+        await api.createContractor(payload);
       }
       navigate('/workforce');
     } catch (err) {
-      alert(err instanceof AdminApiError ? err.message : `Failed to ${isEditMode ? 'update' : 'create'} Worker`);
+      alert(err instanceof AdminApiError ? err.message : `Failed to ${isEditMode ? 'update' : 'create'} Contractor`);
     } finally {
       setSaving(false);
     }
@@ -119,8 +119,8 @@ export default function WorkerForm() {
       <div className="form-page">
         <header className="page-header">
           <div>
-            <h1 className="page-title">{isEditMode ? 'Edit Worker Profile' : 'Create New Worker'}</h1>
-            <p className="page-subtitle">Configure worker credentials and define their geographic sub-zone.</p>
+            <h1 className="page-title">{isEditMode ? 'Edit Contractor Profile' : 'Create New Contractor'}</h1>
+            <p className="page-subtitle">Configure contractor credentials and define their geographic sub-zone.</p>
           </div>
           <div className="header-actions">
             <button className="btn-cancel-header" onClick={() => navigate('/workforce')}>
@@ -136,10 +136,10 @@ export default function WorkerForm() {
           </div>
         )}
 
-        <form onSubmit={handleSave} className="worker-form-layout">
+        <form onSubmit={handleSave} className="contractor-form-layout">
           {/* Left Column: Details */}
           <div className="form-section details-section">
-            <h2 className="section-title">Worker Credentials</h2>
+            <h2 className="section-title">Contractor Credentials</h2>
             
             <div className="form-group photo-upload">
               <label>Profile Photo</label>
@@ -164,10 +164,10 @@ export default function WorkerForm() {
             </div>
 
             <div className="form-group">
-              <label>Worker ID (Auto-Generated)</label>
+              <label>Contractor ID (Auto-Generated)</label>
               <div className="password-wrapper">
-                <input type="text" name="workerId" value={formData.workerId} readOnly className="readonly-input" style={{ paddingRight: '44px' }} />
-                <span className="material-symbols-outlined toggle-icon" onClick={() => copyToClipboard(formData.workerId)} title="Copy ID">
+                <input type="text" name="contractorId" value={formData.contractorId} readOnly className="readonly-input" style={{ paddingRight: '44px' }} />
+                <span className="material-symbols-outlined toggle-icon" onClick={() => copyToClipboard(formData.contractorId)} title="Copy ID">
                   content_copy
                 </span>
               </div>
@@ -242,7 +242,7 @@ export default function WorkerForm() {
           
           <div className="form-actions-footer">
             <button type="submit" className="btn-save-large" disabled={saving}>
-              {saving ? (isEditMode ? 'Saving...' : 'Creating...') : (isEditMode ? 'Save Worker Profile' : 'Create Worker')}
+              {saving ? (isEditMode ? 'Saving...' : 'Creating...') : (isEditMode ? 'Save Contractor Profile' : 'Create Contractor')}
             </button>
           </div>
         </form>

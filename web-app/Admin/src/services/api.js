@@ -190,14 +190,14 @@ class AdminApiService {
     return data;
   }
 
-  async workerLogin(workerId, password) {
-    const data = await this.request('/auth/worker-login', {
+  async contractorLogin(contractorId, password) {
+    const data = await this.request('/auth/admin-login', {
       method: 'POST',
-      body: { workerId, password },
+      body: { adminId: contractorId, password },
     });
 
     this.setToken(data.token);
-    this.setAdmin(data.worker);
+    this.setAdmin(data.admin);
     return data;
   }
 
@@ -233,54 +233,14 @@ class AdminApiService {
     });
   }
 
-  async assignWorkerToIssue(id, workerData) {
+  async assignContractorToIssue(id, contractorData) {
     return this.request(`/issues/${encodeURIComponent(id)}/assign`, {
       method: 'PATCH',
-      body: workerData,
+      body: contractorData,
     });
   }
 
-  // Workers
-  async getWorkers(params = {}) {
-    const query = new URLSearchParams();
-    Object.entries(params).forEach(([key, value]) => {
-      if (value !== undefined && value !== null && value !== '') {
-        query.append(key, value);
-      }
-    });
-    const queryString = query.toString();
-    return this.request(`/workers${queryString ? `?${queryString}` : ''}`);
-  }
 
-  async getWorkerById(id) {
-    return this.request(`/workers/${id}`);
-  }
-
-  async createWorker(workerData) {
-    return this.request('/workers', {
-      method: 'POST',
-      body: workerData,
-    });
-  }
-
-  async updateWorker(id, workerData) {
-    return this.request(`/workers/${id}`, {
-      method: 'PATCH',
-      body: workerData,
-    });
-  }
-
-  async deleteWorker(id) {
-    return this.request(`/workers/${id}`, {
-      method: 'DELETE',
-    });
-  }
-
-  async getWorkerStats() {
-    return this.request('/workers/stats');
-  }
-
-  // Admins
   async getAdmins(params = {}) {
     const query = new URLSearchParams();
     Object.entries(params).forEach(([key, value]) => {
@@ -384,6 +344,14 @@ class AdminApiService {
 
   async getCities(state) {
     return this.request(`/location/cities?state=${encodeURIComponent(state)}`);
+  }
+
+  async getDbCities(state) {
+    return this.request(`/location/db-cities?state=${encodeURIComponent(state)}`);
+  }
+
+  async getCityPolygon(cityId) {
+    return this.request(`/location/city-polygon/${encodeURIComponent(cityId)}`);
   }
 
   // Profile Management

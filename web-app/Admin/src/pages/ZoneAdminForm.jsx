@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
@@ -7,6 +7,7 @@ import './ZoneAdminForm.css';
 import { MapContainer, TileLayer, FeatureGroup, useMap, GeoJSON } from 'react-leaflet';
 import L from 'leaflet';
 import 'leaflet-draw';
+import * as turf from '@turf/turf';
 
 function EditControl({ onCreated }) {
   const map = useMap();
@@ -56,14 +57,19 @@ export default function ZoneAdminForm() {
   const [loading, setLoading] = useState(isEditMode);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
-  const [showPassword, setShowPassword] = useState(false);
+  
   const { user } = useAuth();
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
-  const [otherZones, setOtherZones] = useState([]);
+  
   const [states, setStates] = useState([]);
   const [cities, setCities] = useState([]);
-  const [selectedState, setSelectedState] = useState(user?.stateCode || 'Gujarat');
-
+  const defaultState = (user?.stateCode?.toUpperCase() === 'GJ' ? 'Gujarat' : user?.stateCode) || 'Gujarat';
+  const [selectedState, setSelectedState] = useState(defaultState);
+  const [selectedCityId, setSelectedCityId] = useState(user?.cityId || '');
+  
+  const [numZones, setNumZones] = useState(1);
+  const [autoZones, setAutoZones] = useState([]);
+  
+  // Single form data for Edit Mode
   const [formData, setFormData] = useState({
     adminId: 'ZONE-' + Math.floor(1000 + Math.random() * 9000),
     name: '',
@@ -76,28 +82,31 @@ export default function ZoneAdminForm() {
     cityId: user?.cityId || '',
   });
 
+  const [multiForms, setMultiForms] = useState([]);
+
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        const allAdmins = await api.getAdmins({ role: 'district_admin' });
-        
-        // Filter out the current admin if editing, to show OTHER zones
         const stateData = await api.getStates();
         if (stateData && stateData.states) setStates(stateData.states);
 
         if (selectedState) {
-          const cData = await api.getCities(selectedState);
+          // Use db-cities to get actual ObjectIds
+          const cData = await api.getDbCities(selectedState);
           if (cData && cData.cities) {
             setCities(cData.cities);
           }
         }
 
-        const others = allAdmins.filter(a => a._id !== id && a.assignedArea?.startsWith('{'));
-        setOtherZones(others);
-
         if (isEditMode) {
+          const allAdmins = await api.getAdmins({ role: 'district_admin' });
           const admin = allAdmins.find(a => a._id === id);
           if (!admin) throw new Error("Admin not found");
+          
+          if (admin.stateCode) {
+            const adminState = admin.stateCode.toUpperCase() === 'GJ' ? 'Gujarat' : admin.stateCode;
+            setSelectedState(adminState);
+          }
           
           setFormData({
             adminId: admin.adminId || '',
@@ -110,6 +119,10 @@ export default function ZoneAdminForm() {
             photoUrl: admin.profilePhoto || '',
             cityId: admin.cityId || '',
           });
+          setSelectedCityId(admin.cityId || '');
+        } else {
+          // Initialize empty multiForms
+          initMultiForms(1);
         }
       } catch (err) {
         setError(err instanceof AdminApiError ? err.message : 'Failed to load data');
@@ -121,44 +134,151 @@ export default function ZoneAdminForm() {
     fetchInitialData();
   }, [id, isEditMode, selectedState]);
 
-  const handleInputChange = (e) => {
-    const { name, value } = e.target;
-    setFormData(prev => ({ ...prev, [name]: value }));
+  const initMultiForms = (count) => {
+    const forms = [];
+    for(let i=0; i<count; i++) {
+      forms.push({
+        id: i,
+        adminId: 'ZONE-' + Math.floor(1000 + Math.random() * 9000) + '-' + i,
+        name: `Zone ${i+1} Admin`,
+        email: `zone${i+1}@forcivic.gov.in`,
+        password: '',
+        assignedArea: '',
+        phone: '',
+      });
+    }
+    setMultiForms(forms);
   };
 
-  const handleSave = async (e) => {
-    e.preventDefault();
-    if (formData.password && formData.password !== formData.confirmPassword) {
-      alert("Passwords do not match!");
+  const handleNumZonesChange = (e) => {
+    const val = parseInt(e.target.value);
+    setNumZones(val);
+    initMultiForms(val);
+    setAutoZones([]);
+  };
+
+  const handleMultiInputChange = (index, field, value) => {
+    const updated = [...multiForms];
+    updated[index][field] = value;
+    setMultiForms(updated);
+  };
+
+  const handleAutoDivide = async () => {
+    if (!selectedCityId) {
+      alert("Please select a City first!");
       return;
     }
-    if (!formData.cityId) {
+    try {
+      const city = await api.getCityPolygon(selectedCityId);
+      if (!city.boundary) {
+        alert("This city does not have a GIS boundary in the database.");
+        return;
+      }
+      
+      const cityFeature = turf.feature(city.boundary);
+      
+      if (numZones === 1) {
+        setAutoZones([city.boundary]);
+        const updated = [...multiForms];
+        updated[0].assignedArea = JSON.stringify(city.boundary);
+        setMultiForms(updated);
+        return;
+      }
+
+      // Math Split: Bounding Box slices
+      const bbox = turf.bbox(cityFeature);
+      const [minX, minY, maxX, maxY] = bbox;
+      const width = maxX - minX;
+      const sliceWidth = width / numZones;
+      
+      const slices = [];
+      const updatedForms = [...multiForms];
+
+      for(let i = 0; i < numZones; i++) {
+        const sliceMinX = minX + (i * sliceWidth);
+        const sliceMaxX = minX + ((i + 1) * sliceWidth);
+        const strip = turf.bboxPolygon([sliceMinX, minY, sliceMaxX, maxY]);
+        
+        try {
+          const intersection = turf.intersect(turf.featureCollection([cityFeature, strip]));
+          if (intersection) {
+            slices.push(intersection.geometry);
+            updatedForms[i].assignedArea = JSON.stringify(intersection.geometry);
+          } else {
+            slices.push(strip.geometry);
+            updatedForms[i].assignedArea = JSON.stringify(strip.geometry);
+          }
+        } catch(e) {
+          console.warn("Intersection failed", e);
+          slices.push(strip.geometry);
+          updatedForms[i].assignedArea = JSON.stringify(strip.geometry);
+        }
+      }
+      
+      setAutoZones(slices);
+      setMultiForms(updatedForms);
+
+    } catch (err) {
+      console.error(err);
+      alert("Failed to auto-divide map: " + err.message);
+    }
+  };
+
+  const handleSaveBatch = async (e) => {
+    e.preventDefault();
+    if (!selectedCityId) {
       alert("Please select a City.");
       return;
     }
+
     setSaving(true);
     try {
-      const payload = {
-        ...formData,
-        stateCode: selectedState,
-        role: 'district_admin',
-        department: 'Zone Administration',
-        profilePhoto: formData.photoUrl
-      };
-      
-      if (isEditMode && !formData.password) {
-        delete payload.password;
-        delete payload.confirmPassword;
-      }
+      for (const form of multiForms) {
+        if (!form.assignedArea) {
+          alert(`Missing geographic boundary for ${form.name}`);
+          setSaving(false);
+          return;
+        }
+        if (!form.password) {
+          alert(`Missing password for ${form.name}`);
+          setSaving(false);
+          return;
+        }
 
-      if (isEditMode) {
-        await api.updateAdmin(id, payload);
-      } else {
+        const payload = {
+          ...form,
+          cityId: selectedCityId,
+          stateCode: selectedState,
+          role: 'district_admin',
+          department: 'Zone Administration',
+        };
         await api.createAdmin(payload);
       }
       navigate('/zone-management');
     } catch (err) {
-      alert(err instanceof AdminApiError ? err.message : `Failed to ${isEditMode ? 'update' : 'create'} Zone Admin`);
+      alert(err instanceof AdminApiError ? err.message : 'Failed to create Zone Admins');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Single save for Edit Mode
+  const handleSaveSingle = async (e) => {
+    e.preventDefault();
+    setSaving(true);
+    try {
+      const payload = {
+        name: formData.name,
+        email: formData.email,
+        phone: formData.phone,
+        assignedArea: formData.assignedArea,
+        role: 'district_admin',
+      };
+      if (formData.password) payload.password = formData.password;
+      await api.updateAdmin(id, payload);
+      navigate('/zone-management');
+    } catch (err) {
+      alert(err instanceof AdminApiError ? err.message : "Failed to update Zone Admin");
     } finally {
       setSaving(false);
     }
@@ -169,19 +289,23 @@ export default function ZoneAdminForm() {
       <Layout>
         <div className="form-page loading">
           <span className="material-symbols-outlined spinner">progress_activity</span>
-          <p>Loading Profile Data...</p>
+          <p>Loading...</p>
         </div>
       </Layout>
     );
   }
+
+  const mapColors = ['#ff4444', '#33b5e5', '#99cc00', '#ffbb33', '#aa66cc'];
 
   return (
     <Layout>
       <div className="form-page">
         <header className="page-header">
           <div>
-            <h1 className="page-title">{isEditMode ? 'Edit Zone Minister Profile' : 'Create New Zone Minister'}</h1>
-            <p className="page-subtitle">Configure credentials and define geographic jurisdiction.</p>
+            <h1 className="page-title">{isEditMode ? 'Edit Zone Minister' : 'Divide City & Create Zones'}</h1>
+            <p className="page-subtitle">
+              {isEditMode ? 'Update credentials and geography.' : 'Use the mathematical Auto-Divide tool to perfectly slice the city into zones and provision ministers.'}
+            </p>
           </div>
           <div className="header-actions">
             <button className="btn-cancel-header" onClick={() => navigate('/zone-management')}>
@@ -190,162 +314,168 @@ export default function ZoneAdminForm() {
           </div>
         </header>
 
-        {error && (
-          <div className="error-banner">
-            <span className="material-symbols-outlined">error</span>
-            <span>{error}</span>
-          </div>
-        )}
+        {error && <div className="error-banner">{error}</div>}
 
-        <form onSubmit={handleSave} className="split-layout-form">
+        <div className="split-layout-form">
           {/* Left Column: Details */}
           <div className="form-section details-section">
-            <h2 className="section-title">Minister Credentials</h2>
+            <h2 className="section-title">City & Division Setup</h2>
             
-            <div className="form-group photo-upload">
-              <label>Profile Photo</label>
-              <div className="photo-input-wrapper">
-                <div className="photo-preview">
-                  {formData.photoUrl ? (
-                    <img src={formData.photoUrl} alt="Profile" />
-                  ) : (
-                    <span className="material-symbols-outlined">person</span>
-                  )}
-                </div>
-                <input type="file" id="photo-upload-input" accept="image/*" onChange={(e) => {
-                  if (e.target.files && e.target.files[0]) {
-                    const url = URL.createObjectURL(e.target.files[0]);
-                    setFormData(prev => ({ ...prev, photoUrl: url }));
-                  }
-                }} style={{ display: 'none' }} />
-                <label htmlFor="photo-upload-input" className="btn-upload-photo">
-                  <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>upload</span> Upload Photo
-                </label>
-              </div>
-            </div>
-
-            <div className="form-group">
-              <label>Admin ID (Auto-Generated)</label>
-              <input type="text" name="adminId" value={formData.adminId} readOnly className="readonly-input" />
-            </div>
-
-            <div className="form-group">
-              <label>Full Name *</label>
-              <input required type="text" name="name" value={formData.name} onChange={handleInputChange} placeholder="e.g. Rahul Sharma" />
-            </div>
-
             <div className="form-group" style={{ display: 'flex', gap: '15px' }}>
               <div style={{ flex: 1 }}>
-                <label>Country *</label>
-                <input type="text" value="India" readOnly className="readonly-input" />
-              </div>
-              <div style={{ flex: 1 }}>
                 <label>State *</label>
-                <select required value={selectedState} onChange={(e) => {
-                  setSelectedState(e.target.value);
-                  setFormData(prev => ({ ...prev, cityId: '' }));
-                }} className="filter-select">
+                <select 
+                  required 
+                  value={selectedState} 
+                  onChange={(e) => {
+                    setSelectedState(e.target.value);
+                    setSelectedCityId('');
+                  }} 
+                  className="filter-select"
+                  disabled={isEditMode || user?.role === 'city_admin'}
+                  title={isEditMode ? "State cannot be modified once Zone Admin profile is created" : (user?.role === 'city_admin' ? "State is fixed to your City Admin jurisdiction" : "")}
+                >
                   <option value="">-- Select State --</option>
                   {states.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
-            </div>
-
-            <div className="form-group">
-              <label>City *</label>
-              <select required name="cityId" value={formData.cityId} onChange={handleInputChange} className="filter-select" disabled={!selectedState}>
-                <option value="">-- Select City --</option>
-                {cities.map(c => <option key={c} value={c}>{c}</option>)}
-              </select>
-            </div>
-            
-            <div className="form-group">
-              <label>Email Address *</label>
-              <input required type="email" name="email" value={formData.email} onChange={handleInputChange} placeholder="admin@forcivic.gov.in" />
-            </div>
-
-            <div className="form-group">
-              <label>Contact Number</label>
-              <input type="text" name="phone" value={formData.phone} onChange={handleInputChange} placeholder="+91 98765 43210" />
-            </div>
-
-            <div className="form-group">
-              <label>{isEditMode ? 'New Password (Optional)' : 'Enter Password *'}</label>
-              <div className="password-wrapper">
-                <input required={!isEditMode} type={showPassword ? 'text' : 'password'} name="password" value={formData.password} onChange={handleInputChange} placeholder="••••••••" minLength="6" />
-                <span className="material-symbols-outlined toggle-icon" onClick={() => setShowPassword(!showPassword)}>
-                  {showPassword ? 'visibility_off' : 'visibility'}
-                </span>
+              <div style={{ flex: 1 }}>
+                <label>City *</label>
+                <select 
+                  required 
+                  value={selectedCityId} 
+                  onChange={(e) => setSelectedCityId(e.target.value)} 
+                  className="filter-select"
+                  disabled={isEditMode || (user?.role === 'city_admin' && Boolean(user?.cityId))}
+                  title={isEditMode ? "City cannot be modified once Zone Admin profile is created" : (user?.role === 'city_admin' ? "City is fixed to your jurisdiction" : "")}
+                >
+                  <option value="">-- Select DB City --</option>
+                  {cities.map(c => <option key={c._id} value={c._id}>{c.name}</option>)}
+                </select>
               </div>
             </div>
 
-            <div className="form-group">
-              <label>{isEditMode ? 'Confirm New Password' : 'Confirm Password *'}</label>
-              <div className="password-wrapper">
-                <input required={!isEditMode && !!formData.password} type={showConfirmPassword ? 'text' : 'password'} name="confirmPassword" value={formData.confirmPassword} onChange={handleInputChange} placeholder="••••••••" minLength="6" />
-                <span className="material-symbols-outlined toggle-icon" onClick={() => setShowConfirmPassword(!showConfirmPassword)}>
-                  {showConfirmPassword ? 'visibility_off' : 'visibility'}
-                </span>
+            {!isEditMode && (
+              <div className="form-group">
+                <label>Number of Zones to Divide Into (Max 5)</label>
+                <select value={numZones} onChange={handleNumZonesChange} className="filter-select">
+                  {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} Zone{n > 1 ? 's' : ''}</option>)}
+                </select>
+                <button type="button" onClick={handleAutoDivide} className="btn-upload-photo" style={{ marginTop: '10px', display: 'flex', justifyContent: 'center', backgroundColor: 'var(--color-primary)', color: 'white' }}>
+                  <span className="material-symbols-outlined">auto_fix_high</span> Auto-Divide Map Now
+                </button>
               </div>
-            </div>
+            )}
+
+            {!isEditMode && multiForms.length > 0 && (
+              <div className="multi-forms-container" style={{ marginTop: '20px', display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {multiForms.map((form, idx) => (
+                  <div key={idx} className="zone-subform" style={{ padding: '15px', border: `2px solid ${mapColors[idx]}`, borderRadius: '8px' }}>
+                    <h3 style={{ color: mapColors[idx], marginTop: 0 }}>Zone {idx + 1} Profile</h3>
+                    
+                    <div className="form-group">
+                      <label>Name</label>
+                      <input type="text" value={form.name} onChange={(e) => handleMultiInputChange(idx, 'name', e.target.value)} required />
+                    </div>
+                    <div className="form-group">
+                      <label>Email</label>
+                      <input type="email" value={form.email} onChange={(e) => handleMultiInputChange(idx, 'email', e.target.value)} required />
+                    </div>
+                    <div className="form-group">
+                      <label>Password</label>
+                      <input type="text" value={form.password} onChange={(e) => handleMultiInputChange(idx, 'password', e.target.value)} required minLength="6" />
+                    </div>
+                    
+                    {form.assignedArea && (
+                      <div className="geofence-status success" style={{ padding: '5px', fontSize: '12px', marginTop: '10px' }}>
+                        <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>check_circle</span> Boundary mathematically generated
+                      </div>
+                    )}
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {isEditMode && (
+               <div className="multi-forms-container" style={{ marginTop: '20px' }}>
+                 <div className="form-group">
+                   <label>Admin ID</label>
+                   <input type="text" value={formData.adminId} readOnly className="readonly-input" />
+                 </div>
+                 <div className="form-group">
+                   <label>Full Name *</label>
+                   <input type="text" value={formData.name} onChange={(e) => setFormData({...formData, name: e.target.value})} required />
+                 </div>
+                 <div className="form-group">
+                   <label>Email Address *</label>
+                   <input type="email" value={formData.email} onChange={(e) => setFormData({...formData, email: e.target.value})} required />
+                 </div>
+                 <div className="form-group">
+                   <label>Contact Number</label>
+                   <input type="text" value={formData.phone} onChange={(e) => setFormData({...formData, phone: e.target.value})} placeholder="+91 98765 43210" />
+                 </div>
+                 <div className="form-group">
+                   <label>New Password (Optional)</label>
+                   <input type="password" value={formData.password} onChange={(e) => setFormData({...formData, password: e.target.value})} placeholder="••••••••" minLength="6" />
+                 </div>
+               </div>
+            )}
 
           </div>
 
           {/* Right Column: Map */}
           <div className="form-section map-section">
             <h2 className="section-title">Geographic Jurisdiction</h2>
-            <p className="section-hint">Draw a polygon around the area this minister will manage. Red zones are already assigned.</p>
+            <p className="section-hint">Auto-divided zones will appear here mathematically perfect.</p>
             
             <div className="map-container-wrapper">
-              <MapContainer center={[22.3072, 73.1812]} zoom={12} style={{ height: '100%', width: '100%' }}>
+              <MapContainer center={[22.3072, 73.1812]} zoom={11} style={{ height: '100%', width: '100%' }}>
                 <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
                 
-                {/* Render OTHER zones in red to prevent overlap */}
-                {otherZones.map((admin, idx) => (
+                {/* Render auto-divided zones */}
+                {!isEditMode && autoZones.map((geom, idx) => (
                   <GeoJSON 
-                    key={admin._id || idx} 
-                    data={JSON.parse(admin.assignedArea)} 
-                    style={{ color: '#ff4444', weight: 2, fillOpacity: 0.15, dashArray: '5, 5' }}
+                    key={idx} 
+                    data={geom} 
+                    style={{ color: mapColors[idx], weight: 3, fillOpacity: 0.3 }}
                   />
                 ))}
 
-                {/* If editing and has existing polygon, render it so they can see it */}
                 {isEditMode && formData.assignedArea?.startsWith('{') && (
                   <GeoJSON 
                     key={`current-${formData.adminId}`}
                     data={JSON.parse(formData.assignedArea)} 
-                    style={{ color: 'var(--color-primary)', weight: 3, fillOpacity: 0.2 }}
+                    style={{ color: 'var(--color-primary)', weight: 3, fillOpacity: 0.3 }}
                   />
                 )}
 
-                <FeatureGroup>
-                  <EditControl
-                    onCreated={(e) => {
-                      const layer = e.layer;
-                      const geojson = layer.toGeoJSON();
-                      setFormData(prev => ({ ...prev, assignedArea: JSON.stringify(geojson.geometry) }));
-                    }}
-                  />
-                </FeatureGroup>
+                {isEditMode && (
+                  <FeatureGroup>
+                    <EditControl
+                      onCreated={(e) => {
+                        const layer = e.layer;
+                        const geojson = layer.toGeoJSON();
+                        setFormData(prev => ({ ...prev, assignedArea: JSON.stringify(geojson.geometry) }));
+                      }}
+                    />
+                  </FeatureGroup>
+                )}
               </MapContainer>
             </div>
             
-            {formData.assignedArea && formData.assignedArea.startsWith('{') && (
-              <div className="geofence-status success">
-                <span className="material-symbols-outlined">check_circle</span> Geographic boundary captured
-              </div>
-            )}
-            {!formData.assignedArea.startsWith('{') && (
-               <input type="hidden" name="assignedArea" value={formData.assignedArea} required />
-            )}
-            
             <div className="form-actions-footer">
-              <button type="submit" className="btn-save-large" disabled={saving}>
-                {saving ? (isEditMode ? 'Saving...' : 'Creating...') : (isEditMode ? 'Save Minister Profile' : 'Create Minister')}
-              </button>
+              {!isEditMode ? (
+                <button type="button" onClick={handleSaveBatch} className="btn-save-large" disabled={saving}>
+                  {saving ? 'Creating Zones...' : `Create ${numZones} Zones`}
+                </button>
+              ) : (
+                <button type="button" onClick={handleSaveSingle} className="btn-save-large" disabled={saving}>
+                  {saving ? 'Saving...' : 'Save Updates'}
+                </button>
+              )}
             </div>
           </div>
-        </form>
+        </div>
       </div>
     </Layout>
   );

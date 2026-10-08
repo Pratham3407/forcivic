@@ -2,7 +2,6 @@ const jwt = require('jsonwebtoken');
 const bcrypt = require('bcryptjs');
 const User = require('../models/User');
 const Admin = require('../models/Admin');
-const Worker = require('../models/Worker');
 const { JWT_SECRET } = require('../middleware/authMiddleware');
 const otp = require('../utils/otp');
 const sms = require('../utils/smsProvider');
@@ -280,7 +279,7 @@ const adminLogin = async (req, res, next) => {
     const { adminId, email, password } = req.body;
 
     const searchParam = adminId ? { adminId: String(adminId).trim() } : { email: String(email || '').toLowerCase().trim() };
-    const admin = await Admin.findOne(searchParam);
+    const admin = await Admin.findOne(searchParam).populate('cityId', 'boundary');
 
     if (!admin || !admin.password) {
       return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid Admin ID/Email or password');
@@ -302,7 +301,7 @@ const adminLogin = async (req, res, next) => {
         role: admin.role,
         department: admin.department,
         stateCode: admin.stateCode || '',
-        cityId: admin.cityId || null,
+        cityId: admin.cityId ? admin.cityId._id : null,
         zoneId: admin.zoneId || null,
         v: admin.tokenVersion ?? 1,
       },
@@ -317,10 +316,10 @@ const adminLogin = async (req, res, next) => {
         name: admin.name,
         email: admin.email,
         role: admin.role,
-        assignedArea: admin.assignedArea,
+        assignedArea: admin.assignedArea || (admin.cityId && admin.cityId.boundary ? JSON.stringify(admin.cityId.boundary) : null),
         department: admin.department,
         stateCode: admin.stateCode || '',
-        cityId: admin.cityId || null,
+        cityId: admin.cityId ? admin.cityId._id : null,
         zoneId: admin.zoneId || null,
         isActive: admin.isActive,
       },

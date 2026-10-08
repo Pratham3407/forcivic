@@ -12,7 +12,7 @@ const ROLES = {
   CITY_ADMIN: 'city_admin',
   DISTRICT_ADMIN: 'district_admin', // UI label "Zone Admin"
   WARD_ADMIN: 'ward_admin',
-  WORKER: 'worker',
+  CONTRACTOR: 'contractor',
   CIVILIAN: 'civilian',
 };
 
@@ -24,7 +24,7 @@ const ROLE_RANK = {
   city_admin: 5,
   district_admin: 4,
   ward_admin: 3,
-  worker: 2,
+  contractor: 2,
   civilian: 1,
 };
 

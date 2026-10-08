@@ -1509,3 +1509,14 @@ of just this static spec.
 *This file is a living document. Update Section 6 checkboxes and Section 13 log as work happens —
 that's what keeps independent agent sessions coordinated on the same project.*
  
+
+**Role Refactoring & Mutual Exclusivity**:
+- **Worker to Contractor Migration**: Completely phased out the standalone Worker role, transforming it into a full-fledged Contractor role nested securely under the unified Admin schema.
+- **Mutual Exclusivity Enforcement**: Implemented strict backend validations to ensure a Contractor and a Ward Admin (Government) cannot be concurrently assigned to the same department within the same geographic zone, preventing jurisdictional collisions.
+- **Admin Dashboard UI Overhaul**: Replaced all Worker-centric components in the web portal with dedicated ContractorOperations interfaces for Zone Admins to seamlessly recruit, manage, and dispatch contractors.
+- **Dynamic KPI & Map Scoping**: Upgraded the City Admin dashboard to automatically ingest official City GeoJSON boundaries on login, perfectly centering the live map. Ensured the 3 primary KPI metrics dynamically filter to display only statistics relevant to the authenticated City Admin's jurisdiction.
+
+**Checklist updates:**
+- Worker to Contractor transition fully implemented across front/back end.
+- Mutual Exclusivity validation for Ward Admin & Contractors complete.
+- City map centering via boundary ingestion implemented.

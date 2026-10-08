@@ -39,7 +39,8 @@ function roomsForAccount(user) {
       break;
     }
     case ROLES.DISTRICT_ADMIN:
-    case ROLES.WORKER: {
+    case ROLES.WARD_ADMIN:
+    case ROLES.CONTRACTOR: {
       const z = zoneRoom(user.zoneId);
       if (z) rooms.push(z);
       break;

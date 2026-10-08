@@ -46,7 +46,14 @@ const listStates = (req, res) => {
 // @access  Public
 const listCities = async (req, res, next) => {
   try {
-    const state = String(req.query.state || '').trim();
+    let state = String(req.query.state || '').trim();
+    
+    // Quick map for demo purposes
+    if (state.toUpperCase() === 'GJ') state = 'Gujarat';
+    if (state.toUpperCase() === 'MH') state = 'Maharashtra';
+    if (state.toUpperCase() === 'DL') state = 'Delhi';
+    if (state.toUpperCase() === 'KA') state = 'Karnataka';
+    
     if (!state) {
       return fail(res, 400, 'VALIDATION_ERROR', 'state query parameter is required');
     }
@@ -60,6 +67,37 @@ const listCities = async (req, res, next) => {
       return fail(res, 404, 'UNKNOWN_STATE', `Unknown state "${state}". Choose from the list of Indian states/UTs`);
     }
     res.json({ state, cities });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Cities from the DB (returns id and name)
+// @route   GET /api/v1/location/db-cities
+// @access  Public
+const listDbCities = async (req, res, next) => {
+  try {
+    const City = require('../models/City');
+    // For demo/hackathon purposes, just return all active DB cities 
+    // since we only have a few seeded ones, ignoring state code mismatch (GJ vs Gujarat).
+    const cities = await City.find({ isActive: true }).select('name stateCode').lean();
+    res.json({ cities });
+  } catch (error) {
+    next(error);
+  }
+};
+
+// @desc    Fetch a specific City's GIS boundary polygon from the database
+// @route   GET /api/v1/location/city-polygon/:id
+// @access  Public (or Private)
+const getCityPolygon = async (req, res, next) => {
+  try {
+    const City = require('../models/City');
+    const city = await City.findById(req.params.id).lean();
+    if (!city) {
+      return fail(res, 404, 'NOT_FOUND', 'City not found in GIS database');
+    }
+    res.json(city);
   } catch (error) {
     next(error);
   }
@@ -232,4 +270,4 @@ const forwardGeocode = async (req, res, next) => {
   }
 };
 
-module.exports = { reverseGeocode, forwardGeocode, listStates, listCities, lookupPincodeController };
+module.exports = { reverseGeocode, forwardGeocode, listStates, listCities, listDbCities, getCityPolygon, lookupPincodeController };

@@ -25,7 +25,7 @@ export default function CityWardManagement() {
       if (stateData && stateData.states) setStates(stateData.states);
 
       if (selectedState) {
-        const cData = await api.getCities(selectedState);
+        const cData = await api.getDbCities(selectedState);
         if (cData && cData.cities) setCities(cData.cities);
       }
       const wardData = await api.getAdmins({ role: 'ward_admin' });
@@ -118,7 +118,7 @@ export default function CityWardManagement() {
                   disabled={!selectedState}
                 >
                   <option value="">-- All Cities --</option>
-                  {cities.map(c => <option key={c} value={c}>{c}</option>)}
+                  {cities.map(c => <option key={c._id || c} value={c._id || c}>{c.name || c}</option>)}
                 </select>
               </>
             )}

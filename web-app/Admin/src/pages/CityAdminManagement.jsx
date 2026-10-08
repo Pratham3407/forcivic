@@ -25,7 +25,7 @@ export default function CityAdminManagement() {
       if (stateData && stateData.states) setStates(stateData.states);
 
       if (selectedState) {
-        const cData = await api.getCities(selectedState);
+        const cData = await api.getDbCities(selectedState);
         if (cData && cData.cities) setCities(cData.cities);
       }
       const data = await api.getAdmins({ role: 'city_admin' });
@@ -55,7 +55,7 @@ export default function CityAdminManagement() {
 
   const filteredAdmins = admins.filter(admin => {
     const matchesCity = selectedCity ? admin.cityId === selectedCity : true;
-    const matchesState = selectedState ? admin.stateCode === selectedState : true;
+    const matchesState = selectedState ? (admin.stateCode === selectedState || (selectedState === 'Gujarat' && admin.stateCode === 'GJ')) : true;
     const query = searchQuery.toLowerCase();
     const matchesSearch = !query || 
       admin.name?.toLowerCase().includes(query) || 
@@ -119,7 +119,7 @@ export default function CityAdminManagement() {
                   disabled={!selectedState}
                 >
                   <option value="">-- All Cities --</option>
-                  {cities.map(c => <option key={c} value={c}>{c}</option>)}
+                  {cities.map(c => <option key={c._id || c} value={c._id || c}>{c.name || c}</option>)}
                 </select>
               </>
             )}

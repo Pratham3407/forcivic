@@ -1,13 +1,12 @@
 const Admin = require('../models/Admin');
-const Worker = require('../models/Worker');
 const ProfileRequest = require('../models/ProfileRequest');
 const { ROLES } = require('../../shared/constants');
 
-const ADMIN_ROLES = [ROLES.SUPER_ADMIN, ROLES.CITY_ADMIN, ROLES.DISTRICT_ADMIN];
+const ADMIN_ROLES = [ROLES.SUPER_ADMIN, ROLES.CITY_ADMIN, ROLES.DISTRICT_ADMIN, ROLES.WARD_ADMIN, ROLES.CONTRACTOR];
 
 // Helper to get the correct model based on role
 const getModel = (role) => {
-  return ADMIN_ROLES.includes(role) ? Admin : Worker;
+  return Admin;
 };
 
 // @desc    Get user profile
@@ -81,7 +80,7 @@ const updateProfile = async (req, res, next) => {
       // Create new request
       await ProfileRequest.create({
         requesterId: req.user.id,
-        requesterModel: ADMIN_ROLES.includes(req.user.role) ? 'Admin' : 'Worker',
+        requesterModel: 'Admin',
         requestedChanges
       });
     }
@@ -108,7 +107,7 @@ const getPendingRequests = async (req, res, next) => {
     // requests are invisible (never counted).
     const inScope = [];
     for (const request of requests) {
-      const Model = request.requesterModel === 'Admin' ? Admin : Worker;
+      const Model = Admin;
       const account = await Model.findById(request.requesterId)
         .select('stateCode cityId zoneId role _id name email workerId adminId department')
         .lean();
@@ -159,7 +158,7 @@ const reviewRequest = async (req, res, next) => {
 
     // If approved, apply the changes to the user
     if (action === 'approve') {
-      const Model = request.requesterModel === 'Admin' ? Admin : Worker;
+      const Model = Admin;
       await Model.findByIdAndUpdate(
         request.requesterId,
         { $set: request.requestedChanges }

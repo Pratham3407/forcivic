@@ -1,7 +1,6 @@
 const jwt = require('jsonwebtoken');
 const User = require('../models/User');
 const Admin = require('../models/Admin');
-const Worker = require('../models/Worker');
 
 const JWT_SECRET = process.env.JWT_SECRET || 'forcivic_jwt_secret_dev_2026';
 
@@ -14,7 +13,8 @@ const ACCOUNT_MODELS = {
   super_admin: Admin,
   city_admin: Admin,
   district_admin: Admin,
-  worker: Worker,
+  ward_admin: Admin,
+  contractor: Admin,
 };
 
 const escalate = (res, status, code, message) => {
@@ -75,7 +75,7 @@ const protect = async (req, res, next) => {
 
     // Legacy backstop: district admins whose scope is still a raw GeoJSON
     // polygon string in assignedArea (pre-Phase-2 zone seeds).
-    if (decoded.role === 'district_admin' && account.assignedArea && String(account.assignedArea).startsWith('{')) {
+    if ((decoded.role === 'district_admin' || decoded.role === 'city_admin') && account.assignedArea && String(account.assignedArea).startsWith('{')) {
       try {
         req.user.assignedAreaGeo = JSON.parse(account.assignedArea);
       } catch {

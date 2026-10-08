@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Layout from '../components/Layout';
+import { useAuth } from '../context/AuthContext';
 import { api, AdminApiError } from '../services/api';
 import './ZoneAdminForm.css';
 import { MapContainer, TileLayer, GeoJSON, Tooltip } from 'react-leaflet';
@@ -9,6 +10,8 @@ export default function WardAdminForm() {
   const navigate = useNavigate();
   const { id } = useParams();
   const isEditMode = Boolean(id);
+
+  const { user } = useAuth();
 
   const [loading, setLoading] = useState(isEditMode);
   const [saving, setSaving] = useState(false);
@@ -19,8 +22,9 @@ export default function WardAdminForm() {
   const [zones, setZones] = useState([]);
   const [states, setStates] = useState([]);
   const [cities, setCities] = useState([]);
-  const [selectedState, setSelectedState] = useState('Gujarat');
-  const [selectedCity, setSelectedCity] = useState('');
+  const defaultState = (user?.stateCode?.toUpperCase() === 'GJ' ? 'Gujarat' : user?.stateCode) || 'Gujarat';
+  const [selectedState, setSelectedState] = useState(defaultState);
+  const [selectedCity, setSelectedCity] = useState(user?.cityId || '');
 
   const [formData, setFormData] = useState({
     adminId: 'WARD-' + Math.floor(1000 + Math.random() * 9000),
@@ -57,6 +61,14 @@ export default function WardAdminForm() {
         if (isEditMode) {
           const admin = allWardAdmins.find(a => a._id === id);
           if (!admin) throw new Error("Ward Admin not found");
+          
+          if (admin.stateCode) {
+            const adminState = admin.stateCode.toUpperCase() === 'GJ' ? 'Gujarat' : admin.stateCode;
+            setSelectedState(adminState);
+          }
+          if (admin.cityId) {
+            setSelectedCity(admin.cityId);
+          }
           
           setFormData({
             adminId: admin.adminId || '',
@@ -116,11 +128,14 @@ export default function WardAdminForm() {
     try {
       const payload = {
         ...formData,
-        stateCode: selectedState,
         cityId: selectedCity || formData.cityId,
         role: 'ward_admin',
         profilePhoto: formData.photoUrl
       };
+      
+      if (!isEditMode) {
+        payload.stateCode = selectedState;
+      }
       
       if (isEditMode && !formData.password) {
         delete payload.password;
@@ -244,10 +259,17 @@ export default function WardAdminForm() {
               </div>
               <div style={{ flex: 1 }}>
                 <label>State *</label>
-                <select required value={selectedState} onChange={(e) => {
-                  setSelectedState(e.target.value);
-                  setSelectedCity('');
-                }} className="filter-select">
+                <select 
+                  required 
+                  value={selectedState} 
+                  onChange={(e) => {
+                    setSelectedState(e.target.value);
+                    setSelectedCity('');
+                  }} 
+                  className="filter-select"
+                  disabled={isEditMode || user?.role === 'city_admin'}
+                  title={isEditMode ? "State cannot be modified once Ward Admin profile is created" : (user?.role === 'city_admin' ? "State is fixed to City Admin jurisdiction" : "")}
+                >
                   <option value="">-- Select State --</option>
                   {states.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
@@ -256,7 +278,14 @@ export default function WardAdminForm() {
 
             <div className="form-group">
               <label>City Filter (For Map) *</label>
-              <select required value={selectedCity} onChange={(e) => setSelectedCity(e.target.value)} className="filter-select" disabled={!selectedState}>
+              <select 
+                required 
+                value={selectedCity} 
+                onChange={(e) => setSelectedCity(e.target.value)} 
+                className="filter-select" 
+                disabled={!selectedState || isEditMode || (user?.role === 'city_admin' && Boolean(user?.cityId))}
+                title={isEditMode ? "City cannot be modified once Ward Admin profile is created" : (user?.role === 'city_admin' ? "City is fixed to City Admin jurisdiction" : "")}
+              >
                 <option value="">-- Select City --</option>
                 {cities.map(c => <option key={c} value={c}>{c}</option>)}
               </select>

@@ -9,7 +9,7 @@ const AdminSchema = new mongoose.Schema(
     password: { type: String, required: true },
     role: {
       type: String,
-      enum: ['super_admin', 'city_admin', 'district_admin', 'ward_admin'],
+      enum: ['super_admin', 'city_admin', 'district_admin', 'ward_admin', 'contractor'],
       default: 'district_admin',
     },
     assignedArea: { type: String, default: 'Ranchi District' },

@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Layout from '../components/Layout';
+import { useAuth } from '../context/AuthContext';
 import { api, AdminApiError } from '../services/api';
 import { subscribeEvents } from '../services/socket';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
@@ -20,11 +21,11 @@ function MapController({ hotspot }) {
 }
 
 export default function Dashboard() {
+  const { user } = useAuth();
   const [kpis, setKpis] = useState({
     totalIssues: { value: 0, change: '+0%', open: 0 },
     criticalHazards: { value: 0, change: '+0', active: 0 },
     resolvedToday: { value: 0, change: '0%', tickets: 0 },
-    activeWorkers: { value: 0, change: 'Live', units: 0 },
   });
   const [priorityQueue, setPriorityQueue] = useState([]);
   const [mapMarkers, setMapMarkers] = useState([]);
@@ -50,9 +51,36 @@ export default function Dashboard() {
       const sumLng = mapMarkers.reduce((sum, m) => sum + m.lng, 0);
       return { lat: sumLat / mapMarkers.length, lng: sumLng / mapMarkers.length };
     }
+    
+    // Fallback to user's geographic area if defined
+    if (user?.assignedArea) {
+      try {
+        const area = JSON.parse(user.assignedArea);
+        if (area.type === 'Polygon' || area.type === 'MultiPolygon') {
+          // Flatten all coordinate arrays to find the bounding box center
+          let coords = [];
+          const extractCoords = (arr) => {
+            if (typeof arr[0] === 'number') coords.push(arr);
+            else arr.forEach(extractCoords);
+          };
+          extractCoords(area.coordinates);
+          
+          if (coords.length > 0) {
+            const sumLat = coords.reduce((sum, c) => sum + c[1], 0);
+            const sumLng = coords.reduce((sum, c) => sum + c[0], 0);
+            return { lat: sumLat / coords.length, lng: sumLng / coords.length };
+          }
+        } else if (area.type === 'Point') {
+          return { lat: area.coordinates[1], lng: area.coordinates[0] };
+        }
+      } catch (e) {
+        // ignore malformed JSON
+      }
+    }
+
     // Default fallback to India approx center if no issues
     return { lat: 20.5937, lng: 78.9629 };
-  }, [mapMarkers]);
+  }, [mapMarkers, user]);
 
   // Fetch all dashboard data
   const fetchDashboardData = useCallback(async (isBackground = false) => {
@@ -62,14 +90,8 @@ export default function Dashboard() {
     setError(null);
 
     try {
-      // Fetch all data in parallel
-      const [
-        issuesData,
-        workersData,
-      ] = await Promise.all([
-        api.getIssues({ limit: 50 }),
-        api.getWorkers({ limit: 50 }),
-      ]);
+      // Fetch data
+      const issuesData = await api.getIssues(); // Removed limit to get true totals per scope
 
       // Process issues for KPIs
       const issues = issuesData || [];
@@ -100,12 +122,7 @@ export default function Dashboard() {
           value: resolvedToday,
           change: resolvedToday > 0 ? '—' : '0',
           tickets: resolvedToday,
-        },
-        activeWorkers: {
-          value: workersData?.length || 0,
-          change: 'Live',
-          units: workersData?.filter(w => w.status === 'active').length || 0,
-        },
+        }
       });
 
       // Process priority queue from issues
@@ -286,8 +303,8 @@ export default function Dashboard() {
     return (
       <Layout>
         <div className="dashboard-container loading">
-          <div className="kpi-grid">
-            {[1,2,3,4].map(i => (
+          <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
+            {[1,2,3].map(i => (
               <div key={i} className="bento-card kpi-card skeleton">
                 <div className="kpi-header">
                   <div className="skeleton-text short"></div>
@@ -339,7 +356,7 @@ export default function Dashboard() {
         )}
 
         {/* Top Row: KPI Cards */}
-        <div className="kpi-grid">
+        <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>
           <div className="bento-card kpi-card">
             <div className="kpi-header">
               <span className="kpi-label">Total Issues</span>
@@ -368,16 +385,6 @@ export default function Dashboard() {
             <div className="kpi-value-group">
               <span className="kpi-value">{kpis.resolvedToday.value}</span>
               <span className="kpi-unit">{kpis.resolvedToday.tickets} Tickets</span>
-            </div>
-          </div>
-          <div className="bento-card kpi-card">
-            <div className="kpi-header">
-              <span className="kpi-label">Active Workers</span>
-              <span className="kpi-badge badge-primary">{kpis.activeWorkers.change}</span>
-            </div>
-            <div className="kpi-value-group">
-              <span className="kpi-value">{kpis.activeWorkers.value}</span>
-              <span className="kpi-unit">{kpis.activeWorkers.units} Units</span>
             </div>
           </div>
         </div>

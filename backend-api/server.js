@@ -46,7 +46,6 @@ app.use("/api/v1/users", require("./routes/userRoutes"));
 app.use("/api/v1/location", require("./routes/locationRoutes"));
 app.use("/api/v1/notifications", require("./routes/notificationRoutes"));
 app.use("/api/v1/media", require("./routes/mediaRoutes"));
-app.use("/api/v1/workers", require("./routes/workerRoutes"));
 app.use("/api/v1/admins", require("./routes/adminRoutes"));
 app.use("/api/v1/analytics", require("./routes/analyticsRoutes"));
 app.use("/api/v1/profile", require("./routes/profileRoutes"));

@@ -5,24 +5,25 @@ import Login from '../pages/Login';
 import Profile from '../pages/Profile';
 import Approvals from '../pages/Approvals';
 import IssueManagementAudit from '../pages/IssueManagementAudit';
-import WorkforceOperations from '../pages/WorkforceOperations';
+import ContractorOperations from '../pages/ContractorOperations';
 import VerificationQueue from '../pages/VerificationQueue';
 import CityZoneManagement from '../pages/CityZoneManagement';
 import CityWardManagement from '../pages/CityWardManagement';
 import ZoneAdminForm from '../pages/ZoneAdminForm';
-import WorkerForm from '../pages/WorkerForm';
+import ContractorForm from '../pages/ContractorForm';
 import WardAdminForm from '../pages/WardAdminForm';
 import Settings from '../pages/Settings';
 import NotFound from '../pages/NotFound';
+import CityAdminForm from '../pages/CityAdminForm';
 
-const ADMIN_ROLES = ['super_admin', 'city_admin', 'district_admin', 'ward_admin'];
+const ADMIN_ROLES = ['super_admin', 'city_admin', 'district_admin', 'ward_admin', 'contractor'];
 
 function ProtectedRoute({ children, roles }) {
   const { user, loading } = useAuth();
 
   if (loading) return <div>Loading...</div>; // Avoid redirecting while initializing auth state
   if (!user) return <Navigate to="/login" replace />;
-  // Role-scoped route guard (mirrors the backend authorize()): worker-login
+  // Role-scoped route guard (mirrors the backend authorize()): contractor-login
   // accounts (D5) only reach their own surface, even by direct URL.
   if (roles && !roles.includes(user.role)) return <Navigate to="/" replace />;
 
@@ -50,26 +51,26 @@ export default function AppRoutes() {
         }
       />
       <Route
-        path="/workers"
+        path="/contractors"
         element={
           <ProtectedRoute roles={ADMIN_ROLES}>
-            <WorkforceOperations />
+            <ContractorOperations />
           </ProtectedRoute>
         }
       />
       <Route
-        path="/workers/create"
+        path="/contractors/create"
         element={
           <ProtectedRoute roles={ADMIN_ROLES}>
-            <WorkerForm />
+            <ContractorForm />
           </ProtectedRoute>
         }
       />
       <Route
-        path="/workers/edit/:id"
+        path="/contractors/edit/:id"
         element={
           <ProtectedRoute roles={ADMIN_ROLES}>
-            <WorkerForm />
+            <ContractorForm />
           </ProtectedRoute>
         }
       />
@@ -84,7 +85,7 @@ export default function AppRoutes() {
       <Route
         path="/zone-management"
         element={
-          <ProtectedRoute roles={['super_admin']}>
+          <ProtectedRoute roles={['super_admin', 'city_admin', 'district_admin']}>
             <CityZoneManagement />
           </ProtectedRoute>
         }
@@ -92,7 +93,7 @@ export default function AppRoutes() {
       <Route
         path="/zone-management/create"
         element={
-          <ProtectedRoute roles={['super_admin']}>
+          <ProtectedRoute roles={['super_admin', 'city_admin']}>
             <ZoneAdminForm />
           </ProtectedRoute>
         }
@@ -100,8 +101,24 @@ export default function AppRoutes() {
       <Route
         path="/zone-management/edit/:id"
         element={
-          <ProtectedRoute roles={['super_admin']}>
+          <ProtectedRoute roles={['super_admin', 'city_admin']}>
             <ZoneAdminForm />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/city-admin-management/create"
+        element={
+          <ProtectedRoute roles={['super_admin']}>
+            <CityAdminForm />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/city-admin-management/edit/:id"
+        element={
+          <ProtectedRoute roles={['super_admin']}>
+            <CityAdminForm />
           </ProtectedRoute>
         }
       />
@@ -116,7 +133,7 @@ export default function AppRoutes() {
       <Route
         path="/ward-management/create"
         element={
-          <ProtectedRoute roles={['super_admin', 'city_admin']}>
+          <ProtectedRoute roles={['super_admin', 'city_admin', 'district_admin']}>
             <WardAdminForm />
           </ProtectedRoute>
         }
@@ -124,7 +141,7 @@ export default function AppRoutes() {
       <Route
         path="/ward-management/edit/:id"
         element={
-          <ProtectedRoute roles={['super_admin', 'city_admin']}>
+          <ProtectedRoute roles={['super_admin', 'city_admin', 'district_admin']}>
             <WardAdminForm />
           </ProtectedRoute>
         }

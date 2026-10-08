@@ -11,10 +11,10 @@ export default function Layout({ children }) {
   const { user } = useAuth();
   const role = user?.role;
   const isSuperAdmin = role === 'super_admin';
-  const isWorker = role === 'worker';
+  const isContractor = role === 'contractor';
   const canApprove = role === 'super_admin' || role === 'city_admin';
 
-  // Sidebar surface is role-scoped. A worker-login account (D5) sees only what
+  // Sidebar surface is role-scoped. A contractor-login account sees only what
   // the backend lets it touch: dashboard + scoped issue management. Admin-only
   // surfaces (verification queue, workforce, zone management, settings,
   // approvals) belong to the admin tiers backing them.
@@ -22,16 +22,14 @@ export default function Layout({ children }) {
     { path: '/', label: 'Dashboard', icon: 'dashboard' },
     { path: '/issues', label: 'Issue Management', icon: 'report_problem' },
   ];
-  if (!isWorker) {
+  if (!isContractor) {
     navItems.push({ path: '/verification', label: 'Verification Queue', icon: 'verified' });
-    navItems.push({ path: '/workers', label: 'Workforce', icon: 'engineering' });
   }
 
   // Backend route guards: /admins CRUD is super_admin-only, so zone management
   // (which provisions district admins) and system settings must stay behind it.
   if (isSuperAdmin) {
     navItems.push({ path: '/zone-management', label: 'City Zone Management', icon: 'admin_panel_settings' });
-    navItems.push({ path: '/ward-management', label: 'City Ward Management', icon: 'corporate_fare' });
     navItems.push({ path: '/settings', label: 'Settings', icon: 'settings' });
   }
   if (canApprove) {
@@ -73,7 +71,7 @@ export default function Layout({ children }) {
         </div>
 
         <div className="new-request-wrapper">
-          {!isWorker && (
+          {!isContractor && (
             <button className="new-request-btn">
               <span className="material-symbols-outlined" style={{fontSize: '20px'}}>add</span>
               <span>New Request</span>

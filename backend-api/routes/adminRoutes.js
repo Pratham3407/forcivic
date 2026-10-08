@@ -9,10 +9,10 @@ const {
   deleteAdmin
 } = require('../controllers/adminController');
 
-// All admin-management routes are provisioning-only: super_admin (state-level)
-// creates/edits/deletes state & city & zone admins below them.
+// All admin-management routes are provisioning: super_admin (state-level)
+// creates/edits/deletes city & zone admins; city_admin manages zone & ward admins in their city.
 router.use(protect);
-router.use(authorize('super_admin'));
+router.use(authorize('super_admin', 'city_admin', 'district_admin'));
 
 router.route('/')
   .get(getAdmins)

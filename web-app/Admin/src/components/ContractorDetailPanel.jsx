@@ -1,12 +1,12 @@
 import { useState, useEffect, useCallback } from 'react';
 import { api, AdminApiError } from '../services/api';
-import './WorkerDetailPanel.css';
+import './ContractorDetailPanel.css';
 
 const DEPARTMENTS = ['Public Works', 'Sanitation', 'Utilities', 'Parks & Rec'];
 const STATUSES = ['active', 'on_leave', 'left'];
 
-export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
-  const [worker, setWorker] = useState(null);
+export default function ContractorDetailPanel({ contractorId, onClose, onUpdated }) {
+  const [contractor, setContractor] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -23,12 +23,12 @@ export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
     aadharNumber: ''
   });
 
-  const fetchWorker = useCallback(async () => {
+  const fetchContractor = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const data = await api.getWorkerById(workerId);
-      setWorker(data);
+      const data = await api.getContractorById(contractorId);
+      setContractor(data);
       setFormData({
         name: data.name || '',
         contact: data.contact || '',
@@ -38,18 +38,18 @@ export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
         aadharNumber: data.aadharNumber || ''
       });
     } catch (err) {
-      console.error('Fetch worker detail error:', err);
-      setError(err instanceof AdminApiError ? err.message : 'Failed to load worker details');
+      console.error('Fetch contractor detail error:', err);
+      setError(err instanceof AdminApiError ? err.message : 'Failed to load contractor details');
     } finally {
       setLoading(false);
     }
-  }, [workerId]);
+  }, [contractorId]);
 
   useEffect(() => {
-    if (workerId) {
-      fetchWorker();
+    if (contractorId) {
+      fetchContractor();
     }
-  }, [workerId, fetchWorker]);
+  }, [contractorId, fetchContractor]);
 
   // Clear success message automatically
   useEffect(() => {
@@ -77,27 +77,27 @@ export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
     setSaving(true);
     setError(null);
     try {
-      await api.updateWorker(worker._id, formData);
-      setSuccessMsg('Worker details updated successfully');
+      await api.updateContractor(contractor._id, formData);
+      setSuccessMsg('Contractor details updated successfully');
       setEditMode(false);
-      await fetchWorker();
+      await fetchContractor();
       if (onUpdated) onUpdated();
     } catch (err) {
-      setError(err instanceof AdminApiError ? err.message : 'Failed to update worker');
+      setError(err instanceof AdminApiError ? err.message : 'Failed to update contractor');
     } finally {
       setSaving(false);
     }
   };
 
   const handleDelete = async () => {
-    if (window.confirm(`Are you sure you want to completely delete ${worker.name}? This cannot be undone.`)) {
+    if (window.confirm(`Are you sure you want to completely delete ${contractor.name}? This cannot be undone.`)) {
       setSaving(true);
       try {
-        await api.deleteWorker(worker._id);
+        await api.deleteContractor(contractor._id);
         if (onUpdated) onUpdated();
         onClose();
       } catch (err) {
-        setError(err instanceof AdminApiError ? err.message : 'Failed to delete worker');
+        setError(err instanceof AdminApiError ? err.message : 'Failed to delete contractor');
         setSaving(false);
       }
     }
@@ -123,20 +123,20 @@ export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
     return map[status] || { label: status, cls: 'busy' };
   };
 
-  if (!workerId) return null;
+  if (!contractorId) return null;
 
   return (
     <div className="panel-container">
       <div className="panel-overlay" onClick={onClose}></div>
-      <div className="worker-detail-panel slide-in">
+      <div className="contractor-detail-panel slide-in">
         {/* ── Panel Header ── */}
         <header className="panel-header">
           <div className="header-titles">
-            <h2 className="panel-title">Worker Profile</h2>
-            <span className="panel-subtitle">{worker?.workerId || 'Loading...'}</span>
+            <h2 className="panel-title">Contractor Profile</h2>
+            <span className="panel-subtitle">{contractor?.contractorId || 'Loading...'}</span>
           </div>
           <div className="header-actions">
-            {!loading && !error && worker && (
+            {!loading && !error && contractor && (
               <>
                 {!editMode ? (
                   <button className="btn-icon" onClick={() => setEditMode(true)} title="Edit Profile">
@@ -147,7 +147,7 @@ export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
                     <span className="material-symbols-outlined">close</span>
                   </button>
                 )}
-                <button className="btn-icon delete" onClick={handleDelete} title="Delete Worker">
+                <button className="btn-icon delete" onClick={handleDelete} title="Delete Contractor">
                   <span className="material-symbols-outlined">delete</span>
                 </button>
               </>
@@ -161,15 +161,15 @@ export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
         {loading ? (
           <div className="panel-loading">
             <span className="material-symbols-outlined spinner">progress_activity</span>
-            <p>Loading worker details...</p>
+            <p>Loading contractor details...</p>
           </div>
-        ) : error && !worker ? (
+        ) : error && !contractor ? (
           <div className="panel-error-state">
             <span className="material-symbols-outlined">error</span>
             <p>{error}</p>
-            <button className="btn-retry" onClick={fetchWorker}>Retry</button>
+            <button className="btn-retry" onClick={fetchContractor}>Retry</button>
           </div>
-        ) : worker ? (
+        ) : contractor ? (
           <div className="panel-body">
             {/* Notifications */}
             {error && <div className="panel-alert alert-error">{error}</div>}
@@ -179,7 +179,7 @@ export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
             <section className="profile-section">
               <div className="profile-header">
                 <div className="profile-avatar">
-                  {worker.name?.charAt(0) || '?'}
+                  {contractor.name?.charAt(0) || '?'}
                 </div>
                 <div className="profile-info">
                   {editMode ? (
@@ -189,12 +189,12 @@ export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
                       name="name"
                       value={formData.name} 
                       onChange={handleInputChange} 
-                      placeholder="Worker Name" 
+                      placeholder="Contractor Name" 
                     />
                   ) : (
-                    <h3 className="profile-name">{worker.name}</h3>
+                    <h3 className="profile-name">{contractor.name}</h3>
                   )}
-                  <p className="profile-dept">{worker.department}</p>
+                  <p className="profile-dept">{contractor.department}</p>
                 </div>
               </div>
             </section>
@@ -243,25 +243,25 @@ export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
                 <div className="detail-grid">
                   <div className="detail-item">
                     <span className="label">Status</span>
-                    <span className={`value status-badge ${getStatusDisplay(worker.status).cls}`}>
-                      {getStatusDisplay(worker.status).label}
+                    <span className={`value status-badge ${getStatusDisplay(contractor.status).cls}`}>
+                      {getStatusDisplay(contractor.status).label}
                     </span>
                   </div>
                   <div className="detail-item">
                     <span className="label">Contact</span>
-                    <span className="value fw-500">{worker.contact || 'N/A'}</span>
+                    <span className="value fw-500">{contractor.contact || 'N/A'}</span>
                   </div>
                   <div className="detail-item">
                     <span className="label">Aadhar Number</span>
-                    <span className="value">{worker.aadharNumber || 'N/A'}</span>
+                    <span className="value">{contractor.aadharNumber || 'N/A'}</span>
                   </div>
                   <div className="detail-item">
                     <span className="label">Joined Date</span>
-                    <span className="value">{formatDate(worker.createdAt)}</span>
+                    <span className="value">{formatDate(contractor.createdAt)}</span>
                   </div>
                   <div className="detail-item full-width">
                     <span className="label">Address</span>
-                    <span className="value">{worker.address || 'N/A'}</span>
+                    <span className="value">{contractor.address || 'N/A'}</span>
                   </div>
                 </div>
               )}
@@ -273,22 +273,22 @@ export default function WorkerDetailPanel({ workerId, onClose, onUpdated }) {
             <section className="panel-section">
               <h3 className="section-title">
                 <span className="material-symbols-outlined">assignment</span>
-                Current Active Assignments ({worker.activeIssuesCount || 0})
+                Current Active Assignments ({contractor.activeIssuesCount || 0})
               </h3>
               
               <div className="workload-overview">
                 <div className="workload-header">
                   <span>Capacity Utilization</span>
-                  <strong>{worker.workload || 0}%</strong>
+                  <strong>{contractor.workload || 0}%</strong>
                 </div>
                 <div className="workload-track">
-                  <div className="workload-fill" style={{ width: `${worker.workload || 0}%`, backgroundColor: (worker.workload || 0) > 80 ? 'var(--color-error)' : 'var(--color-primary)' }}></div>
+                  <div className="workload-fill" style={{ width: `${contractor.workload || 0}%`, backgroundColor: (contractor.workload || 0) > 80 ? 'var(--color-error)' : 'var(--color-primary)' }}></div>
                 </div>
               </div>
 
               <div className="assignments-list">
-                {worker.assignedIssuesData && worker.assignedIssuesData.length > 0 ? (
-                  worker.assignedIssuesData.map(issue => (
+                {contractor.assignedIssuesData && contractor.assignedIssuesData.length > 0 ? (
+                  contractor.assignedIssuesData.map(issue => (
                     <div key={issue._id} className="assignment-item">
                       <div className="assignment-header">
                         <span className="assignment-id">{issue.ticketId}</span>

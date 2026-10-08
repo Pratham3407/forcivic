@@ -138,11 +138,14 @@
   color: var(--color-outline);
 }
 
-.readonly-input {
-  background-color: var(--color-surface-container-highest);
-  color: var(--color-on-surface-variant);
-  cursor: not-allowed;
-  pointer-events: none;
+.readonly-input,
+.filter-select:disabled,
+select:disabled,
+input:disabled {
+  background-color: var(--color-surface-container-highest, #f1f3f5) !important;
+  color: var(--color-on-surface-variant, #6c757d) !important;
+  cursor: not-allowed !important;
+  opacity: 0.85;
 }
 
 .btn-upload-photo {

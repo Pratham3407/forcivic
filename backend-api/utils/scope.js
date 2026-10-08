@@ -6,7 +6,7 @@ const ADMIN_ROLES = [ROLES.SUPER_ADMIN, ROLES.CITY_ADMIN, ROLES.DISTRICT_ADMIN, 
 // Roles that are scope-governed on issue reads. Workers join this set: the
 // worker-login tab of the admin portal is NOT the public feed — a worker only
 // ever sees their own zone (or their own assigned issues when scopeless).
-const SCOPED_ROLES = [...ADMIN_ROLES, ROLES.WORKER];
+const SCOPED_ROLES = [...ADMIN_ROLES, ROLES.CONTRACTOR];
 
 // Role -> Mongo scope filter for an authenticated account. An EMPTY object
 // returned here means "no usable scope" — callers must treat any requested
@@ -18,7 +18,7 @@ const SCOPED_ROLES = [...ADMIN_ROLES, ROLES.WORKER];
 //   district_admin -> { zoneId }       ("Zone Admin")
 //                   -> $geoWithin on the legacy assignedArea polygon when no
 //                      zoneId is set yet (pre-Phase-2 seeded admins)
-//   worker         -> { zoneId } when present, else their own assigned-issue
+//   contractor     -> { zoneId } when present, else their own assigned-issue
 //                      surface, NOT the public feed
 //   civilian       -> {} (no administrative scope; public feed, filters by
 //                      pincode in the app)
@@ -28,7 +28,20 @@ function scopeFilterQuery(user) {
     case ROLES.SUPER_ADMIN:
       return user.stateCode ? { stateCode: user.stateCode } : {};
     case ROLES.CITY_ADMIN:
-      return user.cityId ? { cityId: user.cityId } : {};
+      if (!user.cityId) return {};
+      if (user.assignedAreaGeo) {
+        return {
+          $or: [
+            { cityId: user.cityId },
+            {
+              'location.coordinates': {
+                $geoWithin: { $geometry: user.assignedAreaGeo },
+              },
+            }
+          ]
+        };
+      }
+      return { cityId: user.cityId };
     case ROLES.DISTRICT_ADMIN:
       if (user.zoneId) return { zoneId: user.zoneId };
       if (user.assignedAreaGeo) {
@@ -41,7 +54,7 @@ function scopeFilterQuery(user) {
       return {};
     case ROLES.WARD_ADMIN:
       return user.wardId ? { wardId: user.wardId } : {};
-    case ROLES.WORKER:
+    case ROLES.CONTRACTOR:
       if (user.wardId) return { wardId: user.wardId };
       if (user.zoneId) return { zoneId: user.zoneId };
       return { 'assignedWorker.workerId': user.id };

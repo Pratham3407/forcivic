@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const { protect, optionalProtect, authorize } = require('../middleware/authMiddleware');
-const { getIssues, getIssueById, createIssue, upvoteIssue, updateIssueStatus, assignWorker } = require('../controllers/issueController');
+const { getIssues, getIssueById, createIssue, upvoteIssue, updateIssueStatus, assignContractor } = require('../controllers/issueController');
 const { getComments, addComment } = require('../controllers/commentController');
 const { flagIssue } = require('../controllers/flagController');
 
@@ -16,7 +16,7 @@ router.route('/:id')
 
 router.post('/:id/upvote', protect, authorize('civilian'), upvoteIssue);
 router.patch('/:id/status', protect, authorize('civilian', 'district_admin', 'city_admin', 'super_admin'), updateIssueStatus);
-  router.patch('/:id/assign', protect, authorize('district_admin', 'city_admin', 'super_admin'), assignWorker);
+  router.patch('/:id/assign', protect, authorize('district_admin', 'city_admin', 'super_admin'), assignContractor);
 
 // Social: comments + moderation flag on an issue thread
 router.get('/:id/comments', getComments);

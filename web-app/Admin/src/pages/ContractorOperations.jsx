@@ -1,52 +1,59 @@
 import { useState, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import Layout from '../components/Layout';
-import WorkerDetailPanel from '../components/WorkerDetailPanel';
+import ContractorDetailPanel from '../components/ContractorDetailPanel';
 import { api, AdminApiError } from '../services/api';
-import './WorkforceOperations.css';
+import './ContractorOperations.css';
 
-export default function WorkforceOperations() {
+export default function ContractorOperations() {
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
   const zoneId = searchParams.get('zoneId');
-  const [workers, setWorkers] = useState([]);
+  const [contractors, setContractors] = useState([]);
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [selectedWorkerId, setSelectedWorkerId] = useState(null);
+  const [selectedContractorId, setSelectedContractorId] = useState(null);
   const [departmentFilter, setDepartmentFilter] = useState('');
 
-  const fetchWorkersAndStats = useCallback(async () => {
+  const fetchContractorsAndStats = useCallback(async () => {
     setLoading(true);
     setError(null);
     try {
-      const params = zoneId ? { zoneId } : {};
-      const [workersData, statsData] = await Promise.all([
-        api.getWorkers(params),
-        api.getWorkerStats()
-      ]);
-      setWorkers(Array.isArray(workersData) ? workersData : []);
-      setStats(statsData);
+      const params = { role: 'contractor' };
+      if (zoneId) params.zoneId = zoneId;
+      
+      const contractorsData = await api.getAdmins(params);
+      const dataArray = Array.isArray(contractorsData) ? contractorsData : [];
+      setContractors(dataArray);
+      
+      // Calculate basic stats manually since backend doesn't have a specific stats endpoint anymore
+      const active = dataArray.filter(c => c.isActive).length;
+      setStats({
+        totalContractors: dataArray.length,
+        statusCounts: { available: active, leave: dataArray.length - active },
+        topPerformers: []
+      });
     } catch (err) {
       console.error('Fetch error:', err);
-      setError(err instanceof AdminApiError ? err.message : 'Failed to load workforce data');
+      setError(err instanceof AdminApiError ? err.message : 'Failed to load contractor data');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [zoneId]);
 
   useEffect(() => {
-    fetchWorkersAndStats();
-  }, [fetchWorkersAndStats, zoneId]);
+    fetchContractorsAndStats();
+  }, [fetchContractorsAndStats]);
 
-  const filteredWorkers = useMemo(() => {
-    if (!departmentFilter) return workers;
-    return workers.filter(w => w.department === departmentFilter);
-  }, [workers, departmentFilter]);
+  const filteredContractors = useMemo(() => {
+    if (!departmentFilter) return contractors;
+    return contractors.filter(w => w.department === departmentFilter);
+  }, [contractors, departmentFilter]);
 
   const departments = useMemo(() => {
-    return [...new Set(workers.map(w => w.department).filter(Boolean))].sort();
-  }, [workers]);
+    return [...new Set(contractors.map(w => w.department).filter(Boolean))].sort();
+  }, [contractors]);
 
   const getStatusDisplay = (status) => {
     if (status === 'active' || status === 'AVAILABLE') return { label: 'AVAILABLE', cls: 'available' };
@@ -55,13 +62,13 @@ export default function WorkforceOperations() {
     return { label: 'BUSY', cls: 'busy' }; // Fallback
   };
 
-  if (loading && workers.length === 0) {
+  if (loading && contractors.length === 0) {
     return (
       <Layout>
-        <div className="workers-page">
+        <div className="contractors-page">
           <div className="panel-loading" style={{ height: '50vh' }}>
             <span className="material-symbols-outlined spinner">progress_activity</span>
-            <p>Loading workforce data...</p>
+            <p>Loading contractor data...</p>
           </div>
         </div>
       </Layout>
@@ -70,16 +77,16 @@ export default function WorkforceOperations() {
 
   return (
     <Layout>
-      <div className="workers-page">
-        <div className="workers-layout">
+      <div className="contractors-page">
+        <div className="contractors-layout">
           {/* Left: Header + Grid */}
-          <div className="workers-main">
-            <header className="workers-header">
+          <div className="contractors-main">
+            <header className="contractors-header">
               <div>
-                <h1 className="page-title">Worker Management Hub</h1>
-                <p className="page-subtitle">Real-time status and allocation for municipal personnel.</p>
+                <h1 className="page-title">Contractor Management Hub</h1>
+                <p className="page-subtitle">Manage assigned contractors for municipal work.</p>
               </div>
-              <div className="workers-filters">
+              <div className="contractors-filters">
                 <select 
                   className="filter-select-sm" 
                   value={departmentFilter}
@@ -94,13 +101,13 @@ export default function WorkforceOperations() {
                     <span>Clear Zone</span>
                   </button>
                 )}
-                <button className="btn-filter" onClick={fetchWorkersAndStats}>
+                <button className="btn-filter" onClick={fetchContractorsAndStats}>
                   <span className="material-symbols-outlined">refresh</span>
                   <span>Refresh</span>
                 </button>
-                <button className="btn-primary" onClick={() => navigate('/workers/create')}>
+                <button className="btn-primary" onClick={() => navigate('/contractors/create')}>
                   <span className="material-symbols-outlined">add</span>
-                  <span>New Worker</span>
+                  <span>New Contractor</span>
                 </button>
               </div>
             </header>
@@ -112,8 +119,8 @@ export default function WorkforceOperations() {
               </div>
             )}
 
-            <div className="workers-grid">
-              {filteredWorkers.length > 0 ? filteredWorkers.map((w) => {
+            <div className="contractors-grid">
+              {filteredContractors.length > 0 ? filteredContractors.map((w) => {
                 const statusInfo = getStatusDisplay(w.status);
                 // If they are active but have a heavy workload, visually mark them as busy
                 if (statusInfo.cls === 'available' && w.workload >= 80) {
@@ -122,18 +129,18 @@ export default function WorkforceOperations() {
                 }
 
                 return (
-                  <div key={w._id} className={`worker-card ${statusInfo.cls === 'leave' ? 'on-leave' : ''}`}>
-                    <div className="worker-top">
-                      <div className="worker-identity">
-                        <div className="worker-avatar">
+                  <div key={w._id} className={`contractor-card ${statusInfo.cls === 'leave' ? 'on-leave' : ''}`}>
+                    <div className="contractor-top">
+                      <div className="contractor-identity">
+                        <div className="contractor-avatar">
                           {w.name?.charAt(0) || '?'}
                         </div>
                         <div>
-                          <h3 className="worker-name">{w.name}</h3>
-                          <p className="worker-dept">{w.department}</p>
+                          <h3 className="contractor-name">{w.name}</h3>
+                          <p className="contractor-dept">{w.department}</p>
                         </div>
                       </div>
-                      <div className="worker-status-area">
+                      <div className="contractor-status-area">
                         <div className={`status-toggle ${statusInfo.cls}`}></div>
                         <span className={`status-label ${statusInfo.cls}`}>{statusInfo.label}</span>
                       </div>
@@ -155,28 +162,28 @@ export default function WorkforceOperations() {
                       </div>
                     </div>
 
-                    <div className="worker-stats">
+                    <div className="contractor-stats">
                       <div className="stat-box">
                         <p className="stat-label">Active Issues</p>
                         <p className="stat-value">{w.activeIssuesCount || 0}</p>
                       </div>
                       <div className="stat-box stat-divider">
                         <p className="stat-label">ID</p>
-                        <p className="stat-value text-sm">{w.workerId?.slice(-6) || 'N/A'}</p>
+                        <p className="stat-value text-sm">{w.contractorId?.slice(-6) || 'N/A'}</p>
                       </div>
                     </div>
 
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button 
                         className="btn-assign"
-                        onClick={() => setSelectedWorkerId(w._id)}
+                        onClick={() => setSelectedContractorId(w._id)}
                       >
                         View Details
                       </button>
                       <button 
                         className="btn-assign"
                         style={{ backgroundColor: 'var(--color-surface-container-high)', color: 'var(--color-on-surface)' }}
-                        onClick={() => navigate(`/workers/edit/${w._id}`)}
+                        onClick={() => navigate(`/contractors/edit/${w._id}`)}
                       >
                         <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
                         Edit
@@ -185,9 +192,9 @@ export default function WorkforceOperations() {
                   </div>
                 );
               }) : (
-                <div className="no-workers-found">
+                <div className="no-contractors-found">
                   <span className="material-symbols-outlined">engineering</span>
-                  <p>No workers found matching your criteria.</p>
+                  <p>No contractors found matching your criteria.</p>
                 </div>
               )}
             </div>
@@ -202,8 +209,8 @@ export default function WorkforceOperations() {
               <h3 className="insight-heading">Fleet Statistics</h3>
               <div className="stat-cards">
                 <div className="stat-card">
-                  <p className="stat-card-label">TOTAL WORKERS</p>
-                  <p className="stat-card-value primary">{stats?.totalWorkers || 0}</p>
+                  <p className="stat-card-label">TOTAL CONTRACTORS</p>
+                  <p className="stat-card-value primary">{stats?.totalContractors || 0}</p>
                 </div>
                 <div className="stat-card">
                   <p className="stat-card-label">AVAILABLE</p>
@@ -220,7 +227,7 @@ export default function WorkforceOperations() {
               </div>
               <div className="capacity-bars">
                 {stats?.departmentCounts && Object.entries(stats.departmentCounts).map(([dept, count], idx) => {
-                  const percentage = Math.round((count / (stats.totalWorkers || 1)) * 100);
+                  const percentage = Math.round((count / (stats.totalContractors || 1)) * 100);
                   const colors = ['var(--color-primary)', 'var(--color-secondary)', 'var(--color-error)', 'var(--color-tertiary)'];
                   const color = colors[idx % colors.length];
                   
@@ -244,7 +251,7 @@ export default function WorkforceOperations() {
               <h3 className="insight-heading">Personnel Status</h3>
               <div className="bar-chart">
                 {(() => {
-                  const total = stats?.totalWorkers || 1;
+                  const total = stats?.totalContractors || 1;
                   const active = stats?.statusBreakdown?.active || 0;
                   const leave = stats?.statusBreakdown?.onLeave || 0;
                   // Busy is just simulated here based on workload or we can just say "active"
@@ -268,11 +275,11 @@ export default function WorkforceOperations() {
         </div>
       </div>
 
-      {selectedWorkerId && (
-        <WorkerDetailPanel
-          workerId={selectedWorkerId}
-          onClose={() => setSelectedWorkerId(null)}
-          onUpdated={fetchWorkersAndStats}
+      {selectedContractorId && (
+        <ContractorDetailPanel
+          contractorId={selectedContractorId}
+          onClose={() => setSelectedContractorId(null)}
+          onUpdated={fetchContractorsAndStats}
         />
       )}
     </Layout>
