@@ -21,17 +21,25 @@ export default function Layout({ children }) {
   const navItems = [
     { path: '/', label: 'Dashboard', icon: 'dashboard' },
     { path: '/issues', label: 'Issue Management', icon: 'report_problem' },
+    { path: '/archive', label: 'Investigation Archive', icon: 'history' },
   ];
   if (!isContractor) {
     navItems.push({ path: '/verification', label: 'Verification Queue', icon: 'verified' });
   }
 
-  // Backend route guards: /admins CRUD is super_admin-only, so zone management
-  // (which provisions district admins) and system settings must stay behind it.
-  if (isSuperAdmin) {
+  if (role === 'super_admin' || role === 'city_admin') {
     navItems.push({ path: '/zone-management', label: 'City Zone Management', icon: 'admin_panel_settings' });
+    navItems.push({ path: '/ward-management', label: 'Gov Department (Wards)', icon: 'account_balance' });
+  }
+  
+  if (role === 'super_admin' || role === 'city_admin' || role === 'district_admin') {
+    navItems.push({ path: '/contractors', label: 'Manage Contractors', icon: 'engineering' });
+  }
+
+  if (isSuperAdmin) {
     navItems.push({ path: '/settings', label: 'Settings', icon: 'settings' });
   }
+  
   if (canApprove) {
     navItems.push({ path: '/approvals', label: 'Approvals', icon: 'fact_check' });
   }

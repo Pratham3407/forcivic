@@ -27,7 +27,7 @@ export default function ContractorDetailPanel({ contractorId, onClose, onUpdated
     setLoading(true);
     setError(null);
     try {
-      const data = await api.getContractorById(contractorId);
+      const data = await api.getAdminById(contractorId);
       setContractor(data);
       setFormData({
         name: data.name || '',
@@ -77,7 +77,7 @@ export default function ContractorDetailPanel({ contractorId, onClose, onUpdated
     setSaving(true);
     setError(null);
     try {
-      await api.updateContractor(contractor._id, formData);
+      await api.updateAdmin(contractor._id, formData);
       setSuccessMsg('Contractor details updated successfully');
       setEditMode(false);
       await fetchContractor();
@@ -93,7 +93,7 @@ export default function ContractorDetailPanel({ contractorId, onClose, onUpdated
     if (window.confirm(`Are you sure you want to completely delete ${contractor.name}? This cannot be undone.`)) {
       setSaving(true);
       try {
-        await api.deleteContractor(contractor._id);
+        await api.deleteAdmin(contractor._id);
         if (onUpdated) onUpdated();
         onClose();
       } catch (err) {

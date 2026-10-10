@@ -282,7 +282,7 @@ const adminLogin = async (req, res, next) => {
     const admin = await Admin.findOne(searchParam).populate('cityId', 'boundary');
 
     if (!admin || !admin.password) {
-      return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid Admin ID/Email or password');
+      return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid Admin ID or password');
     }
 
     if (admin.isActive === false) {
@@ -291,7 +291,7 @@ const adminLogin = async (req, res, next) => {
 
     const passwordOk = await bcrypt.compare(String(password || ''), admin.password);
     if (!passwordOk) {
-      return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid email or password');
+      return fail(res, 401, 'INVALID_CREDENTIALS', 'Invalid Admin ID or password');
     }
 
     const token = jwt.sign(

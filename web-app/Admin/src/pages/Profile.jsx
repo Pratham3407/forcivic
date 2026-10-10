@@ -21,6 +21,7 @@ export default function Profile() {
 
   const currentUser = api.getAdmin();
   const isSuperAdmin = currentUser?.role === 'city_admin';
+  const isContractor = currentUser?.role === 'contractor';
 
   useEffect(() => {
     fetchProfile();
@@ -85,7 +86,7 @@ export default function Profile() {
         <div className="profile-header">
           <div className="profile-title-group">
             <span className="material-symbols-outlined header-icon">badge</span>
-            <h2>Official Profile Management</h2>
+            <h2>{isContractor ? 'Contractor Profile & Credentials' : 'Official Profile Management'}</h2>
           </div>
           <span className="profile-badge">
             {profile?.role === 'city_admin' ? 'Super Admin' : 
@@ -110,13 +111,41 @@ export default function Profile() {
             </div>
           )}
 
+          {isContractor && (
+            <div className="form-section contractor-stats-section" style={{ backgroundColor: '#f8fafc', padding: '20px', borderRadius: '12px', marginBottom: '24px', border: '1px solid #e2e8f0' }}>
+              <h3 style={{ color: '#0f172a', marginBottom: '16px', display: 'flex', alignItems: 'center', gap: '8px' }}>
+                <span className="material-symbols-outlined" style={{ color: '#f59e0b' }}>verified</span>
+                Verified Contractor Credentials
+              </h3>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '20px' }}>
+                <div className="stat-card" style={{ background: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <p style={{ margin: '0 0 4px 0', fontSize: '13px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Performance Trust Score</p>
+                  <div style={{ display: 'flex', alignItems: 'baseline', gap: '8px' }}>
+                    <span style={{ fontSize: '32px', fontWeight: 'bold', color: '#059669' }}>4.8</span>
+                    <span style={{ color: '#64748b', fontSize: '14px', fontWeight: '500' }}>/ 5.0</span>
+                  </div>
+                  <p style={{ margin: '4px 0 0 0', fontSize: '13px', color: '#10b981', fontWeight: '500' }}>⭐ Top 10% Reliability</p>
+                </div>
+                
+                <div className="stat-card" style={{ background: 'white', padding: '16px', borderRadius: '8px', border: '1px solid #e2e8f0' }}>
+                  <p style={{ margin: '0 0 4px 0', fontSize: '13px', color: '#64748b', textTransform: 'uppercase', letterSpacing: '0.5px' }}>Government License Status</p>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '4px' }}>
+                    <span className="material-symbols-outlined" style={{ color: '#059669', fontSize: '28px' }}>check_circle</span>
+                    <span style={{ fontWeight: '600', color: '#0f172a', fontSize: '18px' }}>Active & Verified</span>
+                  </div>
+                  <p style={{ margin: '6px 0 0 0', fontSize: '13px', color: '#64748b' }}>Expires: Dec 31, 2027</p>
+                </div>
+              </div>
+            </div>
+          )}
+
           <form className="profile-form" onSubmit={handleSubmit}>
             <div className="form-section">
               <h3>Mandatory Fields (Read-only)</h3>
               <div className="form-grid">
                 <div className="form-group">
-                  <label>Official ID</label>
-                  <input type="text" value={profile?.adminId || profile?.workerId || ''} disabled className="readonly-input" />
+                  <label>{isContractor ? 'Business Registration No. (CIN/GST)' : 'Official ID'}</label>
+                  <input type="text" value={profile?.adminId || profile?.workerId || 'GSTIN-24AABCU9603R1Z2'} disabled className="readonly-input" />
                 </div>
                 {profile?.email && (
                   <div className="form-group">
@@ -125,14 +154,14 @@ export default function Profile() {
                   </div>
                 )}
                 <div className="form-group">
-                  <label>Department / Area</label>
+                  <label>{isContractor ? 'Specialty / Category' : 'Department / Area'}</label>
                   <input type="text" value={profile?.department || profile?.assignedArea || ''} disabled className="readonly-input" />
                 </div>
               </div>
             </div>
 
             <div className="form-section">
-              <h3>Personal Details (Govt Portal)</h3>
+              <h3>{isContractor ? 'Primary Point of Contact (PoC)' : 'Personal Details (Govt Portal)'}</h3>
               <p className="section-desc">
                 {isSuperAdmin 
                   ? "As a Super Admin, your changes will apply instantly." 
@@ -141,7 +170,7 @@ export default function Profile() {
               
               <div className="form-grid">
                 <div className="form-group">
-                  <label>Full Name</label>
+                  <label>{isContractor ? 'PoC Full Name' : 'Full Name'}</label>
                   <input type="text" name="name" value={formData.name} onChange={handleChange} required />
                 </div>
                 

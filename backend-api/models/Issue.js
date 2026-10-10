@@ -134,6 +134,14 @@ const IssueSchema = new mongoose.Schema(
         newValue: { type: String },
       }
     ],
+    citizenSatisfactionScore: { type: Number, min: 1, max: 5 },
+    weatherContext: {
+      reportedCondition: { type: String },
+      reportedTemp: { type: Number },
+      resolvedCondition: { type: String },
+      resolvedTemp: { type: Number }
+    },
+    penaltyAmount: { type: Number, default: 0 },
   },
   { timestamps: true }
 );

@@ -5,6 +5,7 @@ import Login from '../pages/Login';
 import Profile from '../pages/Profile';
 import Approvals from '../pages/Approvals';
 import IssueManagementAudit from '../pages/IssueManagementAudit';
+import IssueDetailPage from '../pages/IssueDetailPage';
 import ContractorOperations from '../pages/ContractorOperations';
 import VerificationQueue from '../pages/VerificationQueue';
 import CityZoneManagement from '../pages/CityZoneManagement';
@@ -15,6 +16,7 @@ import WardAdminForm from '../pages/WardAdminForm';
 import Settings from '../pages/Settings';
 import NotFound from '../pages/NotFound';
 import CityAdminForm from '../pages/CityAdminForm';
+import InvestigationArchive from '../pages/InvestigationArchive';
 
 const ADMIN_ROLES = ['super_admin', 'city_admin', 'district_admin', 'ward_admin', 'contractor'];
 
@@ -51,6 +53,14 @@ export default function AppRoutes() {
         }
       />
       <Route
+        path="/issues/:id"
+        element={
+          <ProtectedRoute>
+            <IssueDetailPage />
+          </ProtectedRoute>
+        }
+      />
+      <Route
         path="/contractors"
         element={
           <ProtectedRoute roles={ADMIN_ROLES}>
@@ -79,6 +89,14 @@ export default function AppRoutes() {
         element={
           <ProtectedRoute roles={ADMIN_ROLES}>
             <VerificationQueue />
+          </ProtectedRoute>
+        }
+      />
+      <Route
+        path="/archive"
+        element={
+          <ProtectedRoute>
+            <InvestigationArchive />
           </ProtectedRoute>
         }
       />
@@ -125,7 +143,7 @@ export default function AppRoutes() {
       <Route
         path="/ward-management"
         element={
-          <ProtectedRoute roles={['super_admin']}>
+          <ProtectedRoute roles={['super_admin', 'city_admin']}>
             <CityWardManagement />
           </ProtectedRoute>
         }

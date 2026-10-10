@@ -11,7 +11,6 @@ export default function CityZoneManagement() {
   
   const [zoneAdmins, setZoneAdmins] = useState([]);
   const [cityAdmins, setCityAdmins] = useState([]);
-  const [wardAdmins, setWardAdmins] = useState([]);
   
   const [states, setStates] = useState([]);
   const [cities, setCities] = useState([]);
@@ -36,15 +35,13 @@ export default function CityZoneManagement() {
         if (cData && cData.cities) setCities(cData.cities);
       }
       
-      const [zData, cDataAdmins, wDataAdmins] = await Promise.all([
+      const [zData, cDataAdmins] = await Promise.all([
         api.getAdmins({ role: 'district_admin' }),
-        api.getAdmins({ role: 'city_admin' }),
-        api.getAdmins({ role: 'ward_admin' })
+        api.getAdmins({ role: 'city_admin' })
       ]);
       
       setZoneAdmins(Array.isArray(zData) ? zData : []);
       setCityAdmins(Array.isArray(cDataAdmins) ? cDataAdmins : []);
-      setWardAdmins(Array.isArray(wDataAdmins) ? wDataAdmins : []);
       
     } catch (err) {
       console.error('Fetch admins error:', err);
@@ -98,22 +95,10 @@ export default function CityZoneManagement() {
     }
     const zoneKey = zAdmin.zoneId || zAdmin._id;
     if (!cityGroups[zAdmin.cityId].zones[zoneKey]) {
-      cityGroups[zAdmin.cityId].zones[zoneKey] = { zoneAdmin: zAdmin, wards: [] };
+      cityGroups[zAdmin.cityId].zones[zoneKey] = { zoneAdmin: zAdmin };
     } else {
       cityGroups[zAdmin.cityId].zones[zoneKey].zoneAdmin = zAdmin;
     }
-  });
-  
-  wardAdmins.forEach(wAdmin => {
-    if (!wAdmin.cityId) return;
-    if (!cityGroups[wAdmin.cityId]) {
-       cityGroups[wAdmin.cityId] = { cityAdmin: null, zones: {} };
-    }
-    const zoneKey = wAdmin.zoneId || 'unassigned';
-    if (!cityGroups[wAdmin.cityId].zones[zoneKey]) {
-      cityGroups[wAdmin.cityId].zones[zoneKey] = { zoneAdmin: null, wards: [] };
-    }
-    cityGroups[wAdmin.cityId].zones[zoneKey].wards.push(wAdmin);
   });
   
   // Filter the grouped cities based on search/filters
@@ -138,7 +123,7 @@ export default function CityZoneManagement() {
     const hasMatchingZone = Object.values(group.zones).some(zGroup => {
       const z = zGroup.zoneAdmin;
       if (z && (z.name?.toLowerCase().includes(query) || z.email?.toLowerCase().includes(query) || z.adminId?.toLowerCase().includes(query))) return true;
-      return zGroup.wards.some(w => w.name?.toLowerCase().includes(query) || w.email?.toLowerCase().includes(query) || w.adminId?.toLowerCase().includes(query));
+      return false;
     });
     
     if (hasMatchingZone) return true;
@@ -165,8 +150,8 @@ export default function CityZoneManagement() {
       <div className="zone-page">
         <header className="page-header">
           <div>
-            <h1 className="page-title">City, Zone & Ward Management</h1>
-            <p className="page-subtitle">Manage regional administrators hierarchically. Click a City to view Zones, and click a Zone to view Wards.</p>
+            <h1 className="page-title">City & Zone Management</h1>
+            <p className="page-subtitle">Manage regional administrators hierarchically. Click a City to view Zones.</p>
           </div>
           <div className="header-actions">
             <div className="search-bar" style={{ marginRight: 'auto', display: 'flex', alignItems: 'center', background: '#f5f7fa', padding: '5px 15px', borderRadius: '20px' }}>
@@ -214,18 +199,10 @@ export default function CityZoneManagement() {
                 Add City Admin
               </button>
             ) : (
-              <div className="dropdown" style={{ display: 'inline-block', position: 'relative' }}>
-                <button className="btn-primary" onClick={(e) => {
-                  e.currentTarget.nextSibling.style.display = e.currentTarget.nextSibling.style.display === 'block' ? 'none' : 'block';
-                }}>
-                  <span className="material-symbols-outlined">add</span>
-                  Add Sub-Admin
-                </button>
-                <div className="dropdown-menu" style={{ display: 'none', position: 'absolute', right: 0, top: '100%', background: 'white', boxShadow: '0 4px 6px rgba(0,0,0,0.1)', zIndex: 10, borderRadius: '8px', overflow: 'hidden', minWidth: '150px' }}>
-                  <div style={{ padding: '10px 15px', cursor: 'pointer', borderBottom: '1px solid #eee' }} onClick={() => navigate('/zone-management/create')}>Add Zone Admin</div>
-                  <div style={{ padding: '10px 15px', cursor: 'pointer' }} onClick={() => navigate('/ward-management/create')}>Add Ward Admin</div>
-                </div>
-              </div>
+              <button className="btn-primary" onClick={() => navigate('/zone-management/create')}>
+                <span className="material-symbols-outlined">add</span>
+                Add Zone Admin
+              </button>
             )}
           </div>
         </header>
@@ -295,7 +272,7 @@ export default function CityZoneManagement() {
                         {cAdmin ? <span className="status-badge available">Active</span> : <span className="status-badge inactive">Missing</span>}
                       </td>
                       <td>
-                        {cAdmin && (
+                        {cAdmin && user?.role === 'super_admin' && (
                           <div className="row-actions" onClick={e => e.stopPropagation()}>
                             <button className="action-btn edit" title="Edit City Admin" onClick={() => navigate(`/city-admin-management/edit/${cAdmin._id}`)}>
                               <span className="material-symbols-outlined">edit</span>
@@ -315,20 +292,11 @@ export default function CityZoneManagement() {
                     {/* ZONE LEVEL */}
                     {isExpanded && Object.entries(group.zones).map(([zoneKey, zGroup]) => {
                       const zAdmin = zGroup.zoneAdmin;
-                      const isZoneExpanded = expandedZones[zoneKey];
-                      const wardCount = zGroup.wards.length;
                       
                       return (
                         <React.Fragment key={`zone-${zoneKey}`}>
-                          <tr 
-                            onClick={(e) => toggleZone(zoneKey, e)}
-                            style={{ background: '#fafbfc', cursor: 'pointer', borderTop: '1px solid #f0f0f0' }}
-                          >
-                            <td style={{ textAlign: 'right', paddingRight: '10px' }}>
-                              <span className="material-symbols-outlined" style={{ color: '#555', fontSize: '18px', transition: 'transform 0.2s', transform: isZoneExpanded ? 'rotate(180deg)' : 'rotate(0deg)' }}>
-                                expand_more
-                              </span>
-                            </td>
+                          <tr style={{ background: '#fafbfc', borderTop: '1px solid #f0f0f0' }}>
+                            <td></td>
                             <td className="fw-600" style={{ color: '#555' }}>
                               {zAdmin ? zAdmin.adminId : 'Unassigned Zone'}
                             </td>
@@ -339,9 +307,6 @@ export default function CityZoneManagement() {
                                   {zAdmin ? zAdmin.name : 'Unknown Zone'}
                                 </span>
                                 {zAdmin && <span className="admin-email">{zAdmin.email}</span>}
-                                <span style={{ fontSize: '11px', color: '#888', marginTop: '2px' }}>
-                                  {wardCount} Ward{wardCount !== 1 ? 's' : ''} defined
-                                </span>
                               </div>
                             </td>
                             <td>
@@ -370,54 +335,6 @@ export default function CityZoneManagement() {
                               )}
                             </td>
                           </tr>
-                          
-                          {/* WARD LEVEL */}
-                          {isZoneExpanded && zGroup.wards.map(wAdmin => (
-                            <tr key={`ward-${wAdmin._id}`} style={{ background: '#ffffff', borderTop: '1px solid #f8f8f8' }}>
-                              <td></td>
-                              <td className="fw-600" style={{ paddingLeft: '35px', color: '#888', fontSize: '13px' }}>
-                                ↳ {wAdmin.adminId}
-                              </td>
-                              <td style={{ paddingLeft: '35px' }}>
-                                <div className="admin-contact">
-                                  <span className="admin-name" style={{ fontSize: '13px' }}>{wAdmin.name}</span>
-                                  <span className="admin-email" style={{ fontSize: '11px' }}>{wAdmin.email}</span>
-                                </div>
-                              </td>
-                              <td>
-                                <span className="zone-badge" style={{ background: '#f5f5f5', fontSize: '11px' }}>
-                                  <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>corporate_fare</span>
-                                  Ward Area
-                                </span>
-                              </td>
-                              <td>
-                                <span className="status-badge available" style={{ transform: 'scale(0.85)' }}>Active</span>
-                              </td>
-                              <td>
-                                <div className="row-actions">
-                                  <button className="action-btn edit" title="Edit Ward Admin" onClick={() => navigate(`/ward-management/edit/${wAdmin._id}`)}>
-                                    <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>edit</span>
-                                  </button>
-                                  <button 
-                                    className="action-btn delete" 
-                                    title="Revoke Ward Admin"
-                                    onClick={(e) => handleDelete(wAdmin._id, wAdmin.name, e)}
-                                  >
-                                    <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>delete</span>
-                                  </button>
-                                </div>
-                              </td>
-                            </tr>
-                          ))}
-                          
-                          {isZoneExpanded && zGroup.wards.length === 0 && (
-                            <tr style={{ background: '#ffffff' }}>
-                              <td></td>
-                              <td colSpan="5" style={{ padding: '10px 10px 10px 35px', color: '#999', fontStyle: 'italic', fontSize: '13px' }}>
-                                No Wards created in this Zone yet.
-                              </td>
-                            </tr>
-                          )}
                         </React.Fragment>
                       );
                     })}

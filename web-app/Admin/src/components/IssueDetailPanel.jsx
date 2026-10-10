@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback } from 'react';
+import { useAuth } from '../context/AuthContext';
 import { api, AdminApiError } from '../services/api';
 import './IssueDetailPanel.css';
 
@@ -6,13 +7,16 @@ const STATUS_FLOW = ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Res
 
 export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
   const [issue, setIssue] = useState(null);
-  const [workers, setWorkers] = useState([]);
+  const [contractors, setContractors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
   const [statusNote, setStatusNote] = useState('');
-  const [selectedWorkerId, setSelectedWorkerId] = useState('');
+  const [selectedContractorId, setSelectedContractorId] = useState('');
+  
+  const { user } = useAuth();
+  const isContractor = user?.role === 'contractor';
   
   // Resolution Form State
   const [showResolveForm, setShowResolveForm] = useState(false);
@@ -26,9 +30,9 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
       const data = await api.getIssueById(issueId);
       setIssue(data);
       if (data && data.assignedWorker && data.assignedWorker.workerId) {
-        setSelectedWorkerId(data.assignedWorker.workerId);
+        setSelectedContractorId(data.assignedWorker.workerId);
       } else {
-        setSelectedWorkerId('');
+        setSelectedContractorId('');
       }
     } catch (err) {
       console.error('Fetch issue detail error:', err);
@@ -38,21 +42,21 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
     }
   }, [issueId]);
 
-  const fetchWorkers = useCallback(async () => {
+  const fetchContractors = useCallback(async () => {
     try {
-      const data = await api.getWorkers({ limit: 100 });
-      setWorkers(Array.isArray(data) ? data : []);
+      const data = await api.getAdmins({ role: 'contractor', limit: 100 });
+      setContractors(Array.isArray(data) ? data : []);
     } catch (err) {
-      console.error('Failed to fetch workers:', err);
+      console.error('Failed to fetch contractors:', err);
     }
   }, []);
 
   useEffect(() => {
     if (issueId) {
       fetchIssue();
-      fetchWorkers();
+      fetchContractors();
     }
-  }, [issueId, fetchIssue, fetchWorkers]);
+  }, [issueId, fetchIssue, fetchContractors]);
 
   // Clear success message automatically
   useEffect(() => {
@@ -113,26 +117,26 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
     }
   };
 
-  const handleAssignWorker = async () => {
-    if (!selectedWorkerId) {
-      setError('Please select a worker first.');
+  const handleAssignContractor = async () => {
+    if (!selectedContractorId) {
+      setError('Please select a contractor first.');
       return;
     }
     setSaving(true);
     setError(null);
     try {
       const targetId = issue.ticketId || issue._id;
-      const worker = workers.find(w => (w._id === selectedWorkerId || w.workerId === selectedWorkerId));
-      await api.assignWorkerToIssue(targetId, {
-        workerId: selectedWorkerId,
-        workerName: worker?.name || 'Worker',
-        workerContact: worker?.contact || '',
+      const contractor = contractors.find(c => (c._id === selectedContractorId || c.adminId === selectedContractorId));
+      await api.assignContractorToIssue(targetId, {
+        contractorId: selectedContractorId,
+        contractorName: contractor?.name || 'Contractor',
+        contractorContact: contractor?.phone || '',
       });
-      setSuccessMsg(`Worker assigned successfully`);
+      setSuccessMsg(`Contractor assigned successfully`);
       await fetchIssue();
       if (onUpdated) onUpdated();
     } catch (err) {
-      setError(err instanceof AdminApiError ? err.message : 'Failed to assign worker');
+      setError(err instanceof AdminApiError ? err.message : 'Failed to assign contractor');
     } finally {
       setSaving(false);
     }
@@ -153,8 +157,8 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
     });
   };
 
-  const departmentWorkers = issue
-    ? workers.filter(w => w.department === issue.department || !issue.department)
+  const departmentContractors = issue
+    ? contractors.filter(c => c.department === issue.department || !issue.department)
     : [];
 
   if (!issueId) return null;
@@ -388,6 +392,10 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                     <div className="action-buttons-grid">
                       {STATUS_FLOW.map(s => {
                         if (s === issue.status) return null;
+                        
+                        // Contractors can only set In Progress or Resolved
+                        if (isContractor && s !== 'In Progress' && s !== 'Resolved') return null;
+
                         const isSuccess = s === 'Verified/Closed' || s === 'Resolved';
                         return (
                           <button
@@ -406,14 +414,16 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
               </div>
             </section>
 
-            <hr className="section-divider" />
+            {!isContractor && (
+              <>
+                <hr className="section-divider" />
 
-            {/* ── Assignment Hub ── */}
-            <section className="panel-section">
-              <h3 className="section-title">
-                <span className="material-symbols-outlined">engineering</span>
-                Worker Assignment
-              </h3>
+                {/* ── Assignment Hub ── */}
+                <section className="panel-section">
+                  <h3 className="section-title">
+                    <span className="material-symbols-outlined">engineering</span>
+                    Contractor Assignment
+                  </h3>
               <div className="assignment-card">
                 <div className="current-assignee">
                   <span className="label">Currently Assigned:</span>
@@ -429,33 +439,35 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                 <div className="assignment-form">
                   <select
                     className="worker-dropdown"
-                    value={selectedWorkerId}
-                    onChange={(e) => setSelectedWorkerId(e.target.value)}
+                    value={selectedContractorId}
+                    onChange={(e) => setSelectedContractorId(e.target.value)}
                   >
-                    <option value="">-- Select Worker --</option>
-                    {departmentWorkers.length > 0 ? (
-                      <optgroup label={`${issue.department} Workers`}>
-                        {departmentWorkers.map(w => (
-                          <option key={w._id} value={w._id}>{w.name} ({w.status || 'Available'})</option>
+                    <option value="">-- Select Contractor --</option>
+                    {departmentContractors.length > 0 ? (
+                      <optgroup label={`${issue.department} Contractors`}>
+                        {departmentContractors.map(c => (
+                          <option key={c._id} value={c._id}>{c.name} ({c.status || 'Available'})</option>
                         ))}
                       </optgroup>
                     ) : null}
-                    <optgroup label="All Workers">
-                      {workers.map(w => (
-                        <option key={w._id} value={w._id}>{w.name} — {w.department}</option>
+                    <optgroup label="All Contractors">
+                      {contractors.map(c => (
+                        <option key={c._id} value={c._id}>{c.name} — {c.department}</option>
                       ))}
                     </optgroup>
                   </select>
                   <button
                     className="btn-assign"
-                    onClick={handleAssignWorker}
-                    disabled={saving || !selectedWorkerId || selectedWorkerId === issue.assignedWorker?.workerId}
+                    onClick={handleAssignContractor}
+                    disabled={saving || !selectedContractorId || selectedContractorId === issue.assignedWorker?.workerId}
                   >
                     {saving ? 'Assigning...' : 'Assign'}
                   </button>
                 </div>
               </div>
             </section>
+            </>
+            )}
 
             <hr className="section-divider" />
 

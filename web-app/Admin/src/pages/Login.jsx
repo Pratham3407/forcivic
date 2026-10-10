@@ -6,8 +6,7 @@ import './Login.css';
 
 export default function Login() {
   const navigate = useNavigate();
-  const { login, loginWorker, sessionExpired, clearSessionExpired } = useAuth();
-  const [loginType, setLoginType] = useState('admin');
+  const { login, sessionExpired, clearSessionExpired } = useAuth();
   const [userId, setUserId] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -20,9 +19,7 @@ export default function Login() {
     setLoading(true);
 
     try {
-      const result = loginType === 'admin'
-        ? await login(userId, password)
-        : await loginWorker(userId, password);
+      const result = await login(userId, password);
 
       if (result.success) {
         navigate('/', { replace: true });
@@ -83,30 +80,15 @@ export default function Login() {
             <span className="text">Institutional Security Enabled</span>
           </div>
 
-          <div className="role-tabs">
-            <button 
-              className={`role-tab ${loginType === 'admin' ? 'active' : ''}`}
-              onClick={() => setLoginType('admin')}
-            >
-              Admin Login
-            </button>
-            <button 
-              className={`role-tab ${loginType === 'worker' ? 'active' : ''}`}
-              onClick={() => setLoginType('worker')}
-            >
-              Worker Login
-            </button>
-          </div>
-
           <form className="login-form" onSubmit={handleSubmit}>
             <div className="form-group">
               <label htmlFor="userId">
-                <span className="material-symbols-outlined icon">badge</span> {loginType === 'admin' ? 'Email / Admin ID' : 'Worker ID'}
+                <span className="material-symbols-outlined icon">badge</span> ADMIN ID
               </label>
               <input 
                 className="form-control" 
                 id="userId" 
-                placeholder={loginType === 'admin' ? 'e.g. name@forlok.gov.in' : 'e.g. WRK-2026-0001'} 
+                placeholder="e.g. CITY-ADMIN-01" 
                 type="text" 
                 value={userId}
                 onChange={(e) => setUserId(e.target.value)}
@@ -155,18 +137,6 @@ export default function Login() {
             </button>
           </form>
 
-          <div className="divider">
-            <div className="divider-text">
-              <span>External Auth</span>
-            </div>
-          </div>
-
-          <div className="sso-options">
-            <button className="sso-btn">
-              <span className="material-symbols-outlined">account_balance</span>
-              Login with Government ID
-            </button>
-          </div>
         </div>
 
         <footer className="login-footer">

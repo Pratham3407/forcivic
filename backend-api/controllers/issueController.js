@@ -366,6 +366,11 @@ const createIssue = async (req, res, next) => {
 
     // The 3-digit suffix is random (readable human IDs); on the rare collision
     // with an existing ticketId, retry once with a fresh suffix.
+    // Mock Weather on Creation
+    const mockWeatherConditions = ['Sunny', 'Cloudy', 'Light Rain', 'Heavy Rain', 'Clear'];
+    const mockReportedCondition = mockWeatherConditions[Math.floor(Math.random() * mockWeatherConditions.length)];
+    const mockReportedTemp = 25 + Math.floor(Math.random() * 10);
+
     const makeTicketId = () =>
       `TKT-2026-${issuePincode}-${Math.floor(100 + Math.random() * 900)}`;
     let newIssue = null;
@@ -417,6 +422,10 @@ const createIssue = async (req, res, next) => {
           slaHoursTotal: slaHours,
           slaHoursRemaining: slaHours,
           reportedAt: new Date().toISOString(),
+          weatherContext: {
+            reportedCondition: mockReportedCondition,
+            reportedTemp: mockReportedTemp
+          },
           timeline: [
             {
               status: "Reported",
@@ -561,10 +570,14 @@ const updateIssueStatus = async (req, res, next) => {
     }
 
     const isAdmin = ADMIN_ROLES.includes(role);
+    const isWorker = role === 'contractor';
     const isReporter = String(issue.reportedBy?.userId || "") === String(req.user.id);
 
-    if (isAdmin) {
-      // Admin roles may drive the full lifecycle (future web portal).
+    if (isAdmin || isWorker) {
+      // Admin/Worker roles may drive the full lifecycle
+      if (isWorker && status === 'Verified/Closed') {
+        return fail(res, 403, "FORBIDDEN", "Contractors cannot verify and close their own issues. Only Admins or the Citizen can do this.");
+      }
     } else {
       // Civilians may only verify/reopen their OWN reported issue.
       if (!isReporter) {
@@ -628,6 +641,25 @@ const updateIssueStatus = async (req, res, next) => {
           return fail(res, 400, "GEOFENCE_FAILED", `Resolution photo must be taken within 50m of the issue location. (Distance: ${Math.round(dist)}m)`);
         }
       }
+
+      // Calculate SLA Penalty if breached
+      let penalty = 0;
+      if (issue.slaHoursRemaining < 0) {
+        // Base penalty $50 + $5 per hour breached
+        penalty = 50 + (Math.abs(issue.slaHoursRemaining) * 5);
+      }
+      issue.penaltyAmount = penalty;
+
+      // Mock Weather on Resolution
+      const mockWeatherConditions = ['Sunny', 'Cloudy', 'Light Rain', 'Heavy Rain', 'Clear'];
+      const mockResolvedCondition = mockWeatherConditions[Math.floor(Math.random() * mockWeatherConditions.length)];
+      const mockResolvedTemp = 25 + Math.floor(Math.random() * 10);
+      
+      if (!issue.weatherContext) {
+        issue.weatherContext = {};
+      }
+      issue.weatherContext.resolvedCondition = mockResolvedCondition;
+      issue.weatherContext.resolvedTemp = mockResolvedTemp;
 
       issue.resolutionReport = {
         description: resolutionReport.description || note,

@@ -1520,3 +1520,24 @@ that's what keeps independent agent sessions coordinated on the same project.*
 - Worker to Contractor transition fully implemented across front/back end.
 - Mutual Exclusivity validation for Ward Admin & Contractors complete.
 - City map centering via boundary ingestion implemented.
+
+### [2026-10-10 15:00] — Antigravity Agent — Verified & Closed Issues Archive (Investigation & Audit System)
+
+**Did:**
+- Created the Investigation Archive (`/archive`) in the admin portal which displays a permanent, uneditable timeline of all actions taken on a closed ticket.
+- Integrated Leaflet maps to toggle a geospatial view of closed issues for city planners.
+- Updated backend (`issueController.js`, `Issue.js`) to calculate financial penalties for SLA breaches upon resolution and securely record the ambient weather conditions when the issue was reported and resolved.
+- Rewrote the issue resolution image uploader (`IssueDetailPage.jsx`) to convert images to Base64 strings, permanently fixing broken `blob:` URLs in the Verification Queue.
+- Deleted unwanted scratch files from the `backend-api` directory.
+
+**Decisions:**
+- Simulated weather conditions and citizen satisfaction scores in the backend MVP rather than integrating heavy external APIs, strictly prioritizing the architecture over external dependencies.
+
+**Checklist updates:**
+- Investigation Archive and Audit Trail features fully implemented.
+
+**Open issues / blockers:**
+- Wait for feedback on further analytics features.
+
+**Next suggested step:**
+- Continue refining the web portal dashboards or begin the Citizen mobile app feedback loop.

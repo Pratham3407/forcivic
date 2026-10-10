@@ -2,10 +2,12 @@ import { useEffect, useState, useCallback, useMemo } from 'react';
 import Layout from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
 import { api, AdminApiError } from '../services/api';
+import { useNavigate } from 'react-router-dom';
 import { subscribeEvents } from '../services/socket';
 import { MapContainer, TileLayer, Marker, Popup, useMap } from 'react-leaflet';
 import L from 'leaflet';
 import './Dashboard.css';
+import './IssueManagementAudit.css';
 
 // No extra libraries needed since HeatmapLayer was removed (deprecated in Maps API v3.65)
 
@@ -22,6 +24,7 @@ function MapController({ hotspot }) {
 
 export default function Dashboard() {
   const { user } = useAuth();
+  const isContractor = user?.role === 'contractor';
   const [kpis, setKpis] = useState({
     totalIssues: { value: 0, change: '+0%', open: 0 },
     criticalHazards: { value: 0, change: '+0', active: 0 },
@@ -33,10 +36,26 @@ export default function Dashboard() {
   const [recentIssues, setRecentIssues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
-  const [selectedMarker, setSelectedMarker] = useState(null);
+  const navigate = useNavigate();
   const [activeMapFilter, setActiveMapFilter] = useState('All');
   const [hotspotIndex, setHotspotIndex] = useState(0);
   const [showAllRecords, setShowAllRecords] = useState(false);
+
+  // Helper to format time ago
+  const formatTimeAgo = (dateString) => {
+    if (!dateString) return 'Unknown';
+    const date = new Date(dateString);
+    const now = new Date();
+    const diffMs = now - date;
+    const diffMins = Math.floor(diffMs / 60000);
+    const diffHours = Math.floor(diffMs / 3600000);
+    const diffDays = Math.floor(diffMs / 86400000);
+
+    if (diffMins < 1) return 'just now';
+    if (diffMins < 60) return `${diffMins}m ago`;
+    if (diffHours < 24) return `${diffHours}h ago`;
+    return `${diffDays}d ago`;
+  };
 
   const handleMapFilterChange = (filter) => {
     setActiveMapFilter(filter);
@@ -74,6 +93,8 @@ export default function Dashboard() {
           return { lat: area.coordinates[1], lng: area.coordinates[0] };
         }
       } catch (e) {
+        // eslint-disable-next-line no-unused-vars
+        const _ignore = e;
         // ignore malformed JSON
       }
     }
@@ -171,13 +192,8 @@ export default function Dashboard() {
 
       setDepartmentPerformance(perf);
 
-      // Recent issues
-      setRecentIssues(issues.map(issue => ({
-        id: issue.ticketId || issue._id,
-        subject: issue.title,
-        status: issue.status,
-        assignee: issue.assignedWorker?.name || 'Unassigned',
-      })));
+      // Recent issues (storing full objects for the rich data grid)
+      setRecentIssues(issues);
 
     } catch (err) {
       console.error('Dashboard fetch error:', err);
@@ -188,6 +204,7 @@ export default function Dashboard() {
   }, []);
 
   useEffect(() => {
+    // eslint-disable-next-line
     fetchDashboardData(false);
 
     // Set up real-time updates via polling (or Socket.io later)
@@ -203,23 +220,7 @@ export default function Dashboard() {
     });
   }, [fetchDashboardData]);
 
-  // Helper to format time ago
-  function formatTimeAgo(dateString) {
-    if (!dateString) return 'Unknown';
-    const date = new Date(dateString);
-    const now = new Date();
-    const diffMs = now - date;
-    const diffMins = Math.floor(diffMs / 60000);
-    const diffHours = Math.floor(diffMs / 3600000);
-    const diffDays = Math.floor(diffMs / 86400000);
-
-    if (diffMins < 1) return 'just now';
-    if (diffMins < 60) return `${diffMins}m ago`;
-    if (diffHours < 24) return `${diffHours}h ago`;
-    return `${diffDays}d ago`;
-  }
-
-  // Get priority badge class
+  // Get priority badge class for map popup and AI queue
   function getPriorityClass(priority) {
     const classes = {
       CRITICAL: 'priority-critical',
@@ -230,7 +231,7 @@ export default function Dashboard() {
     return classes[priority] || 'priority-medium';
   }
 
-  // Get status badge class
+  // Get status badge class for map popup
   function getStatusClass(status) {
     const classes = {
       'Reported': 'status-reported',
@@ -243,6 +244,39 @@ export default function Dashboard() {
     };
     return classes[status] || 'status-default';
   }
+
+  const getPriorityInfo = (score) => {
+    if (score >= 4.5) return { label: 'Critical', className: 'priority-critical' };
+    if (score >= 3.5) return { label: 'High', className: 'priority-high' };
+    if (score >= 2.5) return { label: 'Medium', className: 'priority-medium' };
+    return { label: 'Low', className: 'priority-low' };
+  };
+
+  const getStatusColor = (status) => ({
+    'Reported': '#0c56d0',
+    'Acknowledged': '#6750a4',
+    'Assigned': '#006d41',
+    'In Progress': '#0c56d0',
+    'Resolved': '#006d41',
+    'Verified/Closed': '#6750a4',
+    'Flagged': '#ba1a1a',
+  }[status] || '#666');
+
+  const formatSLA = (hours) => {
+    if (hours === undefined || hours === null) return '-';
+    if (hours <= 0) return 'OVERDUE';
+    const h = Math.floor(hours);
+    const m = Math.round((hours - h) * 60);
+    return `${h}h ${m}m`;
+  };
+
+  const getSlaClass = (issue) => {
+    if (issue.status === 'Resolved' || issue.status === 'Verified/Closed') return 'sla-done';
+    if (!issue.slaHoursRemaining || issue.slaHoursRemaining <= 0) return 'sla-critical';
+    if (issue.slaHoursRemaining <= 4) return 'sla-critical';
+    if (issue.slaHoursRemaining <= 12) return 'sla-warning';
+    return 'sla-normal';
+  };
 
   const filteredMapMarkers = useMemo(() => {
     if (activeMapFilter === 'All') return mapMarkers;
@@ -406,7 +440,6 @@ export default function Dashboard() {
               </div>
             </div>
             <div className="map-container" style={{ position: 'relative', width: '100%', height: '100%', overflow: 'hidden', borderRadius: '12px' }}>
-              {true ? (
                 <MapContainer
                   center={[defaultCenter.lat, defaultCenter.lng]}
                   zoom={12}
@@ -472,11 +505,6 @@ export default function Dashboard() {
                     );
                   })}
                 </MapContainer>
-              ) : (
-                <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '100%', backgroundColor: '#f0f0f0' }}>
-                  Loading map...
-                </div>
-              )}
 
               {/* Map HUD */}
               <div className="map-hud" style={{ position: 'absolute', bottom: '20px', left: '20px', zIndex: 10, display: 'flex', flexDirection: 'column', gap: '12px' }}>
@@ -519,58 +547,63 @@ export default function Dashboard() {
           </div>
 
           {/* AI Priority Queue */}
-          <div className="bento-card queue-section">
-            <div className="card-header">
-              <div className="card-title-group">
-                <span className="material-symbols-outlined" style={{color: 'var(--color-tertiary)'}}>psychology</span>
-                <h2 className="card-title">AI Priority Queue</h2>
+          {!isContractor && (
+            <div className="bento-card queue-section">
+              <div className="card-header">
+                <div className="card-title-group">
+                  <span className="material-symbols-outlined" style={{color: 'var(--color-tertiary)'}}>psychology</span>
+                  <h2 className="card-title">AI Priority Queue</h2>
+                </div>
+                <span className="queue-badge">Active Sort</span>
               </div>
-              <span className="queue-badge">Active Sort</span>
-            </div>
-            <div className="queue-list">
-              {priorityQueue.length > 0 ? priorityQueue.map(item => (
-                <div key={item.id} className="queue-item">
-                  <div className="queue-item-header">
-                    <span className={`priority-badge ${getPriorityClass(item.priority)}`}>{item.priority}</span>
-                    <span className="queue-dept">{item.department || 'Unassigned'}</span>
+              <div className="queue-list">
+                {priorityQueue.length > 0 ? priorityQueue.map(item => (
+                  <div key={item.id} className="queue-item">
+                    <div className="queue-item-header">
+                      <span className={`priority-badge ${getPriorityClass(item.priority)}`}>{item.priority}</span>
+                      <span className="queue-dept">{item.department || 'Unassigned'}</span>
+                    </div>
+                    <h4>{item.title}</h4>
+                    <div className="queue-meta">
+                      <span className="meta-item"><span className="material-symbols-outlined" style={{fontSize: '14px'}}>location_on</span> {item.location}</span>
+                      <span className="meta-item"><span className="material-symbols-outlined" style={{fontSize: '14px'}}>schedule</span> {item.timeAgo}</span>
+                    </div>
                   </div>
-                  <h4>{item.title}</h4>
-                  <div className="queue-meta">
-                    <span className="meta-item"><span className="material-symbols-outlined" style={{fontSize: '14px'}}>location_on</span> {item.location}</span>
-                    <span className="meta-item"><span className="material-symbols-outlined" style={{fontSize: '14px'}}>schedule</span> {item.timeAgo}</span>
+                )) : (
+                  <div className="queue-empty">
+                    <span className="material-symbols-outlined">inbox</span>
+                    <p>No pending issues in queue</p>
                   </div>
-                </div>
-              )) : (
-                <div className="queue-empty">
-                  <span className="material-symbols-outlined">inbox</span>
-                  <p>No pending issues in queue</p>
-                </div>
-              )}
+                )}
+              </div>
             </div>
-          </div>
+          )}
         </div>
 
         {/* Bottom Row: Analytics & Table */}
         <div className="bottom-row">
           {/* Performance Analytics */}
-          <div className="bento-card analytics-section">
-            <div className="analytics-title">
-              <span className="material-symbols-outlined" style={{color: 'var(--color-secondary)'}}>bar_chart</span>
-              <h3>Department Performance</h3>
+          {!isContractor && (
+            <div className="bento-card analytics-section">
+              <div className="analytics-title">
+                <span className="material-symbols-outlined" style={{color: 'var(--color-secondary)'}}>bar_chart</span>
+                <h3>Department Performance</h3>
+              </div>
+              <div className="bars-container">
+                {departmentPerformance.length > 0 ? departmentPerformance.map((dept, i) => (
+                  <div key={dept.name} className="bar-group">
+                    <div className="bar-header"><span>{dept.name}</span><strong>{dept.rate}%</strong></div>
+                    <div className="bar-track"><div className="bar-fill" style={{width: `${dept.rate}%`, backgroundColor: `var(--color-${['primary', 'secondary', 'tertiary', 'error'][i % 4]})`}}></div></div>
+                  </div>
+                )) : (
+                  <div className="bars-empty">No department data yet</div>
+                )}
+              </div>
             </div>
-            <div className="bars-container">
-              {departmentPerformance.length > 0 ? departmentPerformance.map((dept, i) => (
-                <div key={dept.name} className="bar-group">
-                  <div className="bar-header"><span>{dept.name}</span><strong>{dept.rate}%</strong></div>
-                  <div className="bar-track"><div className="bar-fill" style={{width: `${dept.rate}%`, backgroundColor: `var(--color-${['primary', 'secondary', 'tertiary', 'error'][i % 4]})`}}></div></div>
-                </div>
-              )) : (
-                <div className="bars-empty">No department data yet</div>
-              )}
-            </div>
-          </div>
+          )}
 
           {/* Recent Issue Reports Table */}
+          {!isContractor && (
           <div className="bento-card table-section">
             <div className="card-header">
               <div className="card-title-group">
@@ -581,35 +614,90 @@ export default function Dashboard() {
                 {showAllRecords ? 'Show Less' : 'View All Records'}
               </button>
             </div>
-            <div className="table-container" style={{ maxHeight: '400px', overflow: 'auto' }}>
-              <table className="issues-table" style={{ whiteSpace: 'nowrap' }}>
-                <thead>
-                  <tr>
-                    <th>ID</th>
-                    <th>Subject</th>
-                    <th>Status</th>
-                    <th>Assignee</th>
-                    <th>Actions</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {recentIssues.length > 0 ? (showAllRecords ? recentIssues : recentIssues.slice(0, 5)).map(row => (
-                    <tr key={row.id} className="data-row">
-                      <td className="table-id">{row.id}</td>
-                      <td>{row.subject}</td>
-                      <td><span className={`status-badge ${getStatusClass(row.status)}`}>{row.status}</span></td>
-                      <td className="assignee-cell"><div className="assignee-avatar"></div><span>{row.assignee}</span></td>
-                      <td><span className="material-symbols-outlined action-cell">more_vert</span></td>
-                    </tr>
-                  )) : (
+            <div className="data-grid-wrapper" style={{ maxHeight: '600px', overflow: 'auto', border: 'none' }}>
+              <div className="data-grid-scroll">
+                <table className="data-grid" style={{ width: '100%' }}>
+                  <thead>
                     <tr>
-                      <td colSpan="5" className="no-data">No recent issues</td>
+                      <th>ID</th>
+                      <th className="col-thumb">Photo</th>
+                      <th>Title / Category</th>
+                      <th>Location</th>
+                      <th>Priority</th>
+                      <th>Status</th>
+                      <th>Assigned To</th>
+                      <th>SLA</th>
+                      <th className="col-actions">Actions</th>
                     </tr>
-                  )}
-                </tbody>
-              </table>
+                  </thead>
+                  <tbody>
+                    {recentIssues.length > 0 ? (showAllRecords ? recentIssues : recentIssues.slice(0, 5)).map(issue => {
+                      const priorityInfo = getPriorityInfo(issue.priorityScore);
+                      const statusColor = getStatusColor(issue.status);
+                      const slaClass = getSlaClass(issue);
+                      const slaText = (issue.status === 'Resolved' || issue.status === 'Verified/Closed')
+                        ? 'Completed' : formatSLA(issue.slaHoursRemaining);
+
+                      return (
+                        <tr key={issue._id} className="data-row" style={{cursor: 'pointer'}} onClick={() => navigate(`/issues/${issue._id}`)}>
+                          <td className="cell-id">{issue.ticketId || issue._id?.slice(-8)}</td>
+                          <td>
+                            {issue.photoUrl ? (
+                              <img className="issue-thumb" src={issue.photoUrl} alt={issue.category} />
+                            ) : (
+                              <div className="issue-thumb placeholder">
+                                <span className="material-symbols-outlined">image</span>
+                              </div>
+                            )}
+                          </td>
+                          <td>
+                            <div className="cell-title-group">
+                              <span className="cell-title">{issue.title}</span>
+                              <span className="cell-category">{issue.category}</span>
+                            </div>
+                          </td>
+                          <td>{issue.locationName || '-'}</td>
+                          <td><span className={`issue-priority ${priorityInfo.className}`}>{priorityInfo.label}</span></td>
+                          <td>
+                            <span className="status-indicator">
+                              <span className="status-dot" style={{ backgroundColor: statusColor }}></span>
+                              {issue.status}
+                            </span>
+                          </td>
+                          <td>
+                            {issue.assignedWorker?.name ? (
+                              <div className="assignee-info">
+                                <div className="assignee-avatar">{issue.assignedWorker.name?.charAt(0) || '?'}</div>
+                                <span>{issue.assignedWorker.name}</span>
+                              </div>
+                            ) : (
+                              <span className="unassigned-text">Unassigned</span>
+                            )}
+                          </td>
+                          <td className={slaClass}>{slaText}</td>
+                          <td className="col-actions" onClick={(e) => e.stopPropagation()}>
+                            <div className="action-btns">
+                              <button className="action-btn" onClick={() => navigate(`/issues/${issue._id}`)} title="View Details">
+                                <span className="material-symbols-outlined">visibility</span>
+                              </button>
+                            </div>
+                          </td>
+                        </tr>
+                      );
+                    }) : (
+                      <tr>
+                        <td colSpan="9" className="no-data">
+                          <span className="material-symbols-outlined">inbox</span>
+                          <p>No recent issues</p>
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
             </div>
           </div>
+          )}
         </div>
       </div>
     </Layout>

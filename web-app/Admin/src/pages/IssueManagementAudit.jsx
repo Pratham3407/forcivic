@@ -1,6 +1,7 @@
 import { useEffect, useState, useCallback, useMemo } from 'react';
 import Layout from '../components/Layout';
-import IssueDetailPanel from '../components/IssueDetailPanel';
+import { useNavigate } from 'react-router-dom';
+import { useAuth } from '../context/AuthContext';
 import { api, AdminApiError } from '../services/api';
 import './IssueManagementAudit.css';
 
@@ -10,7 +11,10 @@ export default function IssueManagementAudit() {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
   const [totalCount, setTotalCount] = useState(0);
-  const [selectedIssueId, setSelectedIssueId] = useState(null);
+
+  const navigate = useNavigate();
+  const { user } = useAuth();
+  const isContractor = user?.role === 'contractor';
 
   // Filters
   const [activeTab, setActiveTab] = useState('all'); // 'all', 'government', 'contractor'
@@ -175,7 +179,7 @@ export default function IssueManagementAudit() {
         <div className="issues-header">
           <div>
             <h1 className="page-title">Issue Management</h1>
-            <p className="page-subtitle">Manage and monitor city infrastructure requests across all wards.</p>
+            <p className="page-subtitle">{isContractor ? 'Manage and update your assigned tasks.' : 'Manage and monitor city infrastructure requests across all wards.'}</p>
           </div>
           <div className="header-actions">
             <button className="btn-outline" onClick={fetchIssues}>
@@ -195,23 +199,25 @@ export default function IssueManagementAudit() {
         )}
 
         {/* ── Gov vs Contractor Tabs ── */}
-        <div className="role-tabs" style={{ display: 'flex', gap: '10px', marginBottom: '20px', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
-          <button 
-            className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`}
-            onClick={() => setActiveTab('all')}
-            style={{ padding: '8px 16px', background: activeTab === 'all' ? '#e0f2fe' : 'transparent', color: activeTab === 'all' ? '#0369a1' : '#64748b', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer' }}
-          >All Issues</button>
-          <button 
-            className={`tab-btn ${activeTab === 'government' ? 'active' : ''}`}
-            onClick={() => setActiveTab('government')}
-            style={{ padding: '8px 16px', background: activeTab === 'government' ? '#f0fdf4' : 'transparent', color: activeTab === 'government' ? '#15803d' : '#64748b', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', gap: '5px', alignItems: 'center' }}
-          ><span className="material-symbols-outlined" style={{ fontSize: '18px' }}>account_balance</span> Government (Ward Admins)</button>
-          <button 
-            className={`tab-btn ${activeTab === 'contractor' ? 'active' : ''}`}
-            onClick={() => setActiveTab('contractor')}
-            style={{ padding: '8px 16px', background: activeTab === 'contractor' ? '#fef3c7' : 'transparent', color: activeTab === 'contractor' ? '#b45309' : '#64748b', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', gap: '5px', alignItems: 'center' }}
-          ><span className="material-symbols-outlined" style={{ fontSize: '18px' }}>engineering</span> Contractors (Workers)</button>
-        </div>
+        {!isContractor && (
+          <div className="role-tabs" style={{ display: 'flex', gap: '10px', marginBottom: '20px', borderBottom: '1px solid #e2e8f0', paddingBottom: '10px' }}>
+            <button 
+              className={`tab-btn ${activeTab === 'all' ? 'active' : ''}`}
+              onClick={() => setActiveTab('all')}
+              style={{ padding: '8px 16px', background: activeTab === 'all' ? '#e0f2fe' : 'transparent', color: activeTab === 'all' ? '#0369a1' : '#64748b', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer' }}
+            >All Issues</button>
+            <button 
+              className={`tab-btn ${activeTab === 'government' ? 'active' : ''}`}
+              onClick={() => setActiveTab('government')}
+              style={{ padding: '8px 16px', background: activeTab === 'government' ? '#f0fdf4' : 'transparent', color: activeTab === 'government' ? '#15803d' : '#64748b', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', gap: '5px', alignItems: 'center' }}
+            ><span className="material-symbols-outlined" style={{ fontSize: '18px' }}>account_balance</span> Government (Ward Admins)</button>
+            <button 
+              className={`tab-btn ${activeTab === 'contractor' ? 'active' : ''}`}
+              onClick={() => setActiveTab('contractor')}
+              style={{ padding: '8px 16px', background: activeTab === 'contractor' ? '#fef3c7' : 'transparent', color: activeTab === 'contractor' ? '#b45309' : '#64748b', border: 'none', borderRadius: '4px', fontWeight: 'bold', cursor: 'pointer', display: 'flex', gap: '5px', alignItems: 'center' }}
+            ><span className="material-symbols-outlined" style={{ fontSize: '18px' }}>engineering</span> Contractors (Workers)</button>
+          </div>
+        )}
 
         {/* ── Filters ── */}
         <div className="filters-panel">
@@ -229,13 +235,15 @@ export default function IssueManagementAudit() {
                 />
               </div>
             </div>
-            <div className="filter-group">
-              <label className="filter-label">Department</label>
-              <select className="filter-select" value={filters.department} onChange={(e) => handleFilterChange('department', e.target.value)}>
-                <option value="">All Departments</option>
-                {departments.map(d => <option key={d} value={d}>{d}</option>)}
-              </select>
-            </div>
+            {!isContractor && (
+              <div className="filter-group">
+                <label className="filter-label">Department</label>
+                <select className="filter-select" value={filters.department} onChange={(e) => handleFilterChange('department', e.target.value)}>
+                  <option value="">All Departments</option>
+                  {departments.map(d => <option key={d} value={d}>{d}</option>)}
+                </select>
+              </div>
+            )}
             <div className="filter-group">
               <label className="filter-label">Status</label>
               <select className="filter-select" value={filters.status} onChange={(e) => handleFilterChange('status', e.target.value)}>
@@ -285,7 +293,7 @@ export default function IssueManagementAudit() {
                     <tr
                       key={issue._id}
                       className="data-row"
-                      onClick={() => openIssuePanel(issue._id)}
+                      onClick={() => navigate(`/issues/${issue._id}`)}
                     >
                       <td className="cell-id">{issue.ticketId || issue._id?.slice(-8)}</td>
                       <td>
@@ -324,10 +332,10 @@ export default function IssueManagementAudit() {
                       <td className={slaClass}>{slaText}</td>
                       <td className="col-actions" onClick={(e) => e.stopPropagation()}>
                         <div className="action-btns">
-                          <button className="action-btn" onClick={() => openIssuePanel(issue._id)} title="View Details">
+                          <button className="action-btn" onClick={() => navigate(`/issues/${issue._id}`)} title="View Details">
                             <span className="material-symbols-outlined">visibility</span>
                           </button>
-                          <button className="action-btn" onClick={() => openIssuePanel(issue._id)} title="Edit Issue">
+                          <button className="action-btn" onClick={() => navigate(`/issues/${issue._id}`)} title="Edit Issue">
                             <span className="material-symbols-outlined">edit</span>
                           </button>
                         </div>
@@ -379,15 +387,6 @@ export default function IssueManagementAudit() {
             </div>
           </div>
         </div>
-
-        {/* ── Slide-out Issue Detail Panel ── */}
-        {selectedIssueId && (
-          <IssueDetailPanel
-            issueId={selectedIssueId}
-            onClose={() => setSelectedIssueId(null)}
-            onUpdated={fetchIssues}
-          />
-        )}
       </div>
     </Layout>
   );

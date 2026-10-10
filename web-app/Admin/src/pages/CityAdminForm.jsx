@@ -393,14 +393,21 @@ export default function CityAdminForm() {
                   const reader = new FileReader();
                   reader.onload = (event) => {
                     try {
-                      const json = JSON.parse(event.target.result);
-                      // Extract geometry if it's a FeatureCollection or Feature
-                      let geom = json;
-                      if (json.type === 'FeatureCollection' && json.features.length > 0) {
-                        geom = json.features[0].geometry;
-                      } else if (json.type === 'Feature') {
-                        geom = json.geometry;
+                      const geojson = JSON.parse(event.target.result);
+                      let features = geojson.features || (geojson.type === 'Feature' ? [geojson] : []);
+                      
+                      if (geojson.type === 'GeometryCollection') {
+                        features = geojson.geometries.map(geom => ({ type: 'Feature', geometry: geom }));
+                      } else if (['Polygon', 'MultiPolygon'].includes(geojson.type)) {
+                        features = [{ type: 'Feature', geometry: geojson }];
                       }
+
+                      if (features.length === 0) {
+                        alert("No valid Polygon features found in GeoJSON");
+                        return;
+                      }
+                      
+                      const geom = features[0].geometry;
                       
                       if (geom.type === 'Polygon' || geom.type === 'MultiPolygon') {
                         setFormData(prev => ({ ...prev, assignedArea: JSON.stringify(geom) }));

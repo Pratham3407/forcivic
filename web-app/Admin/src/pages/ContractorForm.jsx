@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Layout from '../components/Layout';
+import { useAuth } from '../context/AuthContext';
 import { api, AdminApiError } from '../services/api';
 import './ContractorForm.css';
 
@@ -9,11 +10,15 @@ export default function ContractorForm() {
   const { id } = useParams();
   const isEditMode = Boolean(id);
 
-  const [loading, setLoading] = useState(isEditMode);
+  const { user } = useAuth();
+  const isCityAdmin = user?.role === 'city_admin' || user?.role === 'super_admin';
+
+  const [loading, setLoading] = useState(isEditMode || isCityAdmin);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [zones, setZones] = useState([]);
 
   const [formData, setFormData] = useState(() => {
     const defaultPassword = isEditMode ? '' : Math.random().toString(36).slice(-8) + '!';
@@ -29,6 +34,7 @@ export default function ContractorForm() {
       assignedArea: '',
       photoUrl: '',
       status: 'active',
+      zoneId: '',
     };
   });
 
@@ -40,14 +46,22 @@ export default function ContractorForm() {
   useEffect(() => {
     const fetchInitialData = async () => {
       try {
-        const allContractors = await api.getContractors();
+        let allContractors = [];
+        if (isEditMode) {
+          allContractors = await api.getAdmins({ role: 'contractor' });
+        }
+
+        if (isCityAdmin) {
+          const fetchedZones = await api.getAdmins({ role: 'district_admin' });
+          setZones(fetchedZones || []);
+        }
 
         if (isEditMode) {
-          const contractor = allContractors.find(w => w._id === id) || await api.getContractorById(id);
+          const contractor = allContractors.find(w => w._id === id) || await api.getAdminById(id);
           if (!contractor) throw new Error("Contractor not found");
           
           setFormData({
-            contractorId: contractor.contractorId || '',
+            contractorId: contractor.adminId || '',
             name: contractor.name || '',
             contact: contractor.contact || '',
             department: contractor.department || 'Sanitation',
@@ -58,6 +72,7 @@ export default function ContractorForm() {
             assignedArea: contractor.assignedArea || '',
             photoUrl: contractor.photoUrl || '',
             status: contractor.status || 'active',
+            zoneId: contractor.zoneId || '',
           });
         }
       } catch (err) {
@@ -91,11 +106,16 @@ export default function ContractorForm() {
       }
 
       if (isEditMode) {
-        await api.updateContractor(id, payload);
+        await api.updateAdmin(id, payload);
       } else {
-        await api.createContractor(payload);
+        await api.createAdmin({ 
+          ...payload, 
+          adminId: payload.contractorId,
+          role: 'contractor',
+          email: `${payload.contractorId.toLowerCase()}@contractor.forcivic.gov.in` 
+        });
       }
-      navigate('/workforce');
+      navigate('/contractors');
     } catch (err) {
       alert(err instanceof AdminApiError ? err.message : `Failed to ${isEditMode ? 'update' : 'create'} Contractor`);
     } finally {
@@ -182,6 +202,18 @@ export default function ContractorForm() {
               <label>Contact Number *</label>
               <input required type="text" name="contact" value={formData.contact} onChange={handleInputChange} placeholder="+91 98765 43210" />
             </div>
+
+            {isCityAdmin && (
+              <div className="form-group">
+                <label>Assign to Zone *</label>
+                <select required name="zoneId" value={formData.zoneId} onChange={handleInputChange} className="form-select">
+                  <option value="">-- Select a Zone --</option>
+                  {zones.map(z => (
+                    <option key={z.zoneId || z._id} value={z.zoneId || z._id}>{z.name}</option>
+                  ))}
+                </select>
+              </div>
+            )}
             
             <div className="form-group">
               <label>Department *</label>

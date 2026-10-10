@@ -153,3 +153,9 @@ Chosen to match your existing MERN background so you can move fast during the ha
 - **Mutual Exclusivity Enforcement**: Implemented strict backend validations to ensure a Contractor and a Ward Admin (Government) cannot be concurrently assigned to the same department within the same geographic zone, preventing jurisdictional collisions.
 - **Admin Dashboard UI Overhaul**: Replaced all Worker-centric components in the web portal with dedicated ContractorOperations interfaces for Zone Admins to seamlessly recruit, manage, and dispatch contractors.
 - **Dynamic KPI & Map Scoping**: Upgraded the City Admin dashboard to automatically ingest official City GeoJSON boundaries on login, perfectly centering the live map. Ensured the 3 primary KPI metrics dynamically filter to display only statistics relevant to the authenticated City Admin's jurisdiction.
+
+**Verified & Closed Issues Archive (Investigation & Audit System)**
+- **Immutable Chain of Custody**: Created the Investigation Archive (`/archive`) which displays a permanent, uneditable timeline of all actions taken on a closed ticket.
+- **Geospatial Hotspot Mapping**: Integrated Leaflet maps to toggle a geospatial view of closed issues, helping city planners visually identify areas with high structural failure rates.
+- **SLA Penalty Tracking & Weather Context**: Backend now calculates financial penalties for SLA breaches upon resolution and securely records the ambient weather conditions when the issue was reported and resolved.
+- **Data Integrity Fix**: Rewrote the issue resolution image uploader to convert images to Base64 strings, permanently fixing broken `blob:` URLs in the Verification Queue.

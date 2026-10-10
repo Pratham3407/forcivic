@@ -55,8 +55,6 @@ function scopeFilterQuery(user) {
     case ROLES.WARD_ADMIN:
       return user.wardId ? { wardId: user.wardId } : {};
     case ROLES.CONTRACTOR:
-      if (user.wardId) return { wardId: user.wardId };
-      if (user.zoneId) return { zoneId: user.zoneId };
       return { 'assignedWorker.workerId': user.id };
     default:
       return {};

@@ -111,8 +111,8 @@ export default function VerificationQueue() {
           <div className="verification-grid">
             {issues.map(issue => {
               const id = issue.ticketId || issue._id;
-              const beforePhoto = issue.media?.photos?.[0] || 'https://via.placeholder.com/400x300?text=No+Before+Photo';
-              const afterPhoto = issue.resolutionPhotoUrl || 'https://via.placeholder.com/400x300?text=No+After+Photo';
+              const beforePhoto = issue.photoUrl || 'https://via.placeholder.com/400x300?text=No+Before+Photo';
+              const afterPhoto = issue.resolutionReport?.afterPhotoUrl || 'https://via.placeholder.com/400x300?text=No+After+Photo';
               
               return (
                 <div key={id} className="verification-card">

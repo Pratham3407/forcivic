@@ -224,6 +224,62 @@ export default function ZoneAdminForm() {
     }
   };
 
+  const fileInputRef = useRef(null);
+
+  const handleGeoJsonUpload = (e) => {
+    const file = e.target.files[0];
+    if (!file) return;
+
+    const reader = new FileReader();
+    reader.onload = (event) => {
+      try {
+        const geojson = JSON.parse(event.target.result);
+        let features = geojson.features || (geojson.type === 'Feature' ? [geojson] : []);
+        
+        // If it's a raw geometry or GeometryCollection
+        if (geojson.type === 'GeometryCollection') {
+          features = geojson.geometries.map(geom => ({ type: 'Feature', geometry: geom }));
+        } else if (['Polygon', 'MultiPolygon'].includes(geojson.type)) {
+          features = [{ type: 'Feature', geometry: geojson }];
+        }
+
+        if (features.length === 0) {
+          throw new Error("No valid Polygon features found in GeoJSON");
+        }
+
+        if (features.length > 5) {
+          alert("Warning: GeoJSON contains more than 5 zones. Only the first 5 will be imported.");
+          features = features.slice(0, 5);
+        }
+
+        setNumZones(features.length);
+        
+        const forms = [];
+        const slices = [];
+        
+        features.forEach((feature, i) => {
+          slices.push(feature.geometry);
+          forms.push({
+            id: i,
+            adminId: 'ZONE-' + Math.floor(1000 + Math.random() * 9000) + '-' + i,
+            name: feature.properties?.name || feature.properties?.Name || `Zone ${i+1} Admin`,
+            email: `zone${i+1}@forcivic.gov.in`,
+            password: '',
+            assignedArea: JSON.stringify(feature.geometry),
+            phone: '',
+          });
+        });
+
+        setAutoZones(slices);
+        setMultiForms(forms);
+      } catch (err) {
+        alert("Invalid GeoJSON file: " + err.message);
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = null;
+  };
+
   const handleSaveBatch = async (e) => {
     e.preventDefault();
     if (!selectedCityId) {
@@ -361,9 +417,21 @@ export default function ZoneAdminForm() {
                 <select value={numZones} onChange={handleNumZonesChange} className="filter-select">
                   {[1,2,3,4,5].map(n => <option key={n} value={n}>{n} Zone{n > 1 ? 's' : ''}</option>)}
                 </select>
-                <button type="button" onClick={handleAutoDivide} className="btn-upload-photo" style={{ marginTop: '10px', display: 'flex', justifyContent: 'center', backgroundColor: 'var(--color-primary)', color: 'white' }}>
-                  <span className="material-symbols-outlined">auto_fix_high</span> Auto-Divide Map Now
-                </button>
+                <div style={{ display: 'flex', gap: '10px', marginTop: '10px' }}>
+                  <button type="button" onClick={handleAutoDivide} className="btn-upload-photo" style={{ flex: 1, display: 'flex', justifyContent: 'center', backgroundColor: 'var(--color-primary)', color: 'white' }}>
+                    <span className="material-symbols-outlined">auto_fix_high</span> Auto-Divide Map
+                  </button>
+                  <button type="button" onClick={() => fileInputRef.current.click()} className="btn-upload-photo" style={{ flex: 1, display: 'flex', justifyContent: 'center', backgroundColor: '#33b5e5', color: 'white' }}>
+                    <span className="material-symbols-outlined">upload_file</span> Upload GeoJSON
+                  </button>
+                  <input
+                    type="file"
+                    accept=".json,.geojson"
+                    ref={fileInputRef}
+                    style={{ display: 'none' }}
+                    onChange={handleGeoJsonUpload}
+                  />
+                </div>
               </div>
             )}
 
@@ -373,6 +441,10 @@ export default function ZoneAdminForm() {
                   <div key={idx} className="zone-subform" style={{ padding: '15px', border: `2px solid ${mapColors[idx]}`, borderRadius: '8px' }}>
                     <h3 style={{ color: mapColors[idx], marginTop: 0 }}>Zone {idx + 1} Profile</h3>
                     
+                    <div className="form-group">
+                      <label>Admin ID</label>
+                      <input type="text" value={form.adminId} readOnly className="readonly-input" style={{ backgroundColor: '#f5f7fa', color: '#888' }} />
+                    </div>
                     <div className="form-group">
                       <label>Name</label>
                       <input type="text" value={form.name} onChange={(e) => handleMultiInputChange(idx, 'name', e.target.value)} required />
@@ -388,7 +460,7 @@ export default function ZoneAdminForm() {
                     
                     {form.assignedArea && (
                       <div className="geofence-status success" style={{ padding: '5px', fontSize: '12px', marginTop: '10px' }}>
-                        <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>check_circle</span> Boundary mathematically generated
+                        <span className="material-symbols-outlined" style={{ fontSize: '14px' }}>check_circle</span> Boundary imported/generated successfully
                       </div>
                     )}
                   </div>
