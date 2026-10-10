@@ -22,6 +22,7 @@ export default function IssueDetailPage() {
   
   const { user } = useAuth();
   const isContractor = user?.role === 'contractor';
+  const canUpdateStatus = user?.role === 'contractor' || user?.role === 'district_admin';
   
   // Resolution Modal State
   const [showResolveModal, setShowResolveModal] = useState(false);
@@ -242,40 +243,39 @@ export default function IssueDetailPage() {
               </div>
 
               {/* Status Update Actions */}
-              <div className="status-actions">
-                <textarea
-                  className="note-input"
-                  placeholder="Optional note for status update..."
-                  value={statusNote}
-                  onChange={(e) => setStatusNote(e.target.value)}
-                  rows={2}
-                />
-                <div className="action-buttons-grid">
-                  {STATUS_FLOW.map(s => {
-                    // Logic fix: Allow Contractor to rollback to In Progress if currently Resolved
-                    if (s === issue.status) return null;
-                    
-                    if (isContractor) {
-                      // Contractors can only access In Progress and Resolved
-                      if (s !== 'In Progress' && s !== 'Resolved') return null;
-                      // If Verified/Closed, contractor can't do anything
-                      if (issue.status === 'Verified/Closed') return null;
-                    }
+              {canUpdateStatus && (
+                <div className="status-actions">
+                  <textarea
+                    className="note-input"
+                    placeholder="Optional note for status update..."
+                    value={statusNote}
+                    onChange={(e) => setStatusNote(e.target.value)}
+                    rows={2}
+                  />
+                  <div className="action-buttons-grid">
+                    {STATUS_FLOW.map(s => {
+                      if (s === issue.status) return null;
+                      
+                      if (isContractor) {
+                        if (s !== 'In Progress' && s !== 'Resolved') return null;
+                        if (issue.status === 'Verified/Closed') return null;
+                      }
 
-                    const isSuccess = s === 'Verified/Closed' || s === 'Resolved';
-                    return (
-                      <button
-                        key={s}
-                        className={`btn-status ${isSuccess ? 'btn-success' : 'btn-primary'}`}
-                        onClick={() => handleStatusChange(s)}
-                        disabled={saving}
-                      >
-                        {saving ? 'Updating...' : `Set ${s}`}
-                      </button>
-                    );
-                  })}
+                      const isSuccess = s === 'Verified/Closed' || s === 'Resolved';
+                      return (
+                        <button
+                          key={s}
+                          className={`btn-status ${isSuccess ? 'btn-success' : 'btn-primary'}`}
+                          onClick={() => handleStatusChange(s)}
+                          disabled={saving}
+                        >
+                          {saving ? 'Updating...' : `Set ${s}`}
+                        </button>
+                      );
+                    })}
+                  </div>
                 </div>
-              </div>
+              )}
             </div>
 
             {/* Resolution Report */}
@@ -300,20 +300,32 @@ export default function IssueDetailPage() {
                   </div>
                   <div className="photo-box">
                     <span className="label text-success">After (Resolved)</span>
-                    <img src={issue.resolutionReport.afterPhotoUrl} alt="After" className="evidence-img success-border" />
+                    <img src={issue.resolutionReport.afterPhotoUrl?.startsWith('blob:') ? issue.resolutionReport.afterPhotoUrl : (issue.resolutionReport.afterPhotoUrl || issue.resolutionPhotoUrl)} alt="After" className="evidence-img success-border" style={{objectFit: 'contain'}} />
                   </div>
                 </div>
               </div>
             )}
 
             {/* Original Evidence */}
-            {!issue.resolutionReport && issue.photoUrl && (
+            {!issue.resolutionReport && (issue.photoUrl || (issue.media && issue.media.length > 0)) && (
               <div className="card-section">
                 <h3 className="section-title">
                   <span className="material-symbols-outlined">image</span>
                   Photo Evidence
                 </h3>
-                <img src={issue.photoUrl} alt="Issue evidence" className="evidence-img-large" />
+                <div style={{ display: 'flex', gap: '16px', overflowX: 'auto', paddingBottom: '8px' }}>
+                  {issue.media && issue.media.length > 0 ? (
+                    issue.media.map((m, i) => (
+                      m.type === 'video' ? (
+                        <video key={i} src={m.url} controls className="evidence-img-large" style={{maxHeight: '300px', objectFit: 'contain'}} />
+                      ) : (
+                        <img key={i} src={m.url} alt="Issue evidence" className="evidence-img-large" style={{maxHeight: '300px', objectFit: 'contain'}} />
+                      )
+                    ))
+                  ) : (
+                    <img src={issue.photoUrl} alt="Issue evidence" className="evidence-img-large" style={{maxHeight: '300px', objectFit: 'contain'}} />
+                  )}
+                </div>
               </div>
             )}
             
@@ -380,31 +392,33 @@ export default function IssueDetailPage() {
                   </div>
                 </div>
 
-                <div className="assignment-form mt-3">
-                  <select
-                    className="form-select"
-                    value={selectedContractorId}
-                    onChange={(e) => setSelectedContractorId(e.target.value)}
-                  >
-                    <option value="">-- Select Contractor --</option>
-                    {departmentContractors.length > 0 ? (
-                      <optgroup label={`${issue.department} Contractors`}>
-                        {departmentContractors.map(c => (
-                          <option key={c._id} value={c._id}>{c.name}</option>
-                        ))}
-                      </optgroup>
-                    ) : (
-                      <option disabled>No contractors in this department</option>
-                    )}
-                  </select>
-                  <button 
-                    className="btn-primary mt-2 w-100" 
-                    onClick={handleAssignContractor} 
-                    disabled={saving || !selectedContractorId}
-                  >
-                    {saving ? 'Assigning...' : 'Assign Contractor'}
-                  </button>
-                </div>
+                {!issue.assignedWorker?.name && (
+                  <div className="assignment-form mt-3">
+                    <select
+                      className="form-select"
+                      value={selectedContractorId}
+                      onChange={(e) => setSelectedContractorId(e.target.value)}
+                    >
+                      <option value="">-- Select Contractor --</option>
+                      {departmentContractors.length > 0 ? (
+                        <optgroup label={`${issue.department} Contractors`}>
+                          {departmentContractors.map(c => (
+                            <option key={c._id} value={c._id}>{c.name}</option>
+                          ))}
+                        </optgroup>
+                      ) : (
+                        <option disabled>No contractors in this department</option>
+                      )}
+                    </select>
+                    <button 
+                      className="btn-primary mt-2 w-100" 
+                      onClick={handleAssignContractor} 
+                      disabled={saving || !selectedContractorId}
+                    >
+                      {saving ? 'Assigning...' : 'Assign Contractor'}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
             

@@ -57,6 +57,13 @@ export default function Dashboard() {
     return `${diffDays}d ago`;
   };
 
+  const getGreeting = () => {
+    const hour = new Date().getHours();
+    if (hour < 12) return 'Good Morning';
+    if (hour < 17) return 'Good Afternoon';
+    return 'Good Evening';
+  };
+
   const handleMapFilterChange = (filter) => {
     setActiveMapFilter(filter);
     setHotspotIndex(0);
@@ -388,6 +395,29 @@ export default function Dashboard() {
             <button className="retry-btn" onClick={fetchDashboardData}>Retry</button>
           </div>
         )}
+
+        {/* Greeting Section */}
+        <div className="dashboard-greeting" style={{ marginBottom: '8px', paddingLeft: '8px' }}>
+          <h1 style={{ 
+            fontSize: '32px', 
+            fontWeight: '800', 
+            color: '#0f172a', 
+            marginBottom: '8px', 
+            fontFamily: "'Outfit', sans-serif",
+            letterSpacing: '-0.02em'
+          }}>
+            {getGreeting()}, <span style={{ color: 'var(--color-primary)' }}>{user?.name || 'Innovator'}</span>!
+          </h1>
+          <p style={{ 
+            fontSize: '16px', 
+            color: '#64748b', 
+            margin: 0, 
+            fontFamily: "'Inter', sans-serif",
+            fontWeight: '500'
+          }}>
+            Welcome back to the Admin Panel. Your Admin ID is: <span style={{ color: '#0f172a', fontWeight: '700' }}>{user?.ticketId || user?._id || 'Unknown'}</span>
+          </p>
+        </div>
 
         {/* Top Row: KPI Cards */}
         <div className="kpi-grid" style={{ gridTemplateColumns: 'repeat(3, 1fr)' }}>

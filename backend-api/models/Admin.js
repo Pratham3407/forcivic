@@ -22,6 +22,7 @@ const AdminSchema = new mongoose.Schema(
     stateCode: { type: String, uppercase: true, trim: true, default: '' },
     cityId: { type: mongoose.Schema.Types.ObjectId, ref: 'City', default: null },
     zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'Zone', default: null },
+    zoneIds: [{ type: mongoose.Schema.Types.ObjectId, ref: 'Zone' }],
     wardId: { type: mongoose.Schema.Types.ObjectId, ref: 'Ward', default: null },
     // Account lifecycle: a deactivated admin's tokens are instantly refused and
     // their scope bubbles one tier up (see cron/slaChecker + issueController).
@@ -33,6 +34,7 @@ const AdminSchema = new mongoose.Schema(
     address: { type: String, trim: true },
     aadharNumber: { type: String, trim: true },
     designation: { type: String, trim: true },
+    avatarUrl: { type: String, trim: true },
   },
   { timestamps: true }
 );

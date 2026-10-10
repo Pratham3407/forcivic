@@ -77,7 +77,7 @@ export default function WardAdminForm() {
             password: '',
             confirmPassword: '',
             phone: admin.phone || '',
-            photoUrl: admin.profilePhoto || '',
+            photoUrl: admin.avatarUrl || admin.profilePhoto || admin.photoUrl || '',
             department: admin.department || 'Electricity',
             cityId: admin.cityId || '',
             wardName: admin.wardName || '',
@@ -130,7 +130,7 @@ export default function WardAdminForm() {
         ...formData,
         cityId: selectedCity || formData.cityId,
         role: 'ward_admin',
-        profilePhoto: formData.photoUrl
+        avatarUrl: formData.photoUrl
       };
       
       if (!isEditMode) {
@@ -204,8 +204,11 @@ export default function WardAdminForm() {
                 </div>
                 <input type="file" id="photo-upload-input" accept="image/*" onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
-                    const url = URL.createObjectURL(e.target.files[0]);
-                    setFormData(prev => ({ ...prev, photoUrl: url }));
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                      setFormData(prev => ({ ...prev, photoUrl: reader.result }));
+                    };
+                    reader.readAsDataURL(e.target.files[0]);
                   }
                 }} style={{ display: 'none' }} />
                 <label htmlFor="photo-upload-input" className="btn-upload-photo">

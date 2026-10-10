@@ -49,7 +49,7 @@ export default function IssueManagementAudit() {
 
   // ─── Client-side filtering ───
   useEffect(() => {
-    let result = [...issues];
+    let result = [...issues].filter(issue => issue.status !== 'Verified/Closed');
 
     if (filters.search) {
       const s = filters.search.toLowerCase();

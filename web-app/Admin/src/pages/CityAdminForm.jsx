@@ -184,7 +184,7 @@ export default function CityAdminForm() {
             assignedArea: admin.assignedArea || '',
             cityId: mappedCityId,
             phone: admin.phone || '',
-            photoUrl: admin.profilePhoto || '',
+            photoUrl: admin.avatarUrl || admin.profilePhoto || admin.photoUrl || '',
           });
         }
       } catch (err) {
@@ -214,10 +214,10 @@ export default function CityAdminForm() {
         ...formData,
         role: 'city_admin',
         department: 'City Administration',
-        profilePhoto: formData.photoUrl
+        avatarUrl: formData.photoUrl
       };
       
-      if (!isEditMode) {
+      if (selectedState) {
         payload.stateCode = selectedState;
       }
       
@@ -289,8 +289,11 @@ export default function CityAdminForm() {
                 </div>
                 <input type="file" id="photo-upload-input" accept="image/*" onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
-                    const url = URL.createObjectURL(e.target.files[0]);
-                    setFormData(prev => ({ ...prev, photoUrl: url }));
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                      setFormData(prev => ({ ...prev, photoUrl: reader.result }));
+                    };
+                    reader.readAsDataURL(e.target.files[0]);
                   }
                 }} style={{ display: 'none' }} />
                 <label htmlFor="photo-upload-input" className="btn-upload-photo">
@@ -334,8 +337,6 @@ export default function CityAdminForm() {
                     setFormData(prev => ({ ...prev, cityId: '' }));
                   }} 
                   className="filter-select"
-                  disabled={isEditMode}
-                  title={isEditMode ? "State cannot be modified once City Admin profile is created" : ""}
                 >
                   <option value="">-- Select State --</option>
                   {states.map(s => <option key={s} value={s}>{s}</option>)}
@@ -347,8 +348,8 @@ export default function CityAdminForm() {
               <label>Assign to City *</label>
               <select name="cityId" value={formData.cityId} onChange={(e) => {
                 handleInputChange(e);
-                if (!isEditMode && e.target.value) fetchCityBoundary(e.target.value, selectedState);
-              }} required className="filter-select" disabled={!selectedState || isEditMode}>
+                if (e.target.value) fetchCityBoundary(e.target.value, selectedState);
+              }} required className="filter-select">
                 <option value="">Select City</option>
                 {cities.map(c => (
                   <option key={c} value={c}>{c}</option>

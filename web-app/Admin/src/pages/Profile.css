@@ -9,7 +9,7 @@
   justify-content: center;
   align-items: center;
   height: 50vh;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   color: var(--color-on-surface-variant);
 }
 
@@ -34,7 +34,7 @@
 }
 
 .profile-title-group h2 {
-  font-family: 'Public Sans', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 24px;
   font-weight: 700;
   color: var(--color-on-surface);
@@ -46,7 +46,7 @@
   color: var(--color-on-primary-container);
   padding: 6px 16px;
   border-radius: 16px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 13px;
   font-weight: 600;
 }
@@ -55,15 +55,15 @@
   background-color: var(--color-surface);
   border-radius: 16px;
   padding: 32px;
-  box-shadow: 0 4px 20px rgba(0,0,0,0.05);
+  box-shadow: var(--shadow-sm);
   border: 1px solid var(--color-outline-variant);
 }
 
 .alert {
   padding: 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   margin-bottom: 24px;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   display: flex;
   flex-direction: column;
@@ -95,23 +95,23 @@
 .pending-changes-list {
   margin: 8px 0 0 24px;
   padding: 0;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 12px;
 }
 
 .form-section {
-  margin-bottom: 32px;
+  margin-bottom: 24px;
 }
 
 .form-section h3 {
-  font-family: 'Public Sans', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 18px;
   color: var(--color-on-surface);
   margin: 0 0 8px 0;
 }
 
 .section-desc {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 13px;
   color: var(--color-on-surface-variant);
   margin: 0 0 20px 0;
@@ -120,7 +120,7 @@
 .form-grid {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 20px;
+  gap: 16px;
 }
 
 .form-group {
@@ -134,7 +134,7 @@
 }
 
 .form-group label {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 13px;
   font-weight: 600;
   color: var(--color-on-surface);
@@ -142,11 +142,11 @@
 
 .form-group input,
 .form-group textarea {
-  padding: 12px 16px;
-  border-radius: 8px;
+  padding: 10px 14px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--color-outline);
   background-color: var(--color-surface);
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: var(--color-on-surface);
   transition: all 0.2s;
@@ -156,7 +156,7 @@
 .form-group textarea:focus {
   outline: none;
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(0, 92, 230, 0.1);
+  box-shadow: var(--shadow-sm);
 }
 
 .readonly-input {
@@ -164,7 +164,7 @@
   color: var(--color-on-surface-variant) !important;
   border-color: var(--color-outline-variant) !important;
   cursor: not-allowed;
-  font-family: 'JetBrains Mono', monospace !important;
+  font-family: var(--font-family-sans);
 }
 
 .form-actions {
@@ -180,8 +180,8 @@
   color: var(--color-on-primary);
   padding: 12px 24px;
   border: none;
-  border-radius: 8px;
-  font-family: 'Inter', sans-serif;
+  border-radius: var(--radius-md);
+  font-family: var(--font-family-sans);
   font-size: 14px;
   font-weight: 600;
   cursor: pointer;

@@ -58,7 +58,7 @@
 }
 
 .panel-title {
-  font-family: 'Public Sans', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 24px;
   font-weight: 700;
   color: var(--color-on-surface);
@@ -66,7 +66,7 @@
 }
 
 .panel-subtitle {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: var(--color-primary);
   font-weight: 600;
@@ -82,7 +82,7 @@
   background: none;
   border: 1px solid var(--color-outline-variant);
   padding: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   cursor: pointer;
   color: var(--color-on-surface-variant);
   display: flex;
@@ -159,7 +159,7 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  font-family: 'Public Sans', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 18px;
   font-weight: 600;
   color: var(--color-on-surface);
@@ -182,10 +182,10 @@
 .profile-avatar {
   width: 64px;
   height: 64px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   background-color: var(--color-primary-container);
   color: var(--color-on-primary-container);
-  font-family: 'Public Sans', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 28px;
   font-weight: bold;
   display: flex;
@@ -200,14 +200,14 @@
 }
 .profile-name {
   margin: 0;
-  font-family: 'Public Sans', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 22px;
   font-weight: 700;
   color: var(--color-on-surface);
 }
 .profile-dept {
   margin: 0;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: var(--color-outline);
 }
@@ -219,7 +219,7 @@
   gap: 16px;
   background: var(--color-surface);
   padding: 16px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   border: 1px solid var(--color-outline-variant);
 }
 
@@ -233,7 +233,7 @@
 }
 
 .form-group label {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
   text-transform: uppercase;
   color: var(--color-outline);
@@ -244,7 +244,7 @@
   padding: 10px;
   border: 1px solid var(--color-outline-variant);
   border-radius: 6px;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   background-color: var(--color-background);
   color: var(--color-on-surface);
@@ -253,7 +253,7 @@
 }
 
 .edit-input.name-input {
-  font-family: 'Public Sans', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 20px;
   font-weight: 600;
   padding: 8px;
@@ -275,7 +275,7 @@
   padding: 10px 16px;
   background: none;
   border: 1px solid var(--color-outline-variant);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--color-on-surface-variant);
   font-weight: 600;
   cursor: pointer;
@@ -285,7 +285,7 @@
   padding: 10px 24px;
   background-color: var(--color-primary);
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   color: var(--color-on-primary);
   font-weight: 600;
   cursor: pointer;
@@ -314,7 +314,7 @@
 }
 
 .detail-item .label {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
   text-transform: uppercase;
   color: var(--color-outline);
@@ -322,7 +322,7 @@
 }
 
 .detail-item .value {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: var(--color-on-surface);
 }
@@ -363,7 +363,7 @@
   display: flex;
   justify-content: space-between;
   margin-bottom: 8px;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 13px;
   color: var(--color-on-surface-variant);
 }
@@ -402,7 +402,7 @@
 }
 
 .assignment-id {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 13px;
   font-weight: bold;
   color: var(--color-primary);
@@ -418,7 +418,7 @@
 
 .assignment-title {
   margin: 0;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   font-weight: 500;
   color: var(--color-on-surface);
@@ -468,7 +468,7 @@
 
 .panel-alert {
   padding: 12px;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-size: 14px;
   font-weight: 500;
 }

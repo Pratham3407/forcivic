@@ -175,13 +175,13 @@ export default function ContractorOperations() {
 
                     <div style={{ display: 'flex', gap: '8px' }}>
                       <button 
-                        className="btn-assign"
+                        className="contractor-action-btn"
                         onClick={() => setSelectedContractorId(w._id)}
                       >
                         View Details
                       </button>
                       <button 
-                        className="btn-assign"
+                        className="contractor-action-btn"
                         style={{ backgroundColor: 'var(--color-surface-container-high)', color: 'var(--color-on-surface)' }}
                         onClick={() => navigate(`/contractors/edit/${w._id}`)}
                       >

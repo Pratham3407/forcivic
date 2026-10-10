@@ -18,8 +18,8 @@
   border: 1px solid var(--color-outline);
   color: var(--color-on-surface);
   padding: 10px 20px;
-  border-radius: 8px;
-  font-family: 'Inter', sans-serif;
+  border-radius: var(--radius-md);
+  font-family: var(--font-family-sans);
   font-weight: 500;
   cursor: pointer;
   transition: all 0.2s;
@@ -37,7 +37,7 @@
   border: 1px solid var(--color-outline-variant);
   border-radius: 24px;
   padding: 40px;
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.04), 0 2px 8px rgba(0, 0, 0, 0.02);
+  box-shadow: var(--shadow-sm);
 }
 
 @media (max-width: 768px) {
@@ -69,7 +69,7 @@
 .form-group input {
   padding: 12px 16px;
   border: 1px solid var(--color-outline-variant);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   background-color: var(--color-surface);
   color: var(--color-on-surface);
   font-family: inherit;
@@ -82,7 +82,7 @@
 .form-group input:focus {
   outline: none;
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(var(--color-primary-rgb), 0.1);
+  box-shadow: var(--shadow-sm);
 }
 
 .form-group input:hover:not(:disabled):not([readonly]) {
@@ -90,7 +90,7 @@
 }
 
 .section-title {
-  font-family: 'Public Sans', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 18px;
   margin: 0;
   color: var(--color-on-surface);
@@ -156,8 +156,8 @@ input:disabled {
   color: var(--color-on-surface);
   border: 1px solid var(--color-outline-variant);
   padding: 8px 16px;
-  border-radius: 8px;
-  font-family: 'Inter', sans-serif;
+  border-radius: var(--radius-md);
+  font-family: var(--font-family-sans);
   font-weight: 500;
   font-size: 14px;
   cursor: pointer;
@@ -192,7 +192,7 @@ input:disabled {
 .map-container-wrapper {
   flex: 1;
   min-height: 650px;
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   border: 1px solid var(--color-outline);
   z-index: 1;
@@ -229,13 +229,13 @@ input:disabled {
   color: white;
   border: none;
   padding: 14px 28px;
-  border-radius: 8px;
-  font-family: 'Inter', sans-serif;
+  border-radius: var(--radius-md);
+  font-family: var(--font-family-sans);
   font-size: 15px;
   font-weight: 600;
   cursor: pointer;
   transition: all 0.2s;
-  box-shadow: 0 4px 12px rgba(var(--color-primary-rgb), 0.2);
+  box-shadow: var(--shadow-sm);
 }
 
 .btn-save-large:hover {

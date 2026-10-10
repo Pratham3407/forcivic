@@ -19,6 +19,12 @@ export default function ContractorForm() {
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [zones, setZones] = useState([]);
+  
+  const defaultState = (user?.stateCode?.toUpperCase() === 'GJ' ? 'Gujarat' : user?.stateCode) || 'Gujarat';
+  const [selectedState, setSelectedState] = useState(defaultState);
+  const [selectedCity, setSelectedCity] = useState(user?.cityId || '');
+  const [states, setStates] = useState([]);
+  const [cities, setCities] = useState([]);
 
   const [formData, setFormData] = useState(() => {
     const defaultPassword = isEditMode ? '' : Math.random().toString(36).slice(-8) + '!';
@@ -34,7 +40,7 @@ export default function ContractorForm() {
       assignedArea: '',
       photoUrl: '',
       status: 'active',
-      zoneId: '',
+      zoneIds: [],
     };
   });
 
@@ -51,10 +57,16 @@ export default function ContractorForm() {
           allContractors = await api.getAdmins({ role: 'contractor' });
         }
 
-        if (isCityAdmin) {
-          const fetchedZones = await api.getAdmins({ role: 'district_admin' });
-          setZones(fetchedZones || []);
+        const stateData = await api.getStates();
+        if (stateData && stateData.states) setStates(stateData.states);
+
+        if (selectedState) {
+          const cData = await api.getCities(selectedState);
+          if (cData && cData.cities) setCities(cData.cities);
         }
+
+        const fetchedZones = await api.getAdmins({ role: 'district_admin' });
+        setZones(fetchedZones || []);
 
         if (isEditMode) {
           const contractor = allContractors.find(w => w._id === id) || await api.getAdminById(id);
@@ -70,9 +82,9 @@ export default function ContractorForm() {
             password: '',
             confirmPassword: '',
             assignedArea: contractor.assignedArea || '',
-            photoUrl: contractor.photoUrl || '',
+            photoUrl: contractor.photoUrl || contractor.avatarUrl || '',
             status: contractor.status || 'active',
-            zoneId: contractor.zoneId || '',
+            zoneIds: contractor.zoneIds || (contractor.zoneId ? [contractor.zoneId] : []),
           });
         }
       } catch (err) {
@@ -83,7 +95,7 @@ export default function ContractorForm() {
     };
 
     fetchInitialData();
-  }, [id, isEditMode]);
+  }, [id, isEditMode, selectedState]);
 
   const handleInputChange = (e) => {
     const { name, value } = e.target;
@@ -98,7 +110,11 @@ export default function ContractorForm() {
     }
     setSaving(true);
     try {
-      const payload = { ...formData };
+      const payload = { 
+        ...formData, 
+        avatarUrl: formData.photoUrl,
+        cityId: selectedCity || undefined
+      };
       
       if (isEditMode && !formData.password) {
         delete payload.password;
@@ -143,7 +159,7 @@ export default function ContractorForm() {
             <p className="page-subtitle">Configure contractor credentials and define their geographic sub-zone.</p>
           </div>
           <div className="header-actions">
-            <button className="btn-cancel-header" onClick={() => navigate('/workforce')}>
+            <button className="btn-cancel-header" onClick={() => navigate('/contractors')}>
               Cancel
             </button>
           </div>
@@ -173,8 +189,11 @@ export default function ContractorForm() {
                 </div>
                 <input type="file" id="photo-upload-input" accept="image/*" onChange={(e) => {
                   if (e.target.files && e.target.files[0]) {
-                    const url = URL.createObjectURL(e.target.files[0]);
-                    setFormData(prev => ({ ...prev, photoUrl: url }));
+                    const reader = new FileReader();
+                    reader.onloadend = () => {
+                      setFormData(prev => ({ ...prev, photoUrl: reader.result }));
+                    };
+                    reader.readAsDataURL(e.target.files[0]);
                   }
                 }} style={{ display: 'none' }} />
                 <label htmlFor="photo-upload-input" className="btn-upload-photo">
@@ -203,17 +222,65 @@ export default function ContractorForm() {
               <input required type="text" name="contact" value={formData.contact} onChange={handleInputChange} placeholder="+91 98765 43210" />
             </div>
 
-            {isCityAdmin && (
-              <div className="form-group">
-                <label>Assign to Zone *</label>
-                <select required name="zoneId" value={formData.zoneId} onChange={handleInputChange} className="form-select">
-                  <option value="">-- Select a Zone --</option>
-                  {zones.map(z => (
-                    <option key={z.zoneId || z._id} value={z.zoneId || z._id}>{z.name}</option>
-                  ))}
+            <div className="form-group" style={{ display: 'flex', gap: '15px' }}>
+              <div style={{ flex: 1 }}>
+                <label>Country *</label>
+                <input type="text" value="India" readOnly className="readonly-input" />
+              </div>
+              <div style={{ flex: 1 }}>
+                <label>State *</label>
+                <select 
+                  required 
+                  value={selectedState} 
+                  onChange={(e) => {
+                    setSelectedState(e.target.value);
+                    setSelectedCity('');
+                  }} 
+                  className="form-select"
+                  disabled={isEditMode || isCityAdmin}
+                >
+                  <option value="">-- Select State --</option>
+                  {states.map(s => <option key={s} value={s}>{s}</option>)}
                 </select>
               </div>
-            )}
+            </div>
+
+            <div className="form-group">
+              <label>City Filter *</label>
+              <select 
+                required 
+                value={selectedCity} 
+                onChange={(e) => setSelectedCity(e.target.value)} 
+                className="form-select" 
+                disabled={!selectedState || isEditMode || (isCityAdmin && Boolean(user?.cityId))}
+              >
+                <option value="">-- Select City --</option>
+                {cities.map(c => <option key={c} value={c}>{c}</option>)}
+              </select>
+            </div>
+
+            <div className="form-group">
+              <label>Assign to Zones *</label>
+              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px', padding: '10px', border: '1px solid var(--color-outline)', borderRadius: 'var(--radius-md)' }}>
+                {zones.filter(z => selectedCity ? z.cityId === selectedCity || z.cityId?.name === selectedCity : true).map(z => (
+                  <label key={z.zoneId || z._id} style={{ display: 'flex', alignItems: 'center', gap: '8px', cursor: 'pointer' }}>
+                    <input 
+                      type="checkbox" 
+                      checked={formData.zoneIds.includes(z.zoneId || z._id)}
+                      onChange={(e) => {
+                        const id = z.zoneId || z._id;
+                        if (e.target.checked) {
+                          setFormData(prev => ({ ...prev, zoneIds: [...prev.zoneIds, id] }));
+                        } else {
+                          setFormData(prev => ({ ...prev, zoneIds: prev.zoneIds.filter(zid => zid !== id) }));
+                        }
+                      }}
+                    />
+                    {z.name}
+                  </label>
+                ))}
+              </div>
+            </div>
             
             <div className="form-group">
               <label>Department *</label>

@@ -18,7 +18,7 @@
   border: 1px solid var(--color-outline-variant);
   border-radius: 16px;
   overflow: hidden;
-  box-shadow: 0 2px 8px rgba(0,0,0,0.04);
+  box-shadow: var(--shadow-sm);
 }
 
 .admin-table {
@@ -30,7 +30,7 @@
 .admin-table th {
   background-color: var(--color-surface-container-lowest);
   padding: 16px;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 12px;
   font-weight: 600;
   text-transform: uppercase;
@@ -41,7 +41,7 @@
 .admin-table td {
   padding: 16px;
   border-bottom: 1px solid var(--color-outline-variant);
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: var(--color-on-surface);
   vertical-align: middle;
@@ -52,7 +52,7 @@
   flex-direction: column;
   gap: 4px;
 }
-.admin-name { font-weight: 600; font-family: 'Public Sans', sans-serif; }
+.admin-name { font-weight: 600; font-family: var(--font-family-sans); }
 .admin-email { font-size: 12px; color: var(--color-on-surface-variant); }
 .admin-phone { font-size: 12px; color: var(--color-outline); }
 
@@ -105,7 +105,7 @@
   width: 100%;
   max-width: 500px;
   max-height: 90vh;
-  box-shadow: 0 12px 32px rgba(0,0,0,0.2);
+  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -118,7 +118,7 @@
   justify-content: space-between;
   align-items: center;
 }
-.modal-header h2 { margin: 0; font-family: 'Public Sans', sans-serif; font-size: 20px; }
+.modal-header h2 { margin: 0; font-family: var(--font-family-sans); font-size: 20px; }
 .modal-close { background: none; border: none; cursor: pointer; color: var(--color-on-surface-variant); }
 
 .modal-form {
@@ -135,7 +135,7 @@
   gap: 6px;
 }
 .form-group label {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 13px;
   font-weight: 500;
   color: var(--color-on-surface);
@@ -143,14 +143,14 @@
 .form-group input {
   padding: 10px 12px;
   border: 1px solid var(--color-outline);
-  border-radius: 8px;
-  font-family: 'Inter', sans-serif;
+  border-radius: var(--radius-md);
+  font-family: var(--font-family-sans);
   font-size: 14px;
 }
 .form-group input:focus {
   outline: none;
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 3px rgba(0, 109, 65, 0.1);
+  box-shadow: var(--shadow-sm);
 }
 
 .modal-actions {
@@ -165,7 +165,7 @@
   background-color: var(--color-primary);
   color: var(--color-on-primary);
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   font-weight: 600;
   cursor: pointer;
 }

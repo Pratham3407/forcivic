@@ -39,7 +39,7 @@ const getProfile = async (req, res, next) => {
 // @access  Private
 const updateProfile = async (req, res, next) => {
   try {
-    const { name, phone, contact, address, aadharNumber, designation } = req.body;
+    const { name, phone, contact, address, aadharNumber, designation, stateCode, cityId, avatarUrl } = req.body;
     
     // Normalize phone/contact depending on if it's admin or worker
     const requestedChanges = {};
@@ -49,6 +49,9 @@ const updateProfile = async (req, res, next) => {
     if (address) requestedChanges.address = address;
     if (aadharNumber) requestedChanges.aadharNumber = aadharNumber;
     if (designation && req.user.role !== 'civilian') requestedChanges.designation = designation;
+    if (stateCode) requestedChanges.stateCode = stateCode;
+    if (cityId) requestedChanges.cityId = cityId;
+    if (avatarUrl) requestedChanges.avatarUrl = avatarUrl;
 
     if (Object.keys(requestedChanges).length === 0) {
       return res.status(400).json({ success: false, message: 'No valid fields provided for update' });

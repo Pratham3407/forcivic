@@ -16,7 +16,7 @@
 }
 
 .page-title {
-  font-family: 'Public Sans', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 28px;
   font-weight: 600;
   color: var(--color-on-surface);
@@ -24,7 +24,7 @@
 }
 
 .page-subtitle {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: var(--color-on-surface-variant);
   margin: 0;
@@ -42,8 +42,8 @@
   background-color: var(--color-surface);
   border: 1px solid var(--color-outline-variant);
   padding: 8px 16px;
-  border-radius: 8px;
-  font-family: 'Inter', sans-serif;
+  border-radius: var(--radius-md);
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: var(--color-on-surface);
   cursor: pointer;
@@ -62,8 +62,8 @@
   padding: 12px 16px;
   background: var(--color-error-container);
   color: var(--color-on-error-container);
-  border-radius: 8px;
-  font-family: 'Inter', sans-serif;
+  border-radius: var(--radius-md);
+  font-family: var(--font-family-sans);
   font-size: 14px;
 }
 
@@ -82,13 +82,13 @@
 .filters-panel {
   background: var(--color-surface);
   border: 1px solid var(--color-outline-variant);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   padding: 16px;
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
   gap: 24px;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  box-shadow: var(--shadow-sm);
 }
 
 .filters-grid {
@@ -106,7 +106,7 @@
 }
 
 .filter-label {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 10px;
   color: var(--color-outline);
   text-transform: uppercase;
@@ -132,8 +132,8 @@
   padding: 8px 12px 8px 36px;
   background-color: var(--color-background);
   border: 1px solid var(--color-outline-variant);
-  border-radius: 8px;
-  font-family: 'Inter', sans-serif;
+  border-radius: var(--radius-md);
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: var(--color-on-surface);
   outline: none;
@@ -142,15 +142,15 @@
 
 .filter-search:focus {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px rgba(0, 61, 155, 0.15);
+  box-shadow: var(--shadow-sm);
 }
 
 .filter-select {
   background-color: var(--color-background);
   border: 1px solid var(--color-outline-variant);
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   padding: 8px 12px;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: var(--color-on-surface);
   outline: none;
@@ -159,7 +159,7 @@
 
 .filter-select:focus {
   border-color: var(--color-primary);
-  box-shadow: 0 0 0 2px rgba(0, 61, 155, 0.15);
+  box-shadow: var(--shadow-sm);
 }
 
 .filter-actions {
@@ -172,11 +172,11 @@
   background: none;
   border: none;
   color: var(--color-primary);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 12px;
   padding: 8px 16px;
   cursor: pointer;
-  border-radius: 8px;
+  border-radius: var(--radius-md);
   transition: background-color 0.2s;
 }
 
@@ -188,9 +188,9 @@
 .data-grid-wrapper {
   background: var(--color-surface);
   border: 1px solid var(--color-outline-variant);
-  border-radius: 12px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
-  box-shadow: 0 1px 3px rgba(0,0,0,0.04);
+  box-shadow: var(--shadow-sm);
   display: flex;
   flex-direction: column;
 }
@@ -221,7 +221,7 @@
 
 .data-grid th {
   padding: 12px 16px;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 11px;
   font-weight: 500;
   color: var(--color-on-surface-variant);
@@ -232,7 +232,7 @@
 
 .data-grid td {
   padding: 12px 16px;
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 14px;
   color: var(--color-on-surface);
   border-bottom: 1px solid var(--color-outline-variant);
@@ -252,7 +252,7 @@
 .col-actions { text-align: right; }
 
 .cell-id {
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 12px;
   font-weight: bold;
   color: var(--color-primary);
@@ -370,24 +370,24 @@
 
 .sla-critical {
   color: var(--color-error);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-weight: 600;
   font-size: 13px;
 }
 .sla-warning {
   color: #b5651d;
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-weight: 500;
   font-size: 13px;
 }
 .sla-normal {
   color: var(--color-on-surface-variant);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-size: 13px;
 }
 .sla-done {
   color: var(--color-secondary);
-  font-family: 'JetBrains Mono', monospace;
+  font-family: var(--font-family-sans);
   font-weight: 500;
   font-size: 13px;
 }
@@ -451,7 +451,7 @@
 }
 
 .pagination-info {
-  font-family: 'Inter', sans-serif;
+  font-family: var(--font-family-sans);
   font-size: 12px;
   color: var(--color-on-surface-variant);
 }

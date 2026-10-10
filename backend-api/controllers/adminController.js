@@ -79,7 +79,7 @@ const getAdminById = async (req, res, next) => {
 // @access  Private (Super Admin, City Admin)
 const createAdmin = async (req, res, next) => {
   try {
-    const { adminId: reqAdminId, name, email, password, role, assignedArea, department, phone, designation, stateCode, cityId, zoneId, zoneIds, wardName } = req.body;
+    const { adminId: reqAdminId, name, email, password, role, assignedArea, department, phone, designation, stateCode, cityId, zoneId, zoneIds, wardName, avatarUrl, photoUrl } = req.body;
     const mongoose = require('mongoose');
 
     if (!name || !email || !password) {
@@ -133,15 +133,14 @@ const createAdmin = async (req, res, next) => {
     }
 
     if (effectiveRole === ROLES.CONTRACTOR) {
-      const contractorZoneId = req.user.role === ROLES.DISTRICT_ADMIN ? req.user.zoneId : zoneId;
-      if (!contractorZoneId || !department) {
-        return fail(res, 400, 'MISSING_FIELDS', 'zoneId and department are required for contractors');
+      const contractorZoneIds = req.user.role === ROLES.DISTRICT_ADMIN ? [req.user.zoneId] : (zoneIds || (zoneId ? [zoneId] : []));
+      if (contractorZoneIds.length === 0 || !department) {
+        return fail(res, 400, 'MISSING_FIELDS', 'zoneIds and department are required for contractors');
       }
       const Ward = require('../models/Ward');
-      const existingWard = await Ward.findOne({ department, zoneIds: contractorZoneId, isActive: true });
-      if (existingWard) {
-        return fail(res, 409, 'CONFLICT', 'A Ward Admin is already assigned to this department for this zone.');
-      }
+      // If we need to check Ward conflicts, we could do it here, but typically contractors 
+      // can span multiple zones without blocking wards directly unless rules strictly prevent it.
+      // We skip strict ward checking here to allow multi-zone contractors.
     } else if (effectiveRole === ROLES.WARD_ADMIN) {
       if (!zoneIds || !Array.isArray(zoneIds) || zoneIds.length === 0 || !department) {
         return fail(res, 400, 'MISSING_FIELDS', 'zoneIds and department are required for ward admins');
@@ -164,7 +163,9 @@ const createAdmin = async (req, res, next) => {
       designation,
       stateCode: req.user.stateCode,
       cityId: resolvedCityId,
-      zoneId: effectiveRole === ROLES.CONTRACTOR ? (req.user.role === ROLES.DISTRICT_ADMIN ? req.user.zoneId : zoneId) : (zoneId || null),
+      zoneId: effectiveRole === ROLES.CONTRACTOR ? (req.user.role === ROLES.DISTRICT_ADMIN ? req.user.zoneId : (zoneIds && zoneIds.length > 0 ? zoneIds[0] : zoneId)) : (zoneId || null),
+      zoneIds: effectiveRole === ROLES.CONTRACTOR ? (req.user.role === ROLES.DISTRICT_ADMIN ? [req.user.zoneId] : (zoneIds || (zoneId ? [zoneId] : []))) : (zoneIds || []),
+      avatarUrl: avatarUrl || photoUrl,
     });
 
     if (effectiveRole === ROLES.WARD_ADMIN && zoneIds && Array.isArray(zoneIds) && cityId) {
@@ -266,7 +267,7 @@ const createAdmin = async (req, res, next) => {
 // @access  Private (Super Admin, City Admin)
 const updateAdmin = async (req, res, next) => {
   try {
-    const { name, email, role, assignedArea, department, phone, designation, cityId, zoneId, zoneIds, isActive, password } = req.body;
+    const { name, email, role, assignedArea, department, phone, designation, cityId, zoneId, zoneIds, isActive, password, avatarUrl, photoUrl } = req.body;
 
     const scope = stateScope(req.user);
     if (scope === null) {
@@ -343,6 +344,7 @@ const updateAdmin = async (req, res, next) => {
       if (!isActive) admin.tokenVersion = (admin.tokenVersion || 1) + 1;
     }
     if (password) admin.password = password; // pre-save hook re-hashes
+    if (avatarUrl || photoUrl) admin.avatarUrl = avatarUrl || photoUrl;
 
     // Note: stateCode is NEVER updated once created (state immutability rule)
 

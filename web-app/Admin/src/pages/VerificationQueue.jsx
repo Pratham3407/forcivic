@@ -1,9 +1,12 @@
 import { useState, useEffect } from 'react';
+import { useAuth } from '../context/AuthContext';
 import Layout from '../components/Layout';
 import { api, AdminApiError } from '../services/api';
 import './VerificationQueue.css';
 
 export default function VerificationQueue() {
+  const { user } = useAuth();
+  const canApprove = user?.role === 'district_admin';
   const [issues, setIssues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -111,8 +114,9 @@ export default function VerificationQueue() {
           <div className="verification-grid">
             {issues.map(issue => {
               const id = issue.ticketId || issue._id;
-              const beforePhoto = issue.photoUrl || 'https://via.placeholder.com/400x300?text=No+Before+Photo';
-              const afterPhoto = issue.resolutionReport?.afterPhotoUrl || 'https://via.placeholder.com/400x300?text=No+After+Photo';
+              const beforePhoto = issue.photoUrl || (issue.media && issue.media.length > 0 ? issue.media[0].url : 'https://via.placeholder.com/400x300?text=No+Before+Photo');
+              const rawAfter = issue.resolutionReport?.afterPhotoUrl;
+              const afterPhoto = rawAfter?.startsWith('blob:') ? rawAfter : (rawAfter || issue.resolutionPhotoUrl || 'https://via.placeholder.com/400x300?text=No+After+Photo');
               
               return (
                 <div key={id} className="verification-card">
@@ -146,45 +150,52 @@ export default function VerificationQueue() {
                     </div>
                   </div>
 
-                  {rejectingId === id ? (
-                    <div className="rework-form">
-                      <label>Reason for Rework:</label>
-                      <textarea 
-                        value={reworkNote}
-                        onChange={(e) => setReworkNote(e.target.value)}
-                        placeholder="Explain what needs to be fixed..."
-                        rows="2"
-                        className="rework-input"
-                      />
-                      <div className="rework-actions">
-                        <button className="btn-cancel" onClick={() => setRejectingId(null)}>Cancel</button>
+                  {canApprove ? (
+                    rejectingId === id ? (
+                      <div className="rework-form">
+                        <label>Reason for Rework:</label>
+                        <textarea 
+                          value={reworkNote}
+                          onChange={(e) => setReworkNote(e.target.value)}
+                          placeholder="Explain what needs to be fixed..."
+                          rows="2"
+                          className="rework-input"
+                        />
+                        <div className="rework-actions">
+                          <button className="btn-cancel" onClick={() => setRejectingId(null)}>Cancel</button>
+                          <button 
+                            className="btn-submit-rework" 
+                            onClick={() => handleReject(id)}
+                            disabled={processingId === id}
+                          >
+                            {processingId === id ? 'Processing...' : 'Send to Rework'}
+                          </button>
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="card-actions">
                         <button 
-                          className="btn-submit-rework" 
-                          onClick={() => handleReject(id)}
+                          className="btn-reject" 
+                          onClick={() => { setRejectingId(id); setReworkNote(''); }}
                           disabled={processingId === id}
                         >
-                          {processingId === id ? 'Processing...' : 'Send to Rework'}
+                          <span className="material-symbols-outlined">close</span>
+                          Reject & Rework
+                        </button>
+                        <button 
+                          className="btn-approve" 
+                          onClick={() => handleApprove(id)}
+                          disabled={processingId === id}
+                        >
+                          <span className="material-symbols-outlined">check</span>
+                          {processingId === id ? 'Approving...' : 'Approve & Close'}
                         </button>
                       </div>
-                    </div>
+                    )
                   ) : (
-                    <div className="card-actions">
-                      <button 
-                        className="btn-reject" 
-                        onClick={() => { setRejectingId(id); setReworkNote(''); }}
-                        disabled={processingId === id}
-                      >
-                        <span className="material-symbols-outlined">close</span>
-                        Reject & Rework
-                      </button>
-                      <button 
-                        className="btn-approve" 
-                        onClick={() => handleApprove(id)}
-                        disabled={processingId === id}
-                      >
-                        <span className="material-symbols-outlined">check</span>
-                        {processingId === id ? 'Approving...' : 'Approve & Close'}
-                      </button>
+                    <div className="pending-zone-admin-badge" style={{ padding: '16px', textAlign: 'center', backgroundColor: '#f1f5f9', borderRadius: '8px', color: '#64748b', fontWeight: '500' }}>
+                      <span className="material-symbols-outlined" style={{ verticalAlign: 'middle', marginRight: '8px', fontSize: '20px' }}>hourglass_empty</span>
+                      Pending Zone Admin Approval
                     </div>
                   )}
                 </div>

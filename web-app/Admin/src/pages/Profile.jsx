@@ -17,6 +17,9 @@ export default function Profile() {
     address: '',
     aadharNumber: '',
     designation: '',
+    stateCode: '',
+    assignedArea: '',
+    avatarUrl: '',
   });
 
   const currentUser = api.getAdmin();
@@ -39,6 +42,9 @@ export default function Profile() {
         address: res.data.address || '',
         aadharNumber: res.data.aadharNumber || '',
         designation: res.data.designation || res.data.department || '',
+        stateCode: res.data.stateCode || '',
+        assignedArea: res.data.assignedArea || '',
+        avatarUrl: res.data.avatarUrl || '',
       });
     } catch (err) {
       setError('Failed to load profile data.');
@@ -50,6 +56,17 @@ export default function Profile() {
   const handleChange = (e) => {
     const { name, value } = e.target;
     setFormData(prev => ({ ...prev, [name]: value }));
+  };
+
+  const handlePhotoUpload = (e) => {
+    const file = e.target.files[0];
+    if (file) {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        setFormData(prev => ({ ...prev, avatarUrl: reader.result }));
+      };
+      reader.readAsDataURL(file);
+    }
   };
 
   const handleSubmit = async (e) => {
@@ -139,6 +156,20 @@ export default function Profile() {
             </div>
           )}
 
+          <div className="profile-avatar-section" style={{ display: 'flex', alignItems: 'center', gap: '24px', marginBottom: '32px' }}>
+            <div className="avatar-preview" style={{ width: '100px', height: '100px', borderRadius: '50%', backgroundColor: '#e2e8f0', overflow: 'hidden', display: 'flex', alignItems: 'center', justifyContent: 'center', border: '2px solid #cbd5e1' }}>
+              {formData.avatarUrl || profile?.avatarUrl ? (
+                <img src={formData.avatarUrl || profile.avatarUrl} alt="Avatar" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
+              ) : (
+                <span className="material-symbols-outlined" style={{ fontSize: '48px', color: '#94a3b8' }}>person</span>
+              )}
+            </div>
+            <div>
+              <h3 style={{ margin: '0 0 8px 0', fontSize: '16px', color: '#0f172a' }}>Profile Picture</h3>
+              <input type="file" accept="image/*" onChange={handlePhotoUpload} style={{ fontSize: '14px' }} />
+            </div>
+          </div>
+
           <form className="profile-form" onSubmit={handleSubmit}>
             <div className="form-section">
               <h3>Mandatory Fields (Read-only)</h3>
@@ -187,6 +218,16 @@ export default function Profile() {
                 <div className="form-group">
                   <label>Designation</label>
                   <input type="text" name="designation" value={formData.designation} onChange={handleChange} />
+                </div>
+
+                <div className="form-group">
+                  <label>State Code (e.g., GJ, MH)</label>
+                  <input type="text" name="stateCode" value={formData.stateCode} onChange={handleChange} placeholder="GJ" />
+                </div>
+
+                <div className="form-group">
+                  <label>City / Assigned Area</label>
+                  <input type="text" name="assignedArea" value={formData.assignedArea} onChange={handleChange} />
                 </div>
 
                 <div className="form-group full-width">

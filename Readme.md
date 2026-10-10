@@ -159,3 +159,10 @@ Chosen to match your existing MERN background so you can move fast during the ha
 - **Geospatial Hotspot Mapping**: Integrated Leaflet maps to toggle a geospatial view of closed issues, helping city planners visually identify areas with high structural failure rates.
 - **SLA Penalty Tracking & Weather Context**: Backend now calculates financial penalties for SLA breaches upon resolution and securely records the ambient weather conditions when the issue was reported and resolved.
 - **Data Integrity Fix**: Rewrote the issue resolution image uploader to convert images to Base64 strings, permanently fixing broken `blob:` URLs in the Verification Queue.
+
+**Admin Profile Persistence & Multi-Zone Contractor Upgrades**
+- **Profile Image Persistence**: Completely refactored the image upload logic across `CityAdminForm.jsx`, `WardAdminForm.jsx`, and `ContractorForm.jsx`. Replaced transient `URL.createObjectURL` logic with robust `FileReader` Base64 encoding. Updated the `Admin` backend schema and controllers to reliably persist these as `avatarUrl`, ensuring profile photos actually survive page reloads and render everywhere.
+- **Contractor Multi-Zone Support**: Upgraded the `Admin` schema to support an array of `zoneIds` for Contractors (previously restricted to a single zone). A large contractor can now span multiple administrative zones within a city.
+- **Super Admin Contractor Creation**: Overhauled the Contractor creation form by adding cascading **State** and **City Filter** dropdowns. Super Admins can now explicitly drill down to a specific city before assigning the new multi-select zone checkboxes, preventing them from seeing a statewide dump of all zones.
+- **Routing & UI Fixes**: Fixed a `404` navigation bug by redirecting the Contractor cancellation button to `/contractors` instead of the deprecated `/workforce` route. Re-styled the `View Details` and `Edit` action buttons on the Contractor Operations dashboard to seamlessly match the broader UI theme (`contractor-action-btn`).
+

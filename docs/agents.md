@@ -1541,3 +1541,25 @@ that's what keeps independent agent sessions coordinated on the same project.*
 
 **Next suggested step:**
 - Continue refining the web portal dashboards or begin the Citizen mobile app feedback loop.
+# # #   [ 2 0 2 6 - 1 0 - 1 0   1 7 : 2 1 ]      A n t i g r a v i t y   A g e n t      A d m i n   P r o f i l e   P e r s i s t e n c e   &   M u l t i - Z o n e   C o n t r a c t o r   U p g r a d e s 
+ 
+ * * D i d : * * 
+ -   * * P r o f i l e   I m a g e   P e r s i s t e n c e * * :   C o m p l e t e l y   r e f a c t o r e d   t h e   i m a g e   u p l o a d   l o g i c   a c r o s s   \ C i t y A d m i n F o r m . j s x \ ,   \ W a r d A d m i n F o r m . j s x \ ,   a n d   \ C o n t r a c t o r F o r m . j s x \ .   R e p l a c e d   t r a n s i e n t   \ U R L . c r e a t e O b j e c t U R L \   l o g i c   w i t h   r o b u s t   \ F i l e R e a d e r \   B a s e 6 4   e n c o d i n g .   U p d a t e d   t h e   \ A d m i n \   b a c k e n d   s c h e m a   a n d   c o n t r o l l e r s   t o   r e l i a b l y   p e r s i s t   t h e s e   a s   \  v a t a r U r l \ ,   e n s u r i n g   p r o f i l e   p h o t o s   a c t u a l l y   s u r v i v e   p a g e   r e l o a d s   a n d   r e n d e r   e v e r y w h e r e . 
+ -   * * C o n t r a c t o r   M u l t i - Z o n e   S u p p o r t * * :   U p g r a d e d   t h e   \ A d m i n \   s c h e m a   t o   s u p p o r t   a n   a r r a y   o f   \ z o n e I d s \   f o r   C o n t r a c t o r s   ( p r e v i o u s l y   r e s t r i c t e d   t o   a   s i n g l e   z o n e ) .   A   l a r g e   c o n t r a c t o r   c a n   n o w   s p a n   m u l t i p l e   a d m i n i s t r a t i v e   z o n e s   w i t h i n   a   c i t y . 
+ -   * * S u p e r   A d m i n   C o n t r a c t o r   C r e a t i o n * * :   O v e r h a u l e d   t h e   C o n t r a c t o r   c r e a t i o n   f o r m   b y   a d d i n g   c a s c a d i n g   * * S t a t e * *   a n d   * * C i t y   F i l t e r * *   d r o p d o w n s .   S u p e r   A d m i n s   c a n   n o w   e x p l i c i t l y   d r i l l   d o w n   t o   a   s p e c i f i c   c i t y   b e f o r e   a s s i g n i n g   t h e   n e w   m u l t i - s e l e c t   z o n e   c h e c k b o x e s ,   p r e v e n t i n g   t h e m   f r o m   s e e i n g   a   s t a t e w i d e   d u m p   o f   a l l   z o n e s . 
+ -   * * R o u t i n g   &   U I   F i x e s * * :   F i x e d   a   \ 4 0 4 \   n a v i g a t i o n   b u g   b y   r e d i r e c t i n g   t h e   C o n t r a c t o r   c a n c e l l a t i o n   b u t t o n   t o   \ / c o n t r a c t o r s \   i n s t e a d   o f   t h e   d e p r e c a t e d   \ / w o r k f o r c e \   r o u t e .   R e - s t y l e d   t h e   \ V i e w   D e t a i l s \   a n d   \ E d i t \   a c t i o n   b u t t o n s   o n   t h e   C o n t r a c t o r   O p e r a t i o n s   d a s h b o a r d   t o   s e a m l e s s l y   m a t c h   t h e   b r o a d e r   U I   t h e m e   ( \ c o n t r a c t o r - a c t i o n - b t n \ ) . 
+ 
+ * * D e c i s i o n s : * * 
+ -   T r a n s i t i o n e d   t o   e x p l i c i t   \ z o n e I d s \   m u l t i - s e l e c t   c h e c k b o x e s   f o r   C o n t r a c t o r s   t o   a l l o w   f l e x i b l e   a s s i g n m e n t s   f o r   l a r g e   m u n i c i p a l   c o n t r a c t s   w i t h o u t   a l t e r i n g   t h e   c o r e   g e o g r a p h i c a l   c o n t a i n m e n t   l o g i c . 
+ 
+ * * C h e c k l i s t   u p d a t e s : * * 
+ -   P r o f i l e   p i c t u r e   u p l o a d s   f u l l y   f u n c t i o n a l   a n d   p e r s i s t e n t . 
+ -   M u l t i - z o n e   c o n t r a c t o r   c r e a t i o n   w o r k f l o w   s t a b l e . 
+ 
+ * * O p e n   i s s u e s   /   b l o c k e r s : * * 
+ -   N o n e . 
+ 
+ * * N e x t   s u g g e s t e d   s t e p : * * 
+ -   A w a i t   f u r t h e r   i n s t r u c t i o n s   o r   p r o c e e d   t o   i m p l e m e n t   i n n o v a t i v e   f e a t u r e s   o n   t h e   a d m i n   p a n e l . 
+  
+ 
