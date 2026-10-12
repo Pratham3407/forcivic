@@ -14,11 +14,14 @@ from PIL import Image
 from taxonomy import TAXONOMY, VALID_CATEGORY_IDS, CONFIDENCE_THRESHOLD
 
 # --- In-Memory Cache (LRU + TTL) ---
+
+
 class SimpleCache:
     def __init__(self, maxsize: int = 500, ttl_seconds: int = 3600):
         self.maxsize = maxsize
         self.ttl = ttl_seconds
-        self.cache: OrderedDict[str, Tuple[Dict[str, Any], float]] = OrderedDict()
+        self.cache: OrderedDict[str,
+                                Tuple[Dict[str, Any], float]] = OrderedDict()
 
     def get(self, key: str) -> Optional[Dict[str, Any]]:
         if key in self.cache:
@@ -38,6 +41,8 @@ class SimpleCache:
         self.cache[key] = (value, time.time() + self.ttl)
 
 # --- Per-User Rate Limiter ---
+
+
 class SimpleRateLimiter:
     def __init__(self, max_requests: int = 20, window_seconds: int = 60):
         self.max_requests = max_requests
@@ -57,18 +62,22 @@ class SimpleRateLimiter:
         self.records[user_key] = valid
         return True
 
+
 _cache = SimpleCache(maxsize=500, ttl_seconds=3600)
 _rate_limiter = SimpleRateLimiter(max_requests=20, window_seconds=60)
+
 
 def get_poster_frame_url(media_url: str) -> str:
     """If media_url is a video, derive the poster frame image URL where possible."""
     url = media_url.strip()
     if "cloudinary.com" in url and ("/video/upload/" in url):
-        base = re.sub(r"\.(mp4|mov|avi|mkv|webm)$", ".jpg", url, flags=re.IGNORECASE)
+        base = re.sub(r"\.(mp4|mov|avi|mkv|webm)$",
+                      ".jpg", url, flags=re.IGNORECASE)
         if "/video/upload/" in base and "/so_" not in base:
             base = base.replace("/video/upload/", "/video/upload/so_0/")
         return base
     return url
+
 
 async def prepare_image(media_input: str) -> Tuple[Optional[str], str]:
     """
@@ -126,6 +135,7 @@ async def prepare_image(media_input: str) -> Tuple[Optional[str], str]:
     except Exception:
         return None, mime_type
 
+
 def _score_category(text: str, keywords: List[str]) -> float:
     normalized = text.lower()
     score = 0.0
@@ -137,6 +147,7 @@ def _score_category(text: str, keywords: List[str]) -> float:
         elif kw.lower() in normalized:
             score += 0.25
     return score
+
 
 def _fallback_keyword_classifier(description: Optional[str]) -> Dict[str, Any]:
     """
@@ -187,6 +198,7 @@ def _fallback_keyword_classifier(description: Optional[str]) -> Dict[str, Any]:
         "alternatives": [],
         "threshold": CONFIDENCE_THRESHOLD,
     }
+
 
 def _validate_and_normalize_category(
     raw_category: Any,
@@ -262,6 +274,7 @@ def _validate_and_normalize_category(
         "alternatives": alternatives,
         "threshold": CONFIDENCE_THRESHOLD,
     }
+
 
 async def _call_gemini_api(
     api_key: str,
@@ -351,7 +364,8 @@ async def _call_gemini_api(
                     "threshold": CONFIDENCE_THRESHOLD,
                 }
 
-            text_content = candidates[0].get("content", {}).get("parts", [{}])[0].get("text", "{}")
+            text_content = candidates[0].get("content", {}).get(
+                "parts", [{}])[0].get("text", "{}")
             parsed = json.loads(text_content)
             print(f"[classify_media] Gemini raw parsed output: {parsed}")
             return _validate_and_normalize_category(
@@ -366,6 +380,7 @@ async def _call_gemini_api(
         "alternatives": [],
         "threshold": CONFIDENCE_THRESHOLD,
     }
+
 
 async def classify_media(
     media_url: str,
@@ -389,13 +404,14 @@ async def classify_media(
         return _fallback_keyword_classifier(clean_desc)
 
     # In-memory cache lookup
-    cache_key = hashlib.md5(f"{clean_url}:{clean_desc}".encode("utf-8")).hexdigest()
+    cache_key = hashlib.md5(
+        f"{clean_url}:{clean_desc}".encode("utf-8")).hexdigest()
     cached = _cache.get(cache_key)
     if cached is not None:
         return cached
 
     gemini_key = os.getenv("GEMINI_API_KEY")
-    gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash")
+    gemini_model = os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
 
     if not gemini_key:
         # Fallback when key is missing: keyword match on description
@@ -410,7 +426,8 @@ async def classify_media(
         b64_image = None
         mime_type = "image/jpeg"
 
-    print(f"[classify_media] Key present: {bool(gemini_key)}, Model: {gemini_model}, b64 len: {len(b64_image) if b64_image else 0}")
+    print(
+        f"[classify_media] Key present: {bool(gemini_key)}, Model: {gemini_model}, b64 len: {len(b64_image) if b64_image else 0}")
 
     # Keep the individual HTTP timeout just inside the total request budget so
     # the service can return its fallback before the caller's deadline.
