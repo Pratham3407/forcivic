@@ -110,6 +110,20 @@ async function routeIssueToTier({ pincode, longitude, latitude, pincodeRecord, d
 
 
 
+      // A city boundary is not an administrative issue scope. Try the nearest
+      // active zone before falling back to city-only routing so points inside a
+      // city but just outside/alongside a zone polygon still reach the correct
+      // Zone Admin dashboard.
+      const nearest = await Zone.findOne({
+        isActive: true,
+        center: {
+          $near: { $geometry: point, $maxDistance: NEAREST_ZONE_MAX_METERS },
+        },
+      }).lean();
+      if (nearest) {
+        return tierFromZone(nearest, 'nearest');
+      }
+
       const city = await City.findOne({
         isActive: true,
         boundary: { $geoIntersects: { $geometry: point } }
@@ -119,7 +133,7 @@ async function routeIssueToTier({ pincode, longitude, latitude, pincodeRecord, d
         let stateName = city.stateCode;
         const state = await State.findOne({ code: city.stateCode }).lean();
         if (state) stateName = state.name;
-        
+
         return {
           state: stateName,
           stateCode: city.stateCode,
@@ -129,16 +143,6 @@ async function routeIssueToTier({ pincode, longitude, latitude, pincodeRecord, d
           wardId: null,
           routingStatus: 'city_routed'
         };
-      }
-
-      const nearest = await Zone.findOne({
-        isActive: true,
-        center: {
-          $near: { $geometry: point, $maxDistance: NEAREST_ZONE_MAX_METERS },
-        },
-      }).lean();
-      if (nearest) {
-        return tierFromZone(nearest, 'nearest');
       }
     }
 

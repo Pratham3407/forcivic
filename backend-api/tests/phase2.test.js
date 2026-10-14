@@ -187,6 +187,25 @@ async function runDbRoutingTests() {
     assert.ok(routed.zoneId);
     assert.ok(routed.cityId);
 
+    // A point inside a city but outside its exact zone polygon should still
+    // prefer the nearest zone over city-only routing.
+    await City.updateOne({ _id: city._id }, {
+      $set: {
+        boundary: {
+          type: 'Polygon',
+          coordinates: [[[85.2, 23.3], [85.5, 23.3], [85.5, 23.5], [85.2, 23.5], [85.2, 23.3]]],
+        },
+        isActive: true,
+      },
+    });
+    const nearGap = await routeIssueToTier({
+      pincode: '834001',
+      longitude: 85.34,
+      latitude: 23.37,
+    });
+    assert.strictEqual(nearGap.routingStatus, 'nearest');
+    assert.ok(nearGap.zoneId);
+
     // Far outside (Gujarat) with no nearer zone → pincode fallback → geolocated.
     const far = await routeIssueToTier({
       pincode: '834001',
