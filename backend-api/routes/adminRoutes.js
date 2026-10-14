@@ -12,7 +12,7 @@ const {
 // All admin-management routes are provisioning: super_admin (state-level)
 // creates/edits/deletes city & zone admins; city_admin manages zone & ward admins in their city.
 router.use(protect);
-router.use(authorize('super_admin', 'city_admin', 'district_admin'));
+router.use(authorize('super_admin', 'city_admin', 'district_admin', 'ward_admin'));
 
 router.route('/')
   .get(getAdmins)

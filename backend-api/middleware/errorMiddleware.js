@@ -24,8 +24,10 @@ const errorHandler = (err, req, res, next) => {
   // Mongoose cast errors (malformed ObjectId) and validation errors get stable
   // machine codes + friendly copy instead of leaking internal messages. A
   // duplicate-key write (11000) surfaces as 409 so clients can retry uniquely.
-  // authorize() falls through without a message code, so 403 is mapped here.
-  if (statusCode === 403) {
+  // authorize() falls through without a message code, so 403 is mapped here —
+  // but an EXPLICIT code (e.g. CONTRACTOR_OUT_OF_SCOPE, FORBIDDEN_FIELD) is
+  // preserved, so the client can tell apart the reasons for a 403.
+  if (statusCode === 403 && !err.code) {
     errorCode = 'FORBIDDEN';
   }
   if (err && err.name === 'CastError') {

@@ -19,7 +19,7 @@ export const ROLES = {
   CITY_ADMIN: 'city_admin',
   DISTRICT_ADMIN: 'district_admin', // UI label "Zone Admin"
   WARD_ADMIN: 'ward_admin',
-  WORKER: 'worker',
+  CONTRACTOR: 'contractor',
   CIVILIAN: 'civilian',
 };
 
@@ -31,7 +31,7 @@ export const ROLE_RANK = {
   city_admin: 5,
   district_admin: 4,
   ward_admin: 3,
-  worker: 2,
+  contractor: 2,
   civilian: 1,
 };
 
@@ -122,6 +122,42 @@ export const STATUS_LIFECYCLE = [
   'Resolved',
   'Verified/Closed',
 ];
+
+// Allowed administrator-driven status transitions: the valid target statuses for
+// each current status. This is the single source of truth shared by the backend
+// validator (backend-api/controllers/issueController.js) and the admin panel's
+// "next valid action" controls (IssueDetailPage / IssueDetailPanel), so the UI
+// can never offer a transition the API would reject.
+//
+//   Reported        -> Acknowledged                  (admin reviews the complaint)
+//   Acknowledged    -> Assigned | In Progress        (assign a contractor, or act directly)
+//   Assigned        -> In Progress                   (the assigned worker starts)
+//   In Progress     -> Resolved                      (resolution report + after photo)
+//   Resolved        -> Verified/Closed | In Progress (Zone Admin verifies, or sends to rework)
+//   Verified/Closed -> In Progress                   (reopen a wrong closure for rework)
+//   Flagged         -> Acknowledged | Assigned       (moderation cleared by an admin action)
+//
+// 'Flagged' is a moderation state, not a lifecycle step, so it only ever appears
+// as a source. Citizens verify/reopen through their own narrower map
+// (CITIZEN_TRANSITIONS in backend-api/controllers/issueController.js).
+export const STATUS_TRANSITIONS = {
+  Reported: ['Acknowledged'],
+  Acknowledged: ['Assigned', 'In Progress'],
+  Assigned: ['In Progress'],
+  'In Progress': ['Resolved'],
+  Resolved: ['Verified/Closed', 'In Progress'],
+  'Verified/Closed': ['In Progress'],
+  Flagged: ['Acknowledged', 'Assigned'],
+};
+
+// Statuses that mean "work is under way" and therefore require somebody
+// accountable for it: either an assigned contractor, or the government official
+// acting as the field authority (Issue.officerInCharge).
+export const WORK_OWNER_STATUSES = ['Assigned', 'In Progress', 'Resolved'];
+
+// Verifying and closing is the Zone Admin's accountability step: only
+// district_admin ("Zone Admin") may move an issue to 'Verified/Closed'.
+export const VERIFIER_ROLES = [ROLES.DISTRICT_ADMIN];
 
 // Canonical moderation flag keys (backend enum + mobile labels derive from these)
 export const FLAG_REASONS = [

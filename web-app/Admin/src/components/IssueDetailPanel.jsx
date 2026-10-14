@@ -1,13 +1,30 @@
 import { useState, useEffect, useCallback } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { api, AdminApiError } from '../services/api';
+// Lifecycle + transition rules are shared with the backend validator, so this
+// panel can only ever offer an action the API will accept (shared/constants.js).
+import { STATUS_LIFECYCLE, STATUS_TRANSITIONS, VERIFIER_ROLES } from '../shared/constants';
 import './IssueDetailPanel.css';
 
-const STATUS_FLOW = ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed'];
+// In-panel guidance styling (kept local so the panel stays self-contained).
+const GUIDANCE = { display: 'flex', alignItems: 'center', gap: '6px', margin: '10px 0 0', fontSize: '13px', color: '#475569' };
+const GUIDANCE_WARN = { ...GUIDANCE, color: '#b45309', fontWeight: 500 };
+
+// Read the picked photo as a data: URL. The API persists the image string
+// itself, and a blob: URL is only valid inside the tab that created it.
+function readPhotoAsDataUrl(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.onerror = () => reject(reader.error || new Error('Could not read the selected photo'));
+    reader.readAsDataURL(file);
+  });
+}
 
 export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
   const [issue, setIssue] = useState(null);
   const [contractors, setContractors] = useState([]);
+  const [contractorError, setContractorError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -43,11 +60,13 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
   }, [issueId]);
 
   const fetchContractors = useCallback(async () => {
+    setContractorError(null);
     try {
       const data = await api.getAdmins({ role: 'contractor', limit: 100 });
       setContractors(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Failed to fetch contractors:', err);
+      setContractorError(err instanceof AdminApiError ? err.message : 'Could not load contractors');
     }
   }, []);
 
@@ -76,7 +95,10 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
   }, [onClose]);
 
   const handleStatusChange = async (newStatus) => {
-    if (newStatus === 'Resolved' && !showResolveForm && !issue.resolutionReport) {
+    // Resolving always collects a fresh report: the backend requires an after
+    // photo on every Resolved transition (including a second round of rework),
+    // so an earlier report on the issue would not satisfy it.
+    if (newStatus === 'Resolved' && !showResolveForm && !resolvePhotoUrl) {
       setShowResolveForm(true);
       return;
     }
@@ -85,7 +107,7 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
     setError(null);
     try {
       const targetId = issue.ticketId || issue._id;
-      
+
       let resolutionReport = null;
       if (newStatus === 'Resolved') {
         if (!resolvePhotoUrl) {
@@ -93,10 +115,11 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
            setSaving(false);
            return;
         }
+        // No capture location is claimed: the resolved photo's location is not
+        // verified (the worker may upload it after returning to the office).
         resolutionReport = {
           description: resolveDescription || statusNote,
           afterPhotoUrl: resolvePhotoUrl,
-          location: issue.location // Mocking geolocation as the original location for desktop users
         };
       }
 
@@ -126,12 +149,9 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
     setError(null);
     try {
       const targetId = issue.ticketId || issue._id;
-      const contractor = contractors.find(c => (c._id === selectedContractorId || c.adminId === selectedContractorId));
-      await api.assignContractorToIssue(targetId, {
-        contractorId: selectedContractorId,
-        contractorName: contractor?.name || 'Contractor',
-        contractorContact: contractor?.phone || '',
-      });
+      // Only the roster id is sent — the backend resolves the name/contact from
+      // the contractor record, so client text can never become the assignment.
+      await api.assignContractorToIssue(targetId, { contractorId: selectedContractorId });
       setSuccessMsg(`Contractor assigned successfully`);
       await fetchIssue();
       if (onUpdated) onUpdated();
@@ -160,6 +180,22 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
   const departmentContractors = issue
     ? contractors.filter(c => c.department === issue.department || !issue.department)
     : [];
+
+  // Which status moves this account may actually perform from here. Driven by
+  // the same map the backend enforces, so an invalid jump is never offered (the
+  // API rejects it regardless of the UI).
+  const hasAssignee = Boolean(issue?.assignedWorker?.workerId || issue?.assignedWorker?.name);
+  const validNextStatuses = (STATUS_TRANSITIONS[issue?.status] || []).filter((s) => {
+    if (isContractor) return s === 'In Progress' || s === 'Resolved';
+    if (s === 'Verified/Closed') return VERIFIER_ROLES.includes(user?.role);
+    return true;
+  });
+  // 'Assigned' is the outcome of assigning a contractor, so it is only offered
+  // once somebody is actually assigned.
+  const offeredStatuses = validNextStatuses.filter((s) => s !== 'Assigned' || hasAssignee);
+  const needsContractorFirst = validNextStatuses.includes('Assigned') && !hasAssignee;
+  const officerWillBeRecorded = !hasAssignee && !isContractor
+    && offeredStatuses.some((s) => s === 'In Progress' || s === 'Resolved');
 
   if (!issueId) return null;
 
@@ -282,7 +318,11 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                     </div>
                     <div className="photo-box">
                       <span className="label" style={{ color: '#166534', fontWeight: 'bold' }}>After (Resolved)</span>
-                      <img src={issue.resolutionReport.afterPhotoUrl} alt="After" className="evidence-img" style={{ maxHeight: '250px', objectFit: 'cover', borderRadius: '8px', border: '3px solid #22c55e' }} />
+                      {(issue.resolutionReport.afterPhotoUrl || issue.resolutionPhotoUrl) ? (
+                        <img src={issue.resolutionReport.afterPhotoUrl || issue.resolutionPhotoUrl} alt="After" className="evidence-img" style={{ maxHeight: '250px', objectFit: 'cover', borderRadius: '8px', border: '3px solid #22c55e' }} />
+                      ) : (
+                        <div className="no-photo-placeholder">No resolution photo uploaded.</div>
+                      )}
                     </div>
                   </div>
                 </section>
@@ -306,8 +346,8 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
               )}
               
               <div className="status-stepper">
-                {STATUS_FLOW.map((s, i) => {
-                  const currentIdx = STATUS_FLOW.indexOf(issue.status);
+                {STATUS_LIFECYCLE.map((s, i) => {
+                  const currentIdx = STATUS_LIFECYCLE.indexOf(issue.status);
                   const isCompleted = i < currentIdx;
                   const isCurrent = i === currentIdx;
                   
@@ -317,7 +357,7 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                         {isCompleted ? <span className="material-symbols-outlined">check</span> : (i + 1)}
                       </div>
                       <span className="step-label">{s}</span>
-                      {i < STATUS_FLOW.length - 1 && <div className="step-line"></div>}
+                      {i < STATUS_LIFECYCLE.length - 1 && <div className="step-line"></div>}
                     </div>
                   );
                 })}
@@ -353,9 +393,15 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                           </div>
                         ) : (
                           <>
-                            <input type="file" id="resolve-photo" accept="image/*" style={{ display: 'none' }} onChange={(e) => {
-                              if (e.target.files && e.target.files[0]) {
-                                setResolvePhotoUrl(URL.createObjectURL(e.target.files[0]));
+                            <input type="file" id="resolve-photo" accept="image/*" style={{ display: 'none' }} onChange={async (e) => {
+                              const file = e.target.files && e.target.files[0];
+                              if (!file) return;
+                              try {
+                                // The API stores the image string itself, so it must be
+                                // sendable data (a blob: URL only lives in this tab).
+                                setResolvePhotoUrl(await readPhotoAsDataUrl(file));
+                              } catch (readErr) {
+                                setError('Could not read the selected photo. Please try another image.');
                               }
                             }} />
                             <label htmlFor="resolve-photo" className="btn-upload" style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', width: '100px', height: '100px', border: '2px dashed #4ade80', borderRadius: '8px', color: '#15803d', cursor: 'pointer', backgroundColor: 'white' }}>
@@ -365,8 +411,7 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                           </>
                         )}
                         <div style={{ fontSize: '12px', color: '#166534', flex: 1 }}>
-                          <p style={{ margin: '0 0 5px 0' }}><strong>Important:</strong> Please ensure the photo clearly shows the resolved problem.</p>
-                          <p style={{ margin: 0 }}>The location must match the original reported location.</p>
+                          <p style={{ margin: '0 0 5px 0' }}><strong>Important:</strong> Please provide proof that this issue has been fixed — the photo must clearly show the resolved problem.</p>
                         </div>
                       </div>
                     </div>
@@ -390,12 +435,7 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                       rows={2}
                     />
                     <div className="action-buttons-grid">
-                      {STATUS_FLOW.map(s => {
-                        if (s === issue.status) return null;
-                        
-                        // Contractors can only set In Progress or Resolved
-                        if (isContractor && s !== 'In Progress' && s !== 'Resolved') return null;
-
+                      {offeredStatuses.map((s) => {
                         const isSuccess = s === 'Verified/Closed' || s === 'Resolved';
                         return (
                           <button
@@ -408,7 +448,31 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                           </button>
                         );
                       })}
+                      {offeredStatuses.length === 0 && (
+                        <p style={GUIDANCE}>
+                          <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>info</span>
+                          No status change is available to your role from "{issue.status}".
+                        </p>
+                      )}
                     </div>
+                    {offeredStatuses.length > 0 && (
+                      <p style={GUIDANCE}>
+                        <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>info</span>
+                        From "{issue.status}" the valid next action is: {offeredStatuses.join(' or ')}.
+                      </p>
+                    )}
+                    {needsContractorFirst && (
+                      <p style={GUIDANCE_WARN}>
+                        <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>assignment_ind</span>
+                        Assign a contractor first — "Assigned" means a contractor has taken the work.
+                      </p>
+                    )}
+                    {officerWillBeRecorded && (
+                      <p style={GUIDANCE_WARN}>
+                        <span className="material-symbols-outlined" style={{ fontSize: '18px' }}>badge</span>
+                        No contractor is assigned. Starting or resolving this work records you as the acting officer on the issue.
+                      </p>
+                    )}
                   </>
                 )}
               </div>
@@ -437,6 +501,12 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                 </div>
                 
                 <div className="assignment-form">
+                  {contractorError && (
+                    <div className="error-banner">
+                      {contractorError}
+                      <button type="button" onClick={fetchContractors}>Retry</button>
+                    </div>
+                  )}
                   <select
                     className="worker-dropdown"
                     value={selectedContractorId}
@@ -449,12 +519,9 @@ export default function IssueDetailPanel({ issueId, onClose, onUpdated }) {
                           <option key={c._id} value={c._id}>{c.name} ({c.status || 'Available'})</option>
                         ))}
                       </optgroup>
-                    ) : null}
-                    <optgroup label="All Contractors">
-                      {contractors.map(c => (
-                        <option key={c._id} value={c._id}>{c.name} — {c.department}</option>
-                      ))}
-                    </optgroup>
+                    ) : (
+                      <option disabled>{contractorError ? 'Contractor list unavailable' : 'No contractors available'}</option>
+                    )}
                   </select>
                   <button
                     className="btn-assign"

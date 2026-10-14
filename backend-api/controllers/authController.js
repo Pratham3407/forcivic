@@ -303,6 +303,7 @@ const adminLogin = async (req, res, next) => {
         stateCode: admin.stateCode || '',
         cityId: admin.cityId ? admin.cityId._id : null,
         zoneId: admin.zoneId || null,
+        wardId: admin.wardId || null,
         v: admin.tokenVersion ?? 1,
       },
       JWT_SECRET,

@@ -2,11 +2,13 @@ import { useState, useEffect } from 'react';
 import { useAuth } from '../context/AuthContext';
 import Layout from '../components/Layout';
 import { api, AdminApiError } from '../services/api';
+// Same authority rule the API enforces for Resolved → Verified/Closed.
+import { VERIFIER_ROLES } from '../shared/constants';
 import './VerificationQueue.css';
 
 export default function VerificationQueue() {
   const { user } = useAuth();
-  const canApprove = user?.role === 'district_admin';
+  const canApprove = VERIFIER_ROLES.includes(user?.role);
   const [issues, setIssues] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
@@ -116,7 +118,7 @@ export default function VerificationQueue() {
               const id = issue.ticketId || issue._id;
               const beforePhoto = issue.photoUrl || (issue.media && issue.media.length > 0 ? issue.media[0].url : 'https://via.placeholder.com/400x300?text=No+Before+Photo');
               const rawAfter = issue.resolutionReport?.afterPhotoUrl;
-              const afterPhoto = rawAfter?.startsWith('blob:') ? rawAfter : (rawAfter || issue.resolutionPhotoUrl || 'https://via.placeholder.com/400x300?text=No+After+Photo');
+              const afterPhoto = rawAfter || issue.resolutionPhotoUrl;
               
               return (
                 <div key={id} className="verification-card">
@@ -146,7 +148,11 @@ export default function VerificationQueue() {
                     </div>
                     <div className="photo-box">
                       <span className="photo-label after">After (Resolved)</span>
-                      <img src={afterPhoto} alt="After" className="issue-photo" />
+                      {afterPhoto ? (
+                        <img src={afterPhoto} alt="After" className="issue-photo" />
+                      ) : (
+                        <div className="no-photo-placeholder">No resolution photo uploaded.</div>
+                      )}
                     </div>
                   </div>
 

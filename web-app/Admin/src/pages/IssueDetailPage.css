@@ -157,6 +157,25 @@
   border: 1px solid var(--color-border);
 }
 
+.status-guidance {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  color: #475569;
+}
+
+.status-guidance.warning {
+  color: #b45309;
+  font-weight: 500;
+}
+
+.status-guidance .material-symbols-outlined {
+  font-size: 18px;
+}
+
 .note-input {
   width: 100%;
   padding: 12px;

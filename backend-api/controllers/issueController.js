@@ -5,29 +5,21 @@ const Admin = require("../models/Admin");
 const Notification = require("../models/Notification");
 const { isValidPincode, fail } = require("../utils/validation");
 const { videoThumbnailUrl, videoDeliveryUrl } = require("../utils/mediaStorage");
-const { STATUS_LIFECYCLE, MEDIA_LIMITS, POINTS, SOCKET_EVENTS } = require("../../shared/constants");
-const { applyIssueScope, ADMIN_ROLES } = require("../utils/scope");
+const {
+  STATUS_LIFECYCLE,
+  STATUS_TRANSITIONS,
+  WORK_OWNER_STATUSES,
+  VERIFIER_ROLES,
+  MEDIA_LIMITS,
+  POINTS,
+  SOCKET_EVENTS,
+} = require("../../shared/constants");
+const { applyIssueScope, contractorCoversIssue, ADMIN_ROLES } = require("../utils/scope");
 const { emitIssueEvent } = require("../utils/socketRooms");
 const { routeIssueToTier } = require("../utils/issueRouting");
 const { decideEscalation, getEscalationConfig } = require("../utils/escalation");
 const { applyEscalation } = require("../cron/slaChecker");
 const { logAudit } = require("../utils/audit");
-
-// Haversine distance formula (returns distance in meters)
-function getDistance(lat1, lon1, lat2, lon2) {
-  const R = 6371e3; // Earth radius in meters
-  const p1 = lat1 * Math.PI / 180;
-  const p2 = lat2 * Math.PI / 180;
-  const dp = (lat2 - lat1) * Math.PI / 180;
-  const dl = (lon2 - lon1) * Math.PI / 180;
-
-  const a = Math.sin(dp/2) * Math.sin(dp/2) +
-            Math.cos(p1) * Math.cos(p2) *
-            Math.sin(dl/2) * Math.sin(dl/2);
-  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1-a));
-
-  return R * c;
-}
 
 const MAX_MEDIA_FILES = MEDIA_LIMITS.MAX_FILES;
 
@@ -474,6 +466,16 @@ const CITIZEN_TRANSITIONS = {
   Reported: ["Resolved"],
 };
 
+// Human-readable list of the valid next statuses for an admin-driven change.
+// The map itself lives in shared/constants.js so the admin panel's buttons and
+// this validator are generated from the same rule.
+function nextStatusHint(currentStatus) {
+  const next = STATUS_TRANSITIONS[currentStatus] || [];
+  return next.length
+    ? `Valid next status from "${currentStatus}": ${next.join(" or ")}.`
+    : `"${currentStatus}" cannot be changed by an administrator.`;
+}
+
 // @desc    Upvote issue & reward citizen points (toggle per authenticated user)
 // @route   POST /api/v1/issues/:id/upvote
 // @access  Protected (civilian)
@@ -564,7 +566,15 @@ const updateIssueStatus = async (req, res, next) => {
       return fail(res, 400, "INVALID_ISSUE_ID", "Invalid issue ID provided");
     }
 
-    const issue = await Issue.findOne(query);
+    // Same administrative scope as the read paths (utils/scope.js): an issue
+    // outside the caller's zone/ward/city is not found, so a Zone Admin cannot
+    // mutate another zone's issue by posting its ID straight to the API.
+    const scopedQuery = applyIssueScope(req.user, query);
+    if (scopedQuery === null) {
+      return fail(res, 404, "NOT_FOUND", "Issue not found");
+    }
+
+    const issue = await Issue.findOne(scopedQuery);
     if (!issue) {
       return fail(res, 404, "NOT_FOUND", "Issue not found");
     }
@@ -574,9 +584,56 @@ const updateIssueStatus = async (req, res, next) => {
     const isReporter = String(issue.reportedBy?.userId || "") === String(req.user.id);
 
     if (isAdmin || isWorker) {
-      // Admin/Worker roles may drive the full lifecycle
-      if (isWorker && status === 'Verified/Closed') {
-        return fail(res, 403, "FORBIDDEN", "Contractors cannot verify and close their own issues. Only Admins or the Citizen can do this.");
+      // Administrators may only drive the lifecycle along the documented
+      // transitions (shared STATUS_TRANSITIONS — the same map the admin panel
+      // renders its buttons from), so no role can jump an unassigned issue
+      // straight to Assigned / In Progress / Resolved / Verified/Closed.
+      const allowedTargets = STATUS_TRANSITIONS[issue.status] || [];
+      if (!allowedTargets.includes(status)) {
+        return fail(
+          res,
+          400,
+          "INVALID_TRANSITION",
+          `Cannot move issue from "${issue.status}" to "${status}". ${nextStatusHint(issue.status)}`,
+        );
+      }
+
+      // Verifying and closing is the Zone Admin's accountability step: no other
+      // admin tier (and never the contractor doing the work) can sign it off.
+      if (status === 'Verified/Closed' && !VERIFIER_ROLES.includes(role)) {
+        return fail(
+          res,
+          403,
+          "FORBIDDEN",
+          `Only the Zone Admin can verify and close an issue. ${nextStatusHint(issue.status)}`,
+        );
+      }
+
+      // "Assigned" means a contractor has actually been assigned — a bare status
+      // change must not invent one.
+      const hasContractor = Boolean(
+        issue.assignedWorker?.workerId || issue.assignedWorker?.name,
+      );
+      if (status === 'Assigned' && !hasContractor) {
+        return fail(
+          res,
+          400,
+          "ASSIGNMENT_REQUIRED",
+          "Assign a contractor to this issue before marking it as Assigned.",
+        );
+      }
+
+      // Resolving requires proof of work: the resolution report's "After" photo
+      // is mandatory (issue_resolution_workflow.md). The photo's capture location
+      // is intentionally NOT verified — the worker may upload it after returning
+      // to the office.
+      if (status === 'Resolved' && !resolutionReport?.afterPhotoUrl) {
+        return fail(
+          res,
+          400,
+          "MISSING_RESOLUTION_PROOF",
+          "An after photo is required to resolve an issue. Submit the resolution report with photo proof.",
+        );
       }
     } else {
       // Civilians may only verify/reopen their OWN reported issue.
@@ -627,21 +684,25 @@ const updateIssueStatus = async (req, res, next) => {
       issue.lastAdminActionAt = new Date();
     }
 
-    if (status === "Resolved" && resolutionReport && resolutionReport.afterPhotoUrl) {
-      // Validate geofence if location is provided
-      if (resolutionReport.location?.coordinates?.length === 2 && issue.location?.coordinates?.length === 2) {
-        const issueLon = issue.location.coordinates[0];
-        const issueLat = issue.location.coordinates[1];
-        const repLon = resolutionReport.location.coordinates[0];
-        const repLat = resolutionReport.location.coordinates[1];
-        
-        const dist = getDistance(issueLat, issueLon, repLat, repLon);
-        // We warn or reject if distance > 50m. Let's reject for strict geofencing.
-        if (dist > 50) {
-          return fail(res, 400, "GEOFENCE_FAILED", `Resolution photo must be taken within 50m of the issue location. (Distance: ${Math.round(dist)}m)`);
-        }
-      }
+    // A government admin who starts/finishes work on an issue no contractor was
+    // assigned to IS the accountable field authority for it, so record them
+    // (existing Issue field — no schema change). "In Progress"/"Resolved" can
+    // then never exist with nobody responsible for the work.
+    let actingOfficer = null;
+    if (
+      isAdmin &&
+      WORK_OWNER_STATUSES.includes(status) &&
+      !issue.assignedWorker?.workerId &&
+      !issue.assignedWorker?.name
+    ) {
+      const actor = await Admin.findById(req.user.id).select("name phone email");
+      actingOfficer = {
+        name: (actor && actor.name) || req.user.email || "Government official",
+        contact: (actor && actor.phone) || req.user.contact || req.user.email || "",
+      };
+    }
 
+    if (status === "Resolved" && resolutionReport && resolutionReport.afterPhotoUrl) {
       // Calculate SLA Penalty if breached
       let penalty = 0;
       if (issue.slaHoursRemaining < 0) {
@@ -669,6 +730,7 @@ const updateIssueStatus = async (req, res, next) => {
         submittedAt: new Date(),
         location: resolutionReport.location
       };
+      issue.resolutionPhotoUrl = resolutionReport.afterPhotoUrl;
     }
 
     if (status === "Verified/Closed" && issue.resolutionReport) {
@@ -676,11 +738,22 @@ const updateIssueStatus = async (req, res, next) => {
        issue.resolutionReport.verifiedAt = new Date();
     }
 
+    if (actingOfficer) {
+      issue.officerInCharge = actingOfficer;
+    }
+
+    const actionNote = note
+      || (actingOfficer
+        ? `Status updated to ${status} by ${actingOfficer.name} (acting officer — no contractor assigned).`
+        : `Status changed from "${oldStatus}" to "${status}"`);
+
     issue.status = status;
     issue.timeline.push({
       status,
       time: new Date().toLocaleString(),
-      note: note || `Status updated to ${status}.`,
+      note: note || (actingOfficer
+        ? `Status updated to ${status} by ${actingOfficer.name} (acting officer).`
+        : `Status updated to ${status}.`),
     });
 
     // Push audit trail entry
@@ -689,7 +762,7 @@ const updateIssueStatus = async (req, res, next) => {
       actor: req.user.name || req.user.email || "Unknown",
       actorRole: role,
       timestamp: new Date(),
-      note: note || `Status changed from "${oldStatus}" to "${status}"`,
+      note: actionNote,
       oldValue: oldStatus,
       newValue: status,
     });
@@ -754,10 +827,13 @@ const updateIssueStatus = async (req, res, next) => {
 // @access  Protected (admin only)
 const assignContractor = async (req, res, next) => {
   try {
-    const { contractorId, contractorName, contractorContact } = req.body;
+    const { contractorId } = req.body || {};
 
-    if (!contractorId && !contractorName) {
-      return fail(res, 400, "MISSING_CONTRACTOR", "Contractor ID or name is required");
+    if (!contractorId) {
+      return fail(res, 400, "MISSING_CONTRACTOR", "contractorId is required — select a contractor from your roster");
+    }
+    if (!mongoose.Types.ObjectId.isValid(contractorId)) {
+      return fail(res, 400, "INVALID_CONTRACTOR", "Invalid contractor ID provided");
     }
 
     const query = buildIssueIdQuery(req.params.id);
@@ -765,25 +841,50 @@ const assignContractor = async (req, res, next) => {
       return fail(res, 400, "INVALID_ISSUE_ID", "Invalid issue ID provided");
     }
 
-    const issue = await Issue.findOne(query);
+    // Same administrative scope as the read paths (utils/scope.js): a Zone Admin
+    // can only dispatch to issues inside their own zone.
+    const scopedQuery = applyIssueScope(req.user, query);
+    if (scopedQuery === null) {
+      return fail(res, 404, "NOT_FOUND", "Issue not found");
+    }
+
+    const issue = await Issue.findOne(scopedQuery);
     if (!issue) {
       return fail(res, 404, "NOT_FOUND", "Issue not found");
     }
 
-    // If contractorId is a valid ObjectId, look up the contractor
-    let contractor = null;
-    if (contractorId && mongoose.Types.ObjectId.isValid(contractorId)) {
-      const Admin = require("../models/Admin");
-      contractor = await Admin.findById(contractorId);
+    // The assignment is authoritative from the roster, never from client text:
+    // the account must exist, be a contractor, be active, and cover this issue's
+    // zone/city. Name/contact are copied from the record so the UI and the
+    // backend always agree on who is assigned.
+    const contractor = await Admin.findById(contractorId);
+    if (!contractor || contractor.role !== "contractor") {
+      return fail(res, 404, "CONTRACTOR_NOT_FOUND", "Contractor not found");
+    }
+    if (contractor.isActive === false) {
+      return fail(
+        res,
+        400,
+        "CONTRACTOR_INACTIVE",
+        `${contractor.name} is deactivated and cannot be assigned work.`,
+      );
+    }
+    if (!contractorCoversIssue(contractor, issue)) {
+      return fail(
+        res,
+        403,
+        "CONTRACTOR_OUT_OF_SCOPE",
+        `${contractor.name} is not registered for this issue's zone or city.`,
+      );
     }
 
     const previousContractor = issue.assignedWorker?.name || "Unassigned";
 
     issue.lastAdminActionAt = new Date();
     issue.assignedWorker = {
-      name: contractor ? contractor.name : contractorName,
-      contact: contractor ? contractor.phone : contractorContact || "",
-      workerId: contractor ? contractor._id : contractorId,
+      name: contractor.name,
+      contact: contractor.phone || "",
+      workerId: contractor._id,
     };
 
     // Update status to 'Assigned' if currently 'Reported', 'Acknowledged', or

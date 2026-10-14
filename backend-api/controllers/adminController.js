@@ -3,6 +3,7 @@ const { fail } = require('../utils/validation');
 const { ROLES } = require('../../shared/constants');
 const { scopeFilterQuery } = require('../utils/scope');
 const { logAudit } = require('../utils/audit');
+const Ward = require('../models/Ward');
 
 // Scope covers stateCode for super_admin and city_admin.
 // Aliases for Gujarat ('GJ' and 'GUJARAT') are handled to ensure cross-compatibility.
@@ -44,7 +45,20 @@ const getAdmins = async (req, res, next) => {
     } else if (req.user.role === ROLES.DISTRICT_ADMIN && req.user.zoneId) {
       query.zoneId = req.user.zoneId;
     } else if (req.user.role === ROLES.WARD_ADMIN && req.user.wardId) {
-      query.wardId = req.user.wardId;
+      if (role === ROLES.CONTRACTOR) {
+        const ward = await Ward.findById(req.user.wardId).select('zoneIds department').lean();
+        if (!ward || !req.user.department || ward.department !== req.user.department) {
+          return res.json([]);
+        }
+        query.department = req.user.department;
+        query.isActive = true;
+        query.$or = [
+          { zoneIds: { $in: ward.zoneIds || [] } },
+          { zoneId: { $in: ward.zoneIds || [] } },
+        ];
+      } else {
+        query.wardId = req.user.wardId;
+      }
     }
 
     const admins = await Admin.find(query).select('-password');

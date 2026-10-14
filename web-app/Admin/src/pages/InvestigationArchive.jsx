@@ -193,7 +193,11 @@ export default function InvestigationArchive() {
                                   </div>
                                   <div style={{ flex: 1 }}>
                                     <span style={{ fontSize: '12px', fontWeight: 'bold' }}>After (Resolved)</span>
-                                    <img src={issue.resolutionReport?.afterPhotoUrl || 'https://via.placeholder.com/150'} alt="After" style={{ width: '100%', borderRadius: '8px', marginTop: '8px', border: '2px solid #22c55e' }} />
+                                    {(issue.resolutionReport?.afterPhotoUrl || issue.resolutionPhotoUrl) ? (
+                                      <img src={issue.resolutionReport?.afterPhotoUrl || issue.resolutionPhotoUrl} alt="After" style={{ width: '100%', borderRadius: '8px', marginTop: '8px', border: '2px solid #22c55e' }} />
+                                    ) : (
+                                      <div className="no-photo-placeholder">No resolution photo uploaded.</div>
+                                    )}
                                   </div>
                                 </div>
                                 <p style={{ fontSize: '14px', marginTop: '16px' }}><strong>Resolution Note:</strong> {issue.resolutionReport?.description || 'No note'}</p>

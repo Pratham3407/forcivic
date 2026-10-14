@@ -3,9 +3,10 @@ import { useParams, useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { api, AdminApiError } from '../services/api';
 import Layout from '../components/Layout';
+// Lifecycle + transition rules are shared with the backend validator, so this
+// page can only ever offer an action the API will accept (shared/constants.js).
+import { STATUS_LIFECYCLE, STATUS_TRANSITIONS, VERIFIER_ROLES } from '../shared/constants';
 import './IssueDetailPage.css';
-
-const STATUS_FLOW = ['Reported', 'Acknowledged', 'Assigned', 'In Progress', 'Resolved', 'Verified/Closed'];
 
 export default function IssueDetailPage() {
   const { id: issueId } = useParams();
@@ -13,6 +14,7 @@ export default function IssueDetailPage() {
   
   const [issue, setIssue] = useState(null);
   const [contractors, setContractors] = useState([]);
+  const [contractorError, setContractorError] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
@@ -22,7 +24,8 @@ export default function IssueDetailPage() {
   
   const { user } = useAuth();
   const isContractor = user?.role === 'contractor';
-  const canUpdateStatus = user?.role === 'contractor' || user?.role === 'district_admin';
+  const canUpdateStatus = ['contractor', 'district_admin', 'ward_admin', 'city_admin', 'super_admin']
+    .includes(user?.role);
   
   // Resolution Modal State
   const [showResolveModal, setShowResolveModal] = useState(false);
@@ -49,11 +52,13 @@ export default function IssueDetailPage() {
   }, [issueId]);
 
   const fetchContractors = useCallback(async () => {
+    setContractorError(null);
     try {
       const data = await api.getAdmins({ role: 'contractor', limit: 100 });
       setContractors(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Failed to fetch contractors:', err);
+      setContractorError(err instanceof AdminApiError ? err.message : 'Could not load contractors');
     }
   }, []);
 
@@ -101,7 +106,6 @@ export default function IssueDetailPage() {
         finalResolutionReport = {
           description: resolveDescription || statusNote || (issue.resolutionReport?.description),
           afterPhotoUrl: finalPhoto,
-          location: issue.location
         };
       }
 
@@ -128,11 +132,8 @@ export default function IssueDetailPage() {
     setError(null);
     try {
       const targetId = issue.ticketId || issue._id;
-      const contractor = contractors.find(c => (c._id === selectedContractorId || c.adminId === selectedContractorId));
       await api.assignContractorToIssue(targetId, {
         contractorId: selectedContractorId,
-        contractorName: contractor?.name || 'Contractor',
-        contractorContact: contractor?.phone || '',
       });
       setSuccessMsg(`Contractor assigned successfully`);
       await fetchIssue();
@@ -188,7 +189,23 @@ export default function IssueDetailPage() {
 
   if (!issue) return <Layout><div className="page-error">Issue not found.</div></Layout>;
 
-  const currentIndex = STATUS_FLOW.indexOf(issue.status);
+  const currentIndex = STATUS_LIFECYCLE.indexOf(issue.status);
+
+  // Which status moves this account may actually perform from here. Driven by
+  // the same map the backend enforces, so an invalid jump is never offered in
+  // the first place (the API rejects it regardless of the UI).
+  const hasAssignee = Boolean(issue.assignedWorker?.workerId || issue.assignedWorker?.name);
+  const validNextStatuses = (STATUS_TRANSITIONS[issue.status] || []).filter((s) => {
+    if (isContractor) return s === 'In Progress' || s === 'Resolved';
+    if (s === 'Verified/Closed') return VERIFIER_ROLES.includes(user?.role);
+    return true;
+  });
+  // 'Assigned' is the outcome of assigning a contractor, so it is only offered
+  // once somebody is actually assigned.
+  const offeredStatuses = validNextStatuses.filter((s) => s !== 'Assigned' || hasAssignee);
+  const needsContractorFirst = validNextStatuses.includes('Assigned') && !hasAssignee;
+  const officerWillBeRecorded = !hasAssignee && !isContractor
+    && offeredStatuses.some((s) => s === 'In Progress' || s === 'Resolved');
 
   return (
     <Layout>
@@ -227,7 +244,7 @@ export default function IssueDetailPage() {
                 Status Lifecycle
               </h3>
               <div className="timeline-container horizontal-timeline">
-                {STATUS_FLOW.map((s, index) => {
+                {STATUS_LIFECYCLE.map((s, index) => {
                   const isCompleted = index <= currentIndex;
                   const isCurrent = index === currentIndex;
                   return (
@@ -236,7 +253,7 @@ export default function IssueDetailPage() {
                         {isCompleted ? <span className="material-symbols-outlined">check</span> : (index + 1)}
                       </div>
                       <div className="step-label">{s}</div>
-                      {index < STATUS_FLOW.length - 1 && <div className="step-connector"></div>}
+                      {index < STATUS_LIFECYCLE.length - 1 && <div className="step-connector"></div>}
                     </div>
                   );
                 })}
@@ -245,6 +262,25 @@ export default function IssueDetailPage() {
               {/* Status Update Actions */}
               {canUpdateStatus && (
                 <div className="status-actions">
+                  <p className="status-guidance">
+                    {issue.status === 'Flagged'
+                      ? 'This issue is flagged for moderation. Acknowledging it, or assigning a contractor, clears the flag and returns it to the lifecycle.'
+                      : offeredStatuses.length === 0
+                        ? `No further status change is available from "${issue.status}" for your role.`
+                        : `Next valid action${offeredStatuses.length > 1 ? 's' : ''} from "${issue.status}": ${offeredStatuses.join(', ')}.`}
+                  </p>
+                  {needsContractorFirst && (
+                    <p className="status-guidance warning">
+                      <span className="material-symbols-outlined">engineering</span>
+                      Assign a contractor first — "Assigned" means a contractor has been assigned.
+                    </p>
+                  )}
+                  {officerWillBeRecorded && (
+                    <p className="status-guidance warning">
+                      <span className="material-symbols-outlined">badge</span>
+                      No contractor is assigned. Starting or resolving this work records you as the acting officer on the issue.
+                    </p>
+                  )}
                   <textarea
                     className="note-input"
                     placeholder="Optional note for status update..."
@@ -253,14 +289,7 @@ export default function IssueDetailPage() {
                     rows={2}
                   />
                   <div className="action-buttons-grid">
-                    {STATUS_FLOW.map(s => {
-                      if (s === issue.status) return null;
-                      
-                      if (isContractor) {
-                        if (s !== 'In Progress' && s !== 'Resolved') return null;
-                        if (issue.status === 'Verified/Closed') return null;
-                      }
-
+                    {offeredStatuses.map(s => {
                       const isSuccess = s === 'Verified/Closed' || s === 'Resolved';
                       return (
                         <button
@@ -394,6 +423,12 @@ export default function IssueDetailPage() {
 
                 {!issue.assignedWorker?.name && (
                   <div className="assignment-form mt-3">
+                    {contractorError && (
+                      <div className="error-banner">
+                        {contractorError}
+                        <button type="button" onClick={fetchContractors}>Retry</button>
+                      </div>
+                    )}
                     <select
                       className="form-select"
                       value={selectedContractorId}
@@ -407,7 +442,7 @@ export default function IssueDetailPage() {
                           ))}
                         </optgroup>
                       ) : (
-                        <option disabled>No contractors in this department</option>
+                        <option disabled>{contractorError ? 'Contractor list unavailable' : 'No contractors in this department'}</option>
                       )}
                     </select>
                     <button 
@@ -437,7 +472,7 @@ export default function IssueDetailPage() {
               </header>
               <div className="modal-body">
                 <p className="modal-instructions">
-                  Please provide proof that this issue has been fixed. You must upload a clear "After" photo taken at the original location.
+                  Please provide proof that this issue has been fixed — an "After" photo is required.
                 </p>
                 
                 <div className="form-group">

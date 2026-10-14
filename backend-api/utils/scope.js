@@ -53,7 +53,9 @@ function scopeFilterQuery(user) {
       }
       return {};
     case ROLES.WARD_ADMIN:
-      return user.wardId ? { wardId: user.wardId } : {};
+      return user.wardId && user.department
+        ? { wardId: user.wardId, department: user.department }
+        : {};
     case ROLES.CONTRACTOR:
       return { 'assignedWorker.workerId': user.id };
     default:
@@ -75,4 +77,32 @@ function applyIssueScope(user, query = {}) {
   return { $and: [scope, query] };
 }
 
-module.exports = { scopeFilterQuery, applyIssueScope, ADMIN_ROLES };
+// Can a contractor account legitimately be dispatched to this issue? A
+// contractor carries its own coverage — `zoneIds` (multi-zone capable) or a
+// legacy single `zoneId` — plus a `cityId`. Only an EXPLICIT mismatch blocks the
+// dispatch (a contractor with no coverage recorded is not assumed to be out of
+// scope), so assignment is tightened without breaking legacy rosters.
+function contractorCoversIssue(contractor, issue) {
+  if (!contractor || !issue) return false;
+
+  const issueZone = issue.zoneId ? String(issue.zoneId) : '';
+  const contractorZones = [
+    ...(Array.isArray(contractor.zoneIds) ? contractor.zoneIds : []),
+    contractor.zoneId,
+  ]
+    .filter(Boolean)
+    .map(String);
+
+  if (issueZone && contractorZones.length > 0 && !contractorZones.includes(issueZone)) {
+    return false;
+  }
+
+  const issueCity = issue.cityId ? String(issue.cityId) : '';
+  if (issueCity && contractor.cityId && String(contractor.cityId) !== issueCity) {
+    return false;
+  }
+
+  return true;
+}
+
+module.exports = { scopeFilterQuery, applyIssueScope, contractorCoversIssue, ADMIN_ROLES };

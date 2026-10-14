@@ -140,7 +140,7 @@ Chosen to match your existing MERN background so you can move fast during the ha
 - **Smart Zone UI**: Redesigned the Ward Admin Creation map. Replaced error-prone manual polygon drawing with a precision map where City Admins instantly toggle/select pre-existing officially drawn Zones to assign jurisdictions.
 
 **Issue Resolution & Geographic Verification Workflow**
-- **Geofenced Verification**: Enforced a strict Haversine formula check on the backend (issueController.js). Workers/Admins must physically be within a 500m radius of the reported GPS location to successfully submit a resolution report.
+- **Resolution Verification**: A resolution report is rejected unless it carries an 'After' photo (issueController.js). The photo's capture location is deliberately NOT verified — a worker may take the photo on site and upload it to the ward office afterwards.
 - **Resolution Proofs**: Built the Verification UI for Zone Admins to review mandated 'After-Photos' and execution details before a ticket can be permanently closed.
 
 **Government Department vs Contractor Workflow Delegation**

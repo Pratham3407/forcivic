@@ -255,6 +255,38 @@ OTP_REQUEST_WINDOW_MINUTES=10
  
 ## 13. Context Log (append-only — newest entry on top)
 
+### [2026-10-14] — copilot — Contractor roster, Ward Admin scope, resolution media, and safe issue reset audit.
+
+**Scope:** `backend-api` auth/scope/admin routes and issue persistence, admin portal issue views,
+`backend-api/clean_db.js`, workflow regression tests, and AI handoff/context docs.
+
+**Did:** Ward Admin authentication now carries live `wardId` and `department`; issue scope requires
+both values. The admin roster route authorizes Ward Admins and resolves their ward's zone IDs,
+department, and active contractor coverage instead of querying a nonexistent contractor `wardId`.
+Assignment remains backend-authorized and roster-sourced. Resolution writes mirror
+`resolutionReport.afterPhotoUrl` to `resolutionPhotoUrl`, and admin/mobile-facing views use a
+persistent reference with an explicit missing-photo state. The issue detail page no longer sends
+client-supplied contractor contact/name or fabricated resolution coordinates. `clean_db.js` is now
+local-development-only, dry-run by default, and limited to issues plus directly linked comments,
+flags, notifications, and issue audit logs; it has not been executed.
+
+**Verification:** workflow regression suite **47 passed, 0 failed**; shared constants sync passed;
+error contract **5/5**, pagination **7/7**, media **7/7**, and admin portal production build
+passed. Portal lint remains blocked by pre-existing errors in `scratch_ward.jsx` and
+`ContractorDetailPanel.jsx`; no browser smoke test or destructive reset was run.
+
+### [2026-10-14] — claude-code — Workflow integrity: status transitions and assignment prerequisites now enforced by the API and mirrored by the admin UI.
+
+**Scope:** `shared/constants.js` (canonical rules), `backend-api` (`controllers/issueController.js`, `utils/scope.js`, `middleware/errorMiddleware.js`, `tests/issueWorkflow.test.js`), `web-app/Admin` (`pages/IssueDetailPage.jsx`, `components/IssueDetailPanel.jsx`, `pages/VerificationQueue.jsx`), `Readme.md`.
+
+**Did:** `updateIssueStatus` and `assignContractor` previously accepted any status for any admin (a Zone Admin could set `Assigned`/`In Progress`/`Resolved` on an unassigned issue) and neither write path applied issue scope (`applyIssueScope`), so an admin could mutate another zone's issue by ID. Both endpoints now: resolve the issue through the caller's scope (404 `NOT_FOUND` when out of scope, per §59 of this file — never 403), enforce `STATUS_TRANSITIONS[issue.status]` (400 `INVALID_TRANSITION`), require a contractor for `Assigned` (400 `ASSIGNMENT_REQUIRED`) and an `afterPhotoUrl` for `Resolved` (400 `MISSING_RESOLUTION_PROOF`), and restrict `Verified/Closed` to `VERIFIER_ROLES` (403 `FORBIDDEN`). `assignContractor` now requires a real `contractorId` ObjectId (400 `MISSING_CONTRACTOR` / `INVALID_CONTRACTOR`), resolves the roster record (`CONTRACTOR_NOT_FOUND`), rejects deactivated contractors (`CONTRACTOR_INACTIVE`) and out-of-zone contractors (`CONTRACTOR_OUT_OF_SCOPE`), and stores `{name, contact, workerId}` **from the roster** — client-supplied `contractorName`/`contractorContact` are no longer trusted. When no contractor is assigned and an admin drives the work themselves, the issue records an `officerInCharge` (name/contact) so accountability is never anonymous. Both admin status UIs (issue page + side panel) now derive their buttons from the same shared map and explain the next valid action; `VerificationQueue`'s approve gate reads `VERIFIER_ROLES` instead of a hardcoded string. The 50m resolution geofence was removed at the user's direction (photo capture location is not verified).
+
+**Decisions:** the rules live once in `shared/constants.js` (`STATUS_TRANSITIONS`, `WORK_OWNER_STATUSES`, `VERIFIER_ROLES`) and reach both the backend and the Vite portal through the existing `scripts/sync-shared-constants.js` propagation, so the UI cannot offer what the API rejects. `Assigned`/`In Progress`/`Resolved` are satisfiable by **either** a contractor **or** an acting official (documented lifecycle, chosen by the user); `Verified/Closed` stays Zone-Admin-only (`district_admin`), while the citizen verify/reopen path in the mobile app (`CITIZEN_TRANSITIONS`) is untouched and remains a separate, intentional exception. Per §59, an out-of-scope **issue** 404s, but an out-of-scope **contractor** 403s (`CONTRACTOR_OUT_OF_SCOPE`) — the roster record is a resource the admin can legitimately list, so no information leaks; `errorMiddleware` was adjusted (one condition) so an explicit 403 code survives instead of collapsing to `FORBIDDEN`. Reassignment keeps the lifecycle position and logs the handover (`oldValue` → `newValue`) rather than resetting the status.
+
+**Verification:** `node tests/issueWorkflow.test.js` — **45 passed, 0 failed** (rejects unassigned `Assigned`/`In Progress`/`Resolved`, invalid jumps, backwards moves, missing after-photo, unknown status and malformed/unknown/inactive/out-of-zone contractors; accepts the full Reported → Acknowledged → (acting officer recorded) → Resolved → Verified/Closed chain and the Resolved → In Progress rework path; cross-zone Zone Admin 404 on both endpoints; city_admin/ward_admin/contractor/civilian cannot verify; rejected calls leave status, timeline and audit trail untouched; response status equals stored status; assignment is taken from the roster, not client text). `node scripts/sync-shared-constants.js --check` clean (19 canonical exports, both copies in sync).
+
+**Open issues / blockers:** the portal's `node_modules` is not installed on this machine, so `npm run build`/`eslint` could not run — the three edited portal files were **syntax-parsed** only (Babel JSX parse, clean), not built. Pre-existing and unrelated, left untouched: `tests/phase2.test.js` fails on a `worker`-role scope case removed by an earlier commit, and `test-fixes.js` does not run (its `User.create` fixture predates `contact` being required, and it asserts the old 403-instead-of-404 plus the removed 500m geofence). `ward_admin` is authorized on the status route but the portal's `canUpdateStatus` gate excludes it (display-only mismatch), and `ward_admin_design.md`'s ward+department RBAC is still implemented as `wardId` alone. Nothing was committed (standing rule).
+
 ### [2026-10-03] — antigravity — Tasks 1–4 completed: Dark/Light consistency completed across all mobile screens, Profile theme switch (System/Light/Dark) wired, Bottom nav contained FAB redesigned, and AI photo→category suggestion built end-to-end (Google Gemini free tier Flash model in FastAPI ai-service + backend proxy + mobile flow). Mobile Jest (21 suites / 212 tests), `tsc --noEmit`, backend tests (6), and ai-service pytest (12) all green.
 
 **Scope:** `mobile-app` (Tasks 1–4), `backend-api` (Task 4), `ai-service` (Task 4).

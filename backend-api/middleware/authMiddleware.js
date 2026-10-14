@@ -62,13 +62,14 @@ const protect = async (req, res, next) => {
       email: decoded.email,
       workerId: decoded.workerId,
       role: decoded.role,
-      department: decoded.department,
       pincode: decoded.pincode,
       // Scope fields come from the live account (never stale token claims) so a
       // scope reassignment takes effect immediately without waiting for expiry.
       stateCode: account.stateCode || decoded.stateCode || '',
       cityId: account.cityId || null,
       zoneId: account.zoneId || null,
+      wardId: account.wardId || null,
+      department: account.department || decoded.department || '',
       isActive: account.isActive,
       tokenVersion: account.tokenVersion,
     };
@@ -103,11 +104,12 @@ const optionalProtect = (req, res, next) => {
         email: decoded.email,
         workerId: decoded.workerId,
         role: decoded.role,
-        department: decoded.department,
         pincode: decoded.pincode,
         stateCode: decoded.stateCode || '',
         cityId: decoded.cityId || null,
         zoneId: decoded.zoneId || null,
+        wardId: decoded.wardId || null,
+        department: decoded.department || '',
       };
     } catch (error) {
       // ignore invalid/expired token on optional routes
