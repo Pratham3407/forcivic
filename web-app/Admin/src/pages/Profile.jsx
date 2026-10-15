@@ -1,6 +1,7 @@
 import { useState, useEffect } from 'react';
 import Layout from '../components/Layout';
 import { api, AdminApiError } from '../services/api';
+import { useAuth } from '../context/AuthContext';
 import './Profile.css';
 
 export default function Profile() {
@@ -10,6 +11,7 @@ export default function Profile() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState(null);
   const [successMsg, setSuccessMsg] = useState(null);
+  const { updateUser } = useAuth();
 
   const [formData, setFormData] = useState({
     name: '',
@@ -79,8 +81,10 @@ export default function Profile() {
       setSuccessMsg(res.message);
       if (res.pendingRequest) {
         setPendingRequest(res.pendingRequest);
-      } else if (res.data) {
+      }
+      if (res.data) {
         setProfile(res.data);
+        updateUser(res.data);
       }
     } catch (err) {
       setError(err instanceof AdminApiError ? err.message : 'Failed to update profile');
@@ -239,7 +243,7 @@ export default function Profile() {
 
             <div className="form-actions">
               <button type="submit" className="btn-primary" disabled={saving}>
-                {saving ? 'Processing...' : (isSuperAdmin ? 'Update Profile' : 'Request Update')}
+                {saving ? 'Processing...' : 'Update Profile'}
               </button>
             </div>
           </form>

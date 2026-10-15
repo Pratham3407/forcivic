@@ -40,7 +40,7 @@ const getProfile = async (req, res, next) => {
 const updateProfile = async (req, res, next) => {
   try {
     const { name, phone, contact, address, aadharNumber, designation, stateCode, cityId, avatarUrl } = req.body;
-    
+
     // Normalize phone/contact depending on if it's admin or worker
     const requestedChanges = {};
     if (name) requestedChanges.name = name;
@@ -51,23 +51,49 @@ const updateProfile = async (req, res, next) => {
     if (designation && req.user.role !== 'civilian') requestedChanges.designation = designation;
     if (stateCode) requestedChanges.stateCode = stateCode;
     if (cityId) requestedChanges.cityId = cityId;
-    if (avatarUrl) requestedChanges.avatarUrl = avatarUrl;
 
-    if (Object.keys(requestedChanges).length === 0) {
+    // A profile picture is a personal preference and must not be blocked
+    // behind the approval workflow used for official profile fields. Use an
+    // own-property check so a user can also clear an existing picture.
+    const hasAvatarUpdate = Object.prototype.hasOwnProperty.call(req.body || {}, 'avatarUrl');
+    const avatarChanges = hasAvatarUpdate ? { avatarUrl: avatarUrl || '' } : {};
+
+    if (Object.keys(requestedChanges).length === 0 && !hasAvatarUpdate) {
       return res.status(400).json({ success: false, message: 'No valid fields provided for update' });
     }
 
-    // Super Admins update immediately (provisioning-tier account).
-    if (req.user.role === ROLES.SUPER_ADMIN || req.user.role === ROLES.CITY_ADMIN) {
-      const updatedUser = await Admin.findByIdAndUpdate(
+    // Profile pictures update immediately for every admin role. Official
+    // profile fields continue to use the existing approval workflow.
+    let updatedUser = null;
+    const updatesImmediately =
+      req.user.role === ROLES.SUPER_ADMIN || req.user.role === ROLES.CITY_ADMIN;
+    if (hasAvatarUpdate && !updatesImmediately) {
+      updatedUser = await Admin.findByIdAndUpdate(
         req.user.id,
-        { $set: requestedChanges },
+        { $set: avatarChanges },
         { new: true }
       ).select('-password');
-      
+    }
+
+    // Super Admins update all submitted fields immediately (provisioning-tier account).
+    if (updatesImmediately) {
+      updatedUser = await Admin.findByIdAndUpdate(
+        req.user.id,
+        { $set: { ...requestedChanges, ...avatarChanges } },
+        { new: true }
+      ).select('-password');
+
       return res.json({
         success: true,
         message: 'Profile updated successfully',
+        data: updatedUser
+      });
+    }
+
+    if (Object.keys(requestedChanges).length === 0) {
+      return res.json({
+        success: true,
+        message: 'Profile picture updated successfully',
         data: updatedUser
       });
     }
@@ -91,6 +117,7 @@ const updateProfile = async (req, res, next) => {
     res.json({
       success: true,
       message: 'Profile update request submitted for approval by City Admin',
+      data: updatedUser,
       pendingRequest: existingRequest ? existingRequest.requestedChanges : requestedChanges
     });
   } catch (error) {

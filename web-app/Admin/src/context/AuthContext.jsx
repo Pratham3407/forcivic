@@ -98,6 +98,11 @@ export function AuthProvider({ children }) {
     setSessionExpired(false);
   }, []);
 
+  const updateUser = useCallback((updatedUser) => {
+    setUser(updatedUser);
+    api.setAdmin(updatedUser);
+  }, []);
+
   const value = {
     user,
     loading,
@@ -108,6 +113,7 @@ export function AuthProvider({ children }) {
     logout,
     clearError,
     clearSessionExpired,
+    updateUser,
     isAuthenticated: !!user,
   };
 
