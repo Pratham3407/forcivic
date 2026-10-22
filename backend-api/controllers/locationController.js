@@ -8,6 +8,26 @@ const REQUEST_TIMEOUT_MS = 6000;
 const { getStates, getCitiesForState, normalizeStateName } = require('../utils/indiaLocations');
 const { lookupPincode } = require('../utils/pincodeLookup');
 const { fail } = require('../utils/validation');
+const { extractGeometry, validateGeometry } = require('../utils/geo');
+
+function matchesRequestedBoundary(result, name, stateName) {
+  const address = result && result.address && typeof result.address === 'object' ? result.address : {};
+  const requestedName = name.toLowerCase();
+  const requestedState = stateName.toLowerCase();
+  const entityNames = [
+    address.city,
+    address.town,
+    address.village,
+    address.municipality,
+    address.county,
+    address.city_district,
+  ].filter(Boolean).map((value) => String(value).toLowerCase());
+  const resultState = String(address.state || '').toLowerCase();
+  const nameMatches = entityNames.some((value) => value === requestedName)
+    || String(result.display_name || '').toLowerCase().startsWith(`${requestedName},`);
+  const stateMatches = !requestedState || !resultState || resultState === requestedState;
+  return nameMatches && stateMatches;
+}
 
 // Shared normalization for Nominatim address objects. Reverse and forward
 // geocoders must produce the same layout so the app has ONE geocoding shape.
@@ -104,6 +124,71 @@ const getCityPolygon = async (req, res, next) => {
       return fail(res, 404, 'NOT_FOUND', 'City not found in GIS database');
     }
     res.json(city);
+  } catch (error) {
+    next(error);
+  }
+};
+
+const fetchCityBoundary = async (req, res, next) => {
+  try {
+    const name = String(req.query.name || '').trim();
+    const rawState = String(req.query.stateCode || req.query.state || '').trim();
+    const stateCode = rawState.toUpperCase() === 'GUJARAT' ? 'GJ' : rawState.toUpperCase();
+    if (!name) return fail(res, 400, 'VALIDATION_ERROR', 'name query parameter is required');
+    const stateName = stateCode === 'GJ' ? 'Gujarat' : rawState;
+    const query = stateName ? `${name}, ${stateName}, India` : `${name}, India`;
+    const params = new URLSearchParams({
+      q: query,
+      format: 'jsonv2',
+      'accept-language': 'en',
+      polygon_geojson: '1',
+      addressdetails: '1',
+      limit: '5',
+      countrycodes: 'in',
+    });
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let data;
+    try {
+      const response = await fetch(`${SEARCH_URL}?${params.toString()}`, {
+        headers: {
+          'User-Agent': 'ForLokCivic/1.0 (boundary ingestion)',
+          Accept: 'application/json',
+        },
+        signal: controller.signal,
+      });
+      if (!response.ok) return fail(res, 502, 'GEOCODE_FAILED', 'The boundary service is not available right now.');
+      data = await response.json();
+    } finally {
+      clearTimeout(timeout);
+    }
+    const candidates = (Array.isArray(data) ? data : [])
+      .filter((result) => matchesRequestedBoundary(result, name, stateName))
+      .map((result) => ({ result, geometry: extractGeometry(result.geojson) }))
+      .map((candidate) => ({ ...candidate, check: validateGeometry(candidate.geometry) }))
+      .filter((candidate) => candidate.check.ok);
+    if (candidates.length > 1) {
+      return fail(res, 409, 'BOUNDARY_AMBIGUOUS', `Multiple usable boundaries were found for "${name}". Select or upload one explicitly.`);
+    }
+    if (candidates.length === 1) {
+      const { result, geometry, check } = candidates[0];
+      return res.json({
+        name,
+        stateCode,
+        displayName: result.display_name || name,
+        geometry,
+        boundaryStatus: 'approximate',
+        boundarySource: 'nominatim',
+        boundarySourceUrl: result.osm_type && result.osm_id
+          ? `https://www.openstreetmap.org/${result.osm_type}/${result.osm_id}`
+          : `${SEARCH_URL}?q=${encodeURIComponent(query)}`,
+        warnings: [
+          'This OpenStreetMap boundary is approximate and must be reviewed before use.',
+          ...check.warnings,
+        ],
+      });
+    }
+    return fail(res, 404, 'BOUNDARY_NOT_FOUND', `No usable polygon boundary was found for "${name}".`);
   } catch (error) {
     next(error);
   }
@@ -276,4 +361,13 @@ const forwardGeocode = async (req, res, next) => {
   }
 };
 
-module.exports = { reverseGeocode, forwardGeocode, listStates, listCities, listDbCities, getCityPolygon, lookupPincodeController };
+module.exports = {
+  reverseGeocode,
+  forwardGeocode,
+  listStates,
+  listCities,
+  listDbCities,
+  getCityPolygon,
+  fetchCityBoundary,
+  lookupPincodeController,
+};

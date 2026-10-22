@@ -16,6 +16,13 @@ const CitySchema = new mongoose.Schema(
       },
       coordinates: { type: Array },
     },
+    boundaryStatus: {
+      type: String,
+      enum: ['validated', 'approximate', 'missing'],
+      default: 'missing',
+    },
+    boundarySource: { type: String, default: '' },
+    boundarySourceUrl: { type: String, default: '' },
     center: { type: [Number] }, // [longitude, latitude] for fast nearest-neighbor fallback
     isActive: { type: Boolean, default: true },
   },

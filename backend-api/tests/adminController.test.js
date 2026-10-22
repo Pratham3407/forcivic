@@ -137,6 +137,8 @@ async function main() {
   const retryCity = await City.findOne({ name: 'Retry City', stateCode: 'GJ' });
   assert.ok(retryCity);
   assert.strictEqual(await Zone.countDocuments({ cityId: retryCity._id, name: 'Retry City Default Zone' }), 1);
+  assert.strictEqual(retryCity.boundaryStatus, 'validated');
+  assert.strictEqual(retryCity.boundarySource, 'admin_upload');
 
   const forbiddenCreate = await invoke(createAdmin, {
     user: { role: 'city_admin', stateCode: 'GJ', cityId: cityA._id },

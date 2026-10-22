@@ -354,6 +354,12 @@ class AdminApiService {
     return this.request(`/location/city-polygon/${encodeURIComponent(cityId)}`);
   }
 
+  async getCityBoundary({ name, stateCode }) {
+    const query = new URLSearchParams({ name });
+    if (stateCode) query.append('stateCode', stateCode);
+    return this.request(`/location/city-boundary?${query.toString()}`);
+  }
+
   // Profile Management
   async getProfile() {
     return this.request('/profile');

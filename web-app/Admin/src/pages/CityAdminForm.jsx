@@ -86,6 +86,9 @@ export default function CityAdminForm() {
     password: '',
     confirmPassword: '',
     assignedArea: '',
+    boundaryStatus: '',
+    boundarySource: '',
+    boundarySourceUrl: '',
     cityId: '',
     phone: '',
     photoUrl: '',
@@ -95,40 +98,17 @@ export default function CityAdminForm() {
     if (!cityName) return;
     try {
       setLoadingBoundary(true);
-      const res = await fetch(`https://nominatim.openstreetmap.org/search?city=${encodeURIComponent(cityName)}&state=${encodeURIComponent(stateName)}&country=India&polygon_geojson=1&format=json`);
-      const data = await res.json();
-      if (data && data.length > 0) {
-        let match = data.find(item => item.geojson && (item.geojson.type === 'Polygon' || item.geojson.type === 'MultiPolygon'));
-        
-        // Fallback: If OSM only has a point node for this city, create a polygon from its bounding box
-        if (!match && data[0].boundingbox) {
-          match = data[0];
-          const [minLat, maxLat, minLon, maxLon] = match.boundingbox.map(Number);
-          match.geojson = {
-            type: 'Polygon',
-            coordinates: [[
-              [minLon, minLat],
-              [maxLon, minLat],
-              [maxLon, maxLat],
-              [minLon, maxLat],
-              [minLon, minLat]
-            ]]
-          };
-        }
-
-        if (match && match.geojson) {
-          setFormData(prev => ({ ...prev, assignedArea: JSON.stringify(match.geojson) }));
-        } else {
-          alert(`Could not find an exact map boundary polygon for ${cityName} automatically.`);
-          setFormData(prev => ({ ...prev, assignedArea: '' }));
-        }
-      } else {
-        alert(`No geographic data found for ${cityName} in dictionary.`);
-        setFormData(prev => ({ ...prev, assignedArea: '' }));
-      }
+      const result = await api.getCityBoundary({ name: cityName, stateCode: stateName });
+      setFormData(prev => ({
+        ...prev,
+        assignedArea: JSON.stringify(result.geometry),
+        boundaryStatus: result.boundaryStatus,
+        boundarySource: result.boundarySource,
+        boundarySourceUrl: result.boundarySourceUrl,
+      }));
     } catch (e) {
       console.error(e);
-      alert('Failed to fetch boundary from dictionary.');
+      alert(e instanceof AdminApiError ? e.message : 'Failed to fetch a validated boundary.');
     } finally {
       setLoadingBoundary(false);
     }
