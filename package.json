@@ -1,0 +1,12 @@
+{
+  "name": "forlok",
+  "private": true,
+  "scripts": {
+    "dev": "wt --title BACKEND -d backend-api cmd /k npm run dev ; new-tab --title AI -d ai-service cmd /k python main.py ; new-tab --title WEB -d web-app/Admin cmd /k npm run dev ; new-tab --title MOBILE -d mobile-app cmd /k npx expo start",
+    "dev:one": "concurrently -n BACKEND,AI,WEB -c green,cyan,yellow \"npm --prefix backend-api run dev\" \"cd ai-service && python -u main.py\" \"npm --prefix web-app/Admin run dev\"",
+    "install:all": "npm install && npm --prefix backend-api install && npm --prefix web-app/Admin install && npm --prefix mobile-app install"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0"
+  }
+}

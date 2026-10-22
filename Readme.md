@@ -163,6 +163,27 @@ Chosen to match your existing MERN background so you can move fast during the ha
 **Admin Profile Persistence & Multi-Zone Contractor Upgrades**
 - **Profile Image Persistence**: Completely refactored the image upload logic across `CityAdminForm.jsx`, `WardAdminForm.jsx`, and `ContractorForm.jsx`. Replaced transient `URL.createObjectURL` logic with robust `FileReader` Base64 encoding. Updated the `Admin` backend schema and controllers to reliably persist these as `avatarUrl`, ensuring profile photos actually survive page reloads and render everywhere.
 - **Contractor Multi-Zone Support**: Upgraded the `Admin` schema to support an array of `zoneIds` for Contractors (previously restricted to a single zone). A large contractor can now span multiple administrative zones within a city.
-- **Super Admin Contractor Creation**: Overhauled the Contractor creation form by adding cascading **State** and **City Filter** dropdowns. Super Admins can now explicitly drill down to a specific city before assigning the new multi-select zone checkboxes, preventing them from seeing a statewide dump of all zones.
+- **Super Admin Contractor Creation**: Overhauled the contractor creation form by adding cascading **State** and **City Filter** dropdowns. Super Admins can now explicitly drill down to a specific city before assigning the new multi-select zone checkboxes, preventing them from seeing a statewide dump of all zones.
 - **Routing & UI Fixes**: Fixed a `404` navigation bug by redirecting the Contractor cancellation button to `/contractors` instead of the deprecated `/workforce` route. Re-styled the `View Details` and `Edit` action buttons on the Contractor Operations dashboard to seamlessly match the broader UI theme (`contractor-action-btn`).
+
+---
+
+## 10. Development — one-command launcher
+
+From the repo root:
+
+| Command | What it does |
+|---|---|
+| `npm run install:all` | Installs deps for root, `backend-api`, `web-app/Admin`, `mobile-app`, and creates `ai-service/.venv` + installs `requirements.txt` (idempotent). |
+| `npm run dev` | **backend + AI + web in a single terminal** — labeled, color-coded logs (`BACKEND`/`AI`/`WEB`) via `concurrently`. Ctrl+C stops everything. Mobile is **not** included here (Expo needs an interactive terminal). |
+| `npm run dev:terminals` | **Everything including mobile, one window/tab per service** (backend, ai, web, mobile). Mobile runs fully interactive — Expo QR code, key menu, live reload. **This is the recommended way to run the Expo app.** |
+| `npm run dev:backend` / `dev:ai` / `dev:web` / `dev:mobile` | Start a single service. `dev:mobile` runs `expo start --offline` interactively (QR + key menu), exactly like `npx expo start`. |
+
+Ports (unchanged): backend-api `5000`, ai-service `8000`, web-app/Admin `5173`, mobile-app `8081`.
+
+`npm run dev` runs a warn-only pre-flight first (`npm run preflight`): checks shared-constants sync, `node_modules`/Python venv presence, `.env` files + required keys (names only — values are never printed), and whether the four ports are free (naming the occupying process when not). Warnings print the exact fix command but **never block startup**.
+
+Notes:
+- Expo's QR code and interactive key menu need a real terminal, which is why `dev:terminals` (or standalone `dev:mobile`) is the right way to work on the mobile app; the combined `npm run dev` deliberately leaves mobile out.
+- Works on Windows, macOS and Linux — the AI launcher picks `python`/`python3` and the venv's `Scripts/` or `bin/` interpreter automatically; `dev:terminals` uses Windows Terminal (`wt`) or classic `cmd` on Windows, Terminal.app on macOS, and `gnome-terminal`/`x-terminal-emulator` on Linux.
 
