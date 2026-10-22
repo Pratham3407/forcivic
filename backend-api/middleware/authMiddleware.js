@@ -94,23 +94,42 @@ const protect = async (req, res, next) => {
 // Attach req.user when a valid Bearer token is present, but never reject.
 // Used on public read endpoints (e.g. GET /issues) so hasUpvoted can be derived
 // from the authenticated identity when available without forcing login.
-const optionalProtect = (req, res, next) => {
+const optionalProtect = async (req, res, next) => {
   if (req.headers.authorization && req.headers.authorization.startsWith('Bearer')) {
     try {
       const decoded = jwt.verify(req.headers.authorization.split(' ')[1], JWT_SECRET);
+      const account = await loadAccount(decoded.role, decoded.id);
+      const tokenIsCurrent =
+        account &&
+        account.isActive !== false &&
+        (decoded.v ?? 0) === (account.tokenVersion ?? 1);
+      if (!tokenIsCurrent) return next();
+
       req.user = {
         id: decoded.id,
         contact: decoded.contact,
         email: decoded.email,
         workerId: decoded.workerId,
         role: decoded.role,
-        pincode: decoded.pincode,
-        stateCode: decoded.stateCode || '',
-        cityId: decoded.cityId || null,
-        zoneId: decoded.zoneId || null,
-        wardId: decoded.wardId || null,
-        department: decoded.department || '',
+        pincode: account.pincode || decoded.pincode,
+        stateCode: account.stateCode || decoded.stateCode || '',
+        cityId: account.cityId || null,
+        zoneId: account.zoneId || null,
+        wardId: account.wardId || null,
+        department: account.department || decoded.department || '',
       };
+
+      if (
+        (decoded.role === 'district_admin' || decoded.role === 'city_admin') &&
+        account.assignedArea &&
+        String(account.assignedArea).startsWith('{')
+      ) {
+        try {
+          req.user.assignedAreaGeo = JSON.parse(account.assignedArea);
+        } catch {
+          // Ignore malformed legacy polygons; the live ID scope remains authoritative.
+        }
+      }
     } catch (error) {
       // ignore invalid/expired token on optional routes
     }

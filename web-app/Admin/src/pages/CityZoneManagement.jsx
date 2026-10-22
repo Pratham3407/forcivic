@@ -35,9 +35,10 @@ export default function CityZoneManagement() {
         if (cData && cData.cities) setCities(cData.cities);
       }
       
+      const cityScope = selectedCity || (user?.role === 'city_admin' ? user.cityId : '');
       const [zData, cDataAdmins] = await Promise.all([
-        api.getAdmins({ role: 'district_admin' }),
-        api.getAdmins({ role: 'city_admin' })
+        api.getAdmins({ role: 'district_admin', ...(cityScope ? { cityId: cityScope } : {}) }),
+        api.getAdmins({ role: 'city_admin', ...(cityScope ? { cityId: cityScope } : {}) })
       ]);
       
       setZoneAdmins(Array.isArray(zData) ? zData : []);
@@ -312,11 +313,15 @@ export default function CityZoneManagement() {
                             <td>
                               <span className="zone-badge">
                                 <span className="material-symbols-outlined">layers</span>
-                                {zAdmin?.assignedArea?.startsWith('{') ? 'Zone Polygon' : (zAdmin?.assignedArea || 'Global')}
+                                {zAdmin?.hasBoundary ? 'Zone Polygon' : 'No boundary'}
                               </span>
                             </td>
                             <td>
-                              {zAdmin ? <span className="status-badge available">Active</span> : <span className="status-badge inactive">N/A</span>}
+                              {!zAdmin
+                                ? <span className="status-badge inactive">N/A</span>
+                                : zAdmin.zoneStatus === 'active'
+                                  ? <span className="status-badge available">Active</span>
+                                  : <span className="status-badge inactive">{zAdmin.zoneStatus || 'Needs attention'}</span>}
                             </td>
                             <td>
                               {zAdmin && (

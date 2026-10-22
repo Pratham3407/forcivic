@@ -1,5 +1,5 @@
 {
-  "savedAt": "2026-09-25T16:09:30.241Z",
+  "savedAt": "2026-10-22T08:19:43.041Z",
   "pincodes": {
     "380006": {
       "pincode": "380006",
@@ -29,12 +29,26 @@
       "district": "Ahmedabad",
       "checkedAt": "2026-08-15T13:36:50.691Z"
     },
+    "387001": {
+      "pincode": "387001",
+      "state": "Gujarat",
+      "city": "Kheda",
+      "district": "Kheda",
+      "checkedAt": "2026-10-15T06:43:15.749Z"
+    },
     "388120": {
       "pincode": "388120",
       "state": "Gujarat",
       "city": "Anand",
       "district": "Anand",
       "checkedAt": "2026-09-22T16:13:04.242Z"
+    },
+    "388121": {
+      "pincode": "388121",
+      "state": "Gujarat",
+      "city": "Anand",
+      "district": "Anand",
+      "checkedAt": "2026-10-22T08:19:43.040Z"
     },
     "388421": {
       "pincode": "388421",
@@ -63,6 +77,20 @@
       "city": "Surat",
       "district": "Surat",
       "checkedAt": "2026-09-25T16:09:30.241Z"
+    },
+    "700097": {
+      "pincode": "700097",
+      "state": "West Bengal",
+      "city": "North 24 Parganas",
+      "district": "North 24 Parganas",
+      "checkedAt": "2026-10-22T08:19:22.722Z"
+    },
+    "700101": {
+      "pincode": "700101",
+      "state": "West Bengal",
+      "city": "North 24 Parganas",
+      "district": "North 24 Parganas",
+      "checkedAt": "2026-10-15T06:36:27.388Z"
     },
     "826001": {
       "pincode": "826001",

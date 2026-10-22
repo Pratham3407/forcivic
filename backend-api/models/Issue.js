@@ -29,7 +29,7 @@ const IssueSchema = new mongoose.Schema(
     // 'unrouted' (nothing resolvable).
     routingStatus: {
       type: String,
-      enum: ['routed', 'geolocated', 'nearest', 'unrouted'],
+      enum: ['routed', 'nearest', 'city_routed', 'geolocated', 'unrouted'],
       default: 'unrouted',
       index: true,
     },

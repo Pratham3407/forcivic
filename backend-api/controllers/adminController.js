@@ -1,9 +1,49 @@
+const mongoose = require('mongoose');
 const Admin = require('../models/Admin');
 const { fail } = require('../utils/validation');
 const { ROLES } = require('../../shared/constants');
 const { scopeFilterQuery } = require('../utils/scope');
 const { logAudit } = require('../utils/audit');
 const Ward = require('../models/Ward');
+const Zone = require('../models/Zone');
+
+function parseBoundary(value) {
+  let feature;
+  try {
+    feature = typeof value === 'string' ? JSON.parse(value) : value;
+  } catch {
+    return null;
+  }
+  const geometry = feature && feature.geometry ? feature.geometry : feature;
+  if (!geometry || !['Polygon', 'MultiPolygon'].includes(geometry.type)) return null;
+  const rings = geometry.type === 'Polygon'
+    ? geometry.coordinates
+    : geometry.coordinates.flat();
+  if (!Array.isArray(rings) || rings.length === 0 || rings.some((ring) => !Array.isArray(ring) || ring.length < 4)) {
+    return null;
+  }
+  return geometry;
+}
+
+function boundaryCenter(geometry) {
+  const coordinates = geometry.type === 'Polygon'
+    ? geometry.coordinates[0]
+    : geometry.coordinates[0][0];
+  if (!Array.isArray(coordinates) || coordinates.length === 0) return null;
+  let minX = Infinity;
+  let minY = Infinity;
+  let maxX = -Infinity;
+  let maxY = -Infinity;
+  for (const coordinate of coordinates) {
+    const [lng, lat] = coordinate;
+    if (!Number.isFinite(lng) || !Number.isFinite(lat)) return null;
+    minX = Math.min(minX, lng);
+    minY = Math.min(minY, lat);
+    maxX = Math.max(maxX, lng);
+    maxY = Math.max(maxY, lat);
+  }
+  return [(minX + maxX) / 2, (minY + maxY) / 2];
+}
 
 // Scope covers stateCode for super_admin and city_admin.
 // Aliases for Gujarat ('GJ' and 'GUJARAT') are handled to ensure cross-compatibility.
@@ -27,7 +67,7 @@ function stateScope(user) {
 // @access  Private (Super Admin, City Admin)
 const getAdmins = async (req, res, next) => {
   try {
-    const { role } = req.query;
+    const { role, cityId, includeArea } = req.query;
     let query = {};
     if (role) query.role = role;
 
@@ -36,6 +76,12 @@ const getAdmins = async (req, res, next) => {
       return fail(res, 403, 'FORBIDDEN', 'Admin scope is not configured');
     }
     Object.assign(query, scope);
+    if (cityId) {
+      if (!mongoose.Types.ObjectId.isValid(cityId)) {
+        return fail(res, 400, 'VALIDATION_ERROR', 'cityId must be a valid city identifier');
+      }
+      query.cityId = cityId;
+    }
 
     // If city_admin, sub-admins (district_admin / ward_admin) are scoped to their city
     if (req.user.role === ROLES.CITY_ADMIN && req.user.cityId) {
@@ -61,7 +107,29 @@ const getAdmins = async (req, res, next) => {
       }
     }
 
-    const admins = await Admin.find(query).select('-password');
+    const includeGeometry = includeArea === 'true';
+    const admins = await Admin.find(query).select('-password').lean();
+    admins.forEach((admin) => {
+      admin.hasBoundary = Boolean(admin.assignedArea);
+      if (!includeGeometry) delete admin.assignedArea;
+    });
+    if (role === ROLES.DISTRICT_ADMIN) {
+      const zoneIds = admins.map((admin) => admin.zoneId).filter(Boolean);
+      const zones = await Zone.find({ _id: { $in: zoneIds } })
+        .select('_id cityId isActive')
+        .lean();
+      const zoneById = new Map(zones.map((zone) => [String(zone._id), zone]));
+      admins.forEach((admin) => {
+        const zone = admin.zoneId ? zoneById.get(String(admin.zoneId)) : null;
+        admin.zoneStatus = !zone
+          ? 'missing'
+          : zone.isActive === false
+            ? 'inactive'
+            : String(zone.cityId) !== String(admin.cityId)
+              ? 'mismatched_city'
+              : 'active';
+      });
+    }
     res.json(admins);
   } catch (error) {
     next(error);
@@ -94,8 +162,6 @@ const getAdminById = async (req, res, next) => {
 const createAdmin = async (req, res, next) => {
   try {
     const { adminId: reqAdminId, name, email, password, role, assignedArea, department, phone, designation, stateCode, cityId, zoneId, zoneIds, wardName, avatarUrl, photoUrl } = req.body;
-    const mongoose = require('mongoose');
-
     if (!name || !email || !password) {
       return fail(res, 400, 'MISSING_FIELDS', 'Name, email, and password are required');
     }
@@ -128,13 +194,11 @@ const createAdmin = async (req, res, next) => {
     if (effectiveRole === ROLES.CITY_ADMIN && cityId && !mongoose.Types.ObjectId.isValid(cityId)) {
       const City = require('../models/City');
       let city = await City.findOne({ name: cityId, stateCode: req.user.stateCode });
+      const geometry = assignedArea ? parseBoundary(assignedArea) : null;
+      if (assignedArea && !geometry) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'assignedArea must contain a valid Polygon or MultiPolygon');
+      }
       if (!city) {
-        let feature = null;
-        try {
-          if (assignedArea) feature = JSON.parse(assignedArea);
-        } catch (e) {}
-
-        const geometry = feature ? (feature.geometry || feature) : null;
         city = await City.create({
           name: cityId,
           stateCode: req.user.stateCode,
@@ -142,8 +206,26 @@ const createAdmin = async (req, res, next) => {
           isActive: true
         });
         autoGeneratedCity = city;
+      } else if (geometry) {
+        // A repeated city name is an update to the existing GIS record, not a
+        // reason to silently retain its old boundary.
+        city.boundary = geometry;
+        city.isActive = true;
+        await city.save();
+        autoGeneratedCity = city;
       }
       resolvedCityId = city._id;
+    }
+
+    let zoneGeometry = null;
+    if (effectiveRole === ROLES.DISTRICT_ADMIN) {
+      if (!assignedArea || !resolvedCityId) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'A city and geographic zone boundary are required');
+      }
+      zoneGeometry = parseBoundary(assignedArea);
+      if (!zoneGeometry || !boundaryCenter(zoneGeometry)) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'assignedArea must contain a valid Polygon or MultiPolygon');
+      }
     }
 
     if (effectiveRole === ROLES.CONTRACTOR) {
@@ -198,36 +280,23 @@ const createAdmin = async (req, res, next) => {
       } catch (err) {
         console.error('Failed to auto-create Ward for admin:', err);
       }
-    } else if (effectiveRole === ROLES.DISTRICT_ADMIN && assignedArea && resolvedCityId) {
+    } else if (effectiveRole === ROLES.DISTRICT_ADMIN && zoneGeometry && resolvedCityId) {
       try {
         const Zone = require('../models/Zone');
-        const feature = JSON.parse(assignedArea);
-        const geometry = feature.geometry || feature;
-        
-        // Calculate center using simple bounding box centroid for fast routing fallback
-        let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
-        const coords = geometry.type === 'Polygon' ? geometry.coordinates[0] : geometry.coordinates[0][0];
-        coords.forEach(([lng, lat]) => {
-          if (lng < minX) minX = lng;
-          if (lng > maxX) maxX = lng;
-          if (lat < minY) minY = lat;
-          if (lat > maxY) maxY = lat;
-        });
-        const center = [(minX + maxX) / 2, (minY + maxY) / 2];
-
         const newZone = await Zone.create({
           name: `Zone for ${name}`,
           cityId: resolvedCityId,
           stateCode: req.user.stateCode,
-          boundary: geometry,
-          center,
+          boundary: zoneGeometry,
+          center: boundaryCenter(zoneGeometry),
           isActive: true
         });
         
         admin.zoneId = newZone._id;
         await admin.save();
       } catch (err) {
-        console.error('Failed to auto-create Zone for district_admin:', err);
+        await Admin.deleteOne({ _id: admin._id });
+        throw new Error(`Zone provisioning failed: ${err.message}`);
       }
     } else if (effectiveRole === ROLES.CITY_ADMIN && autoGeneratedCity && autoGeneratedCity.boundary) {
       try {
@@ -243,14 +312,27 @@ const createAdmin = async (req, res, next) => {
         });
         const center = [(minX + maxX) / 2, (minY + maxY) / 2];
 
-        await Zone.create({
-          name: `${autoGeneratedCity.name} Default Zone`,
+        const defaultZoneName = `${autoGeneratedCity.name} Default Zone`;
+        const existingDefaultZone = await Zone.findOne({
           cityId: autoGeneratedCity._id,
-          stateCode: req.user.stateCode,
-          boundary: geometry,
-          center,
-          isActive: true
+          name: defaultZoneName,
         });
+        if (existingDefaultZone) {
+          existingDefaultZone.boundary = geometry;
+          existingDefaultZone.center = center;
+          existingDefaultZone.stateCode = req.user.stateCode;
+          existingDefaultZone.isActive = true;
+          await existingDefaultZone.save();
+        } else {
+          await Zone.create({
+            name: defaultZoneName,
+            cityId: autoGeneratedCity._id,
+            stateCode: req.user.stateCode,
+            boundary: geometry,
+            center,
+            isActive: true
+          });
+        }
       } catch (err) {
         console.error('Failed to auto-create Default Zone for City:', err);
       }
@@ -317,17 +399,43 @@ const updateAdmin = async (req, res, next) => {
     // self-demote through this endpoint (super_admin is provisioning-only).
     if (role && role !== ROLES.SUPER_ADMIN) admin.role = role;
     if (assignedArea) {
+      const geometry = parseBoundary(assignedArea);
+      if (!geometry || !boundaryCenter(geometry)) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'assignedArea must contain a valid Polygon or MultiPolygon');
+      }
       admin.assignedArea = assignedArea;
       
-      // If this is a city_admin, also update the City boundary so new issues map correctly
       if (admin.role === ROLES.CITY_ADMIN && admin.cityId) {
-        try {
-          const City = require('../models/City');
-          const feature = JSON.parse(assignedArea);
-          const geometry = feature.geometry || feature;
-          await City.updateOne({ _id: admin.cityId }, { $set: { boundary: geometry } });
-        } catch (err) {
-          console.error('Failed to update City boundary from assignedArea:', err);
+        const City = require('../models/City');
+        await City.updateOne({ _id: admin.cityId }, { $set: { boundary: geometry, isActive: true } });
+      } else if (admin.role === ROLES.DISTRICT_ADMIN && admin.cityId) {
+        const Zone = require('../models/Zone');
+        if (admin.zoneId) {
+          const updatedZone = await Zone.findOneAndUpdate(
+            { _id: admin.zoneId, cityId: admin.cityId },
+            {
+              $set: {
+                boundary: geometry,
+                center: boundaryCenter(geometry),
+                stateCode: admin.stateCode,
+                isActive: true,
+              },
+            },
+            { new: true }
+          );
+          if (!updatedZone) {
+            return fail(res, 422, 'SCOPE_ERROR', 'Zone Admin is linked to a missing or mismatched zone');
+          }
+        } else {
+          const newZone = await Zone.create({
+            name: `Zone for ${admin.name}`,
+            cityId: admin.cityId,
+            stateCode: admin.stateCode,
+            boundary: geometry,
+            center: boundaryCenter(geometry),
+            isActive: true,
+          });
+          admin.zoneId = newZone._id;
         }
       }
     }

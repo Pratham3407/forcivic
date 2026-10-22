@@ -99,7 +99,7 @@ export default function ZoneAdminForm() {
         }
 
         if (isEditMode) {
-          const allAdmins = await api.getAdmins({ role: 'district_admin' });
+          const allAdmins = await api.getAdmins({ role: 'district_admin', includeArea: 'true' });
           const admin = allAdmins.find(a => a._id === id);
           if (!admin) throw new Error("Admin not found");
           

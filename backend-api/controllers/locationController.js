@@ -78,9 +78,15 @@ const listCities = async (req, res, next) => {
 const listDbCities = async (req, res, next) => {
   try {
     const City = require('../models/City');
-    // For demo/hackathon purposes, just return all active DB cities 
-    // since we only have a few seeded ones, ignoring state code mismatch (GJ vs Gujarat).
-    const cities = await City.find({ isActive: true }).select('name stateCode').lean();
+    const rawState = String(req.query.state || '').trim();
+    if (!rawState) {
+      return fail(res, 400, 'VALIDATION_ERROR', 'state query parameter is required');
+    }
+    const state = rawState.toUpperCase() === 'GUJARAT' ? 'GJ' : rawState.toUpperCase();
+    const cities = await City.find({
+      isActive: true,
+      stateCode: state,
+    }).select('name stateCode').sort({ name: 1 }).lean();
     res.json({ cities });
   } catch (error) {
     next(error);

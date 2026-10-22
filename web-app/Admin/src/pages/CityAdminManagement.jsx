@@ -28,7 +28,7 @@ export default function CityAdminManagement() {
         const cData = await api.getDbCities(selectedState);
         if (cData && cData.cities) setCities(cData.cities);
       }
-      const data = await api.getAdmins({ role: 'city_admin' });
+      const data = await api.getAdmins({ role: 'city_admin', includeArea: 'true' });
       setAdmins(Array.isArray(data) ? data : []);
     } catch (err) {
       console.error('Fetch admins error:', err);

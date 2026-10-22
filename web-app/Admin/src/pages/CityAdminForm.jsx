@@ -147,7 +147,7 @@ export default function CityAdminForm() {
           }
         }
 
-        const allAdmins = await api.getAdmins({ role: 'city_admin' });
+        const allAdmins = await api.getAdmins({ role: 'city_admin', includeArea: 'true' });
         // Filter out the current admin if editing, to show OTHER zones
         const others = allAdmins.filter(a => a._id !== id && a.assignedArea?.startsWith('{'));
         setOtherZones(others);

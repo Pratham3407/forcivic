@@ -41,10 +41,9 @@ async function runPureScopeTests() {
     assignedAreaGeo: { type: 'Polygon', coordinates: [[[85, 23], [86, 23], [86, 24], [85, 24], [85, 23]]] },
   });
   assert.ok(legacy['location.coordinates'] && legacy['location.coordinates'].$geoWithin);
-  // worker → zoneId when present, else their own assigned-issue surface
-  assert.deepStrictEqual(scopeFilterQuery({ role: 'worker', zoneId: 'z1' }), { zoneId: 'z1' });
+  // contractor → their own assigned-issue surface
   assert.deepStrictEqual(
-    scopeFilterQuery({ role: 'worker', zoneId: null, id: 'W1' }),
+    scopeFilterQuery({ role: 'contractor', zoneId: 'z1', id: 'W1' }),
     { 'assignedWorker.workerId': 'W1' }
   );
   // civilian → no administrative scope
@@ -64,7 +63,7 @@ async function runPureScopeTests() {
   assert.strictEqual(applyIssueScope({ role: 'district_admin', zoneId: null }, base), null);
   assert.strictEqual(applyIssueScope({ role: 'super_admin', stateCode: '' }, base), null);
 
-  assert.deepStrictEqual(ADMIN_ROLES, ['super_admin', 'city_admin', 'district_admin']);
+  assert.deepStrictEqual(ADMIN_ROLES, ['super_admin', 'city_admin', 'district_admin', 'ward_admin']);
 }
 
 async function runPureEscalationTests() {
@@ -173,6 +172,57 @@ async function runDbRoutingTests() {
       center: [85.325, 23.37],
       department: 'Municipal Corporation',
     });
+    const secondCity = await City.create({
+      name: 'Nadiad',
+      stateCode: 'GJ',
+      boundary: {
+        type: 'Polygon',
+        coordinates: [[[72.9, 22.6], [73.2, 22.6], [73.2, 22.9], [72.9, 22.9], [72.9, 22.6]]],
+      },
+      isActive: true,
+    });
+    await Zone.create({
+      name: 'Nadiad Zone 1',
+      cityId: secondCity._id,
+      stateCode: 'GJ',
+      boundary: {
+        type: 'Polygon',
+        coordinates: [[[73.02, 22.72], [73.06, 22.72], [73.06, 22.76], [73.02, 22.76], [73.02, 22.72]]],
+      },
+      center: [73.04, 22.74],
+      department: 'Municipal Corporation',
+    });
+    const nearbyCity = await City.create({
+      name: 'Nearby City',
+      stateCode: 'GJ',
+      boundary: {
+        type: 'Polygon',
+        coordinates: [[[73.30, 22.70], [73.31, 22.70], [73.31, 22.71], [73.30, 22.71], [73.30, 22.70]]],
+      },
+      isActive: true,
+    });
+    await Zone.create({
+      name: 'Nearby City Zone',
+      cityId: nearbyCity._id,
+      stateCode: 'GJ',
+      boundary: {
+        type: 'Polygon',
+        coordinates: [[[73.30, 22.70], [73.31, 22.70], [73.31, 22.71], [73.30, 22.71], [73.30, 22.70]]],
+      },
+      center: [73.305, 22.705],
+      isActive: true,
+    });
+    await Zone.create({
+      name: 'Inactive Zone',
+      cityId: nearbyCity._id,
+      stateCode: 'GJ',
+      boundary: {
+        type: 'Polygon',
+        coordinates: [[[73.20, 22.80], [73.21, 22.80], [73.21, 22.81], [73.20, 22.81], [73.20, 22.80]]],
+      },
+      center: [73.205, 22.805],
+      isActive: false,
+    });
     await Zone.syncIndexes();
 
     const { routeIssueToTier } = require('../utils/issueRouting');
@@ -187,6 +237,70 @@ async function runDbRoutingTests() {
     assert.ok(routed.zoneId);
     assert.ok(routed.cityId);
 
+    // A point in another city's boundary must never be claimed by a nearby
+    // zone from the first city.
+    const nadiad = await routeIssueToTier({
+      pincode: '387001',
+      longitude: 73.1,
+      latitude: 22.8,
+      pincodeRecord: { state: 'Gujarat', city: 'Nadiad' },
+    });
+    assert.strictEqual(nadiad.city, 'Nadiad');
+    assert.strictEqual(String(nadiad.cityId), String(secondCity._id));
+    assert.ok(['routed', 'nearest'].includes(nadiad.routingStatus));
+    assert.ok(nadiad.zoneId);
+
+    const nadiadZonePoint = await routeIssueToTier({
+      pincode: '387001',
+      longitude: 73.04,
+      latitude: 22.74,
+      pincodeRecord: { state: 'Gujarat', city: 'Nadiad' },
+    });
+    assert.strictEqual(nadiadZonePoint.city, 'Nadiad');
+    assert.strictEqual(String(nadiadZonePoint.cityId), String(secondCity._id));
+    assert.strictEqual(nadiadZonePoint.routingStatus, 'routed');
+    assert.ok(nadiadZonePoint.zoneId);
+
+    // A point outside all city boundaries must not be assigned to a nearby
+    // zone from another city merely because its center is within 25 km.
+    const outsideCityNearZone = await routeIssueToTier({
+      pincode: '387001',
+      longitude: 73.25,
+      latitude: 22.705,
+      pincodeRecord: { state: 'Gujarat', city: 'Nadiad' },
+    });
+    assert.strictEqual(outsideCityNearZone.routingStatus, 'geolocated');
+    assert.strictEqual(outsideCityNearZone.zoneId, null);
+
+    // Inactive zones are excluded from exact routing and nearest routing.
+    const inactiveZonePoint = await routeIssueToTier({
+      pincode: '387001',
+      longitude: 73.205,
+      latitude: 22.805,
+      pincodeRecord: { state: 'Gujarat', city: 'Nadiad' },
+    });
+    assert.strictEqual(inactiveZonePoint.routingStatus, 'geolocated');
+    assert.strictEqual(inactiveZonePoint.zoneId, null);
+
+    // A manually drawn/stale city boundary must not hide a point that is
+    // inside the authoritative zone boundary.
+    await City.updateOne({ _id: secondCity._id }, {
+      $set: {
+        boundary: {
+          type: 'Polygon',
+          coordinates: [[[73.2, 22.9], [73.3, 22.9], [73.3, 23.0], [73.2, 23.0], [73.2, 22.9]]],
+        },
+      },
+    });
+    const zoneOutsideCityBoundary = await routeIssueToTier({
+      pincode: '387001',
+      longitude: 73.04,
+      latitude: 22.74,
+      pincodeRecord: { state: 'Gujarat', city: 'Nadiad' },
+    });
+    assert.strictEqual(zoneOutsideCityBoundary.routingStatus, 'routed');
+    assert.strictEqual(String(zoneOutsideCityBoundary.zoneId), String(nadiadZonePoint.zoneId));
+
     // A point inside a city but outside its exact zone polygon should still
     // prefer the nearest zone over city-only routing.
     await City.updateOne({ _id: city._id }, {
@@ -200,7 +314,7 @@ async function runDbRoutingTests() {
     });
     const nearGap = await routeIssueToTier({
       pincode: '834001',
-      longitude: 85.34,
+      longitude: 85.4,
       latitude: 23.37,
     });
     assert.strictEqual(nearGap.routingStatus, 'nearest');
