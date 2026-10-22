@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import Layout from '../components/Layout';
 import { useAuth } from '../context/AuthContext';
 import { api, AdminApiError } from '../services/api';
@@ -52,7 +52,10 @@ function EditControl({ onCreated }) {
 export default function ZoneAdminForm() {
   const navigate = useNavigate();
   const { id } = useParams();
+  const [searchParams] = useSearchParams();
+  const assignZoneId = searchParams.get('zoneId') || '';
   const isEditMode = Boolean(id);
+  const isAssignmentMode = !isEditMode && Boolean(assignZoneId);
 
   const [loading, setLoading] = useState(isEditMode);
   const [saving, setSaving] = useState(false);
@@ -120,6 +123,18 @@ export default function ZoneAdminForm() {
             cityId: admin.cityId || '',
           });
           setSelectedCityId(admin.cityId || '');
+        } else if (isAssignmentMode) {
+          const availableZones = await api.getAdmins({
+            role: 'district_admin',
+            includeUnassignedZones: 'true',
+          });
+          const zone = (availableZones || []).find(
+            (entry) => String(entry.zoneId) === assignZoneId && entry.zoneStatus === 'unassigned'
+          );
+          if (!zone) throw new Error('The selected Zone is unavailable or already assigned');
+          setSelectedCityId(String(zone.cityId));
+          setFormData((previous) => ({ ...previous, cityId: String(zone.cityId) }));
+          initMultiForms(1);
         } else {
           // Initialize empty multiForms
           initMultiForms(1);
@@ -132,7 +147,7 @@ export default function ZoneAdminForm() {
     };
 
     fetchInitialData();
-  }, [id, isEditMode, selectedState]);
+  }, [id, isEditMode, selectedState, isAssignmentMode, assignZoneId]);
 
   const initMultiForms = (count) => {
     const forms = [];
@@ -289,6 +304,23 @@ export default function ZoneAdminForm() {
 
     setSaving(true);
     try {
+      if (isAssignmentMode) {
+        const form = multiForms[0];
+        if (!form || !form.name || !form.email || !form.password) {
+          alert('Name, email, and password are required.');
+          setSaving(false);
+          return;
+        }
+        await api.createAdmin({
+          ...form,
+          role: 'district_admin',
+          cityId: selectedCityId,
+          zoneId: assignZoneId,
+          department: 'Zone Administration',
+        });
+        navigate('/zone-management');
+        return;
+      }
       for (const form of multiForms) {
         if (!form.assignedArea) {
           alert(`Missing geographic boundary for ${form.name}`);
@@ -358,9 +390,9 @@ export default function ZoneAdminForm() {
       <div className="form-page">
         <header className="page-header">
           <div>
-            <h1 className="page-title">{isEditMode ? 'Edit Zone Minister' : 'Divide City & Create Zones'}</h1>
+            <h1 className="page-title">{isEditMode ? 'Edit Zone Minister' : isAssignmentMode ? 'Assign Zone Admin' : 'Divide City & Create Zones'}</h1>
             <p className="page-subtitle">
-              {isEditMode ? 'Update credentials and geography.' : 'Use the mathematical Auto-Divide tool to perfectly slice the city into zones and provision ministers.'}
+              {isEditMode ? 'Update credentials and geography.' : isAssignmentMode ? 'Create an account for the selected Zone.' : 'Use the mathematical Auto-Divide tool to perfectly slice the city into zones and provision ministers.'}
             </p>
           </div>
           <div className="header-actions">
@@ -375,7 +407,7 @@ export default function ZoneAdminForm() {
         <div className="split-layout-form">
           {/* Left Column: Details */}
           <div className="form-section details-section">
-            <h2 className="section-title">City & Division Setup</h2>
+            <h2 className="section-title">{isAssignmentMode ? 'Zone Admin Details' : 'City & Division Setup'}</h2>
             
             <div className="form-group" style={{ display: 'flex', gap: '15px' }}>
               <div style={{ flex: 1 }}>
@@ -402,7 +434,7 @@ export default function ZoneAdminForm() {
                   value={selectedCityId} 
                   onChange={(e) => setSelectedCityId(e.target.value)} 
                   className="filter-select"
-                  disabled={isEditMode || (user?.role === 'city_admin' && Boolean(user?.cityId))}
+                  disabled={isEditMode || isAssignmentMode || (user?.role === 'city_admin' && Boolean(user?.cityId))}
                   title={isEditMode ? "City cannot be modified once Zone Admin profile is created" : (user?.role === 'city_admin' ? "City is fixed to your jurisdiction" : "")}
                 >
                   <option value="">-- Select DB City --</option>
@@ -411,7 +443,7 @@ export default function ZoneAdminForm() {
               </div>
             </div>
 
-            {!isEditMode && (
+            {!isEditMode && !isAssignmentMode && (
               <div className="form-group">
                 <label>Number of Zones to Divide Into (Max 5)</label>
                 <select value={numZones} onChange={handleNumZonesChange} className="filter-select">
@@ -498,14 +530,14 @@ export default function ZoneAdminForm() {
           {/* Right Column: Map */}
           <div className="form-section map-section">
             <h2 className="section-title">Geographic Jurisdiction</h2>
-            <p className="section-hint">Auto-divided zones will appear here mathematically perfect.</p>
+            <p className="section-hint">{isAssignmentMode ? 'The existing Zone boundary is preserved.' : 'Auto-divided zones will appear here mathematically perfect.'}</p>
             
             <div className="map-container-wrapper">
               <MapContainer center={[22.3072, 73.1812]} zoom={11} style={{ height: '100%', width: '100%' }}>
                 <TileLayer url="https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png" />
                 
                 {/* Render auto-divided zones */}
-                {!isEditMode && autoZones.map((geom, idx) => (
+                {!isEditMode && !isAssignmentMode && autoZones.map((geom, idx) => (
                   <GeoJSON 
                     key={idx} 
                     data={geom} 
@@ -538,7 +570,7 @@ export default function ZoneAdminForm() {
             <div className="form-actions-footer">
               {!isEditMode ? (
                 <button type="button" onClick={handleSaveBatch} className="btn-save-large" disabled={saving}>
-                  {saving ? 'Creating Zones...' : `Create ${numZones} Zones`}
+                  {saving ? (isAssignmentMode ? 'Assigning Zone Admin...' : 'Creating Zones...') : (isAssignmentMode ? 'Assign Zone Admin' : `Create ${numZones} Zones`)}
                 </button>
               ) : (
                 <button type="button" onClick={handleSaveSingle} className="btn-save-large" disabled={saving}>

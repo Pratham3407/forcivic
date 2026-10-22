@@ -67,7 +67,7 @@ function stateScope(user) {
 // @access  Private (Super Admin, City Admin)
 const getAdmins = async (req, res, next) => {
   try {
-    const { role, cityId, includeArea } = req.query;
+    const { role, cityId, includeArea, includeUnassignedZones } = req.query;
     let query = {};
     if (role) query.role = role;
 
@@ -129,6 +129,31 @@ const getAdmins = async (req, res, next) => {
               ? 'mismatched_city'
               : 'active';
       });
+      if (includeUnassignedZones === 'true') {
+        const zoneQuery = { ...scope, isActive: true };
+        if (query.cityId) zoneQuery.cityId = query.cityId;
+        const zones = await Zone.find(zoneQuery).select('_id name cityId stateCode boundary').lean();
+        const assignedZoneIds = new Set(
+              admins.filter((admin) => admin.zoneId).map((admin) => String(admin.zoneId))
+        );
+        zones.forEach((zone) => {
+              if (assignedZoneIds.has(String(zone._id))) return;
+              admins.push({
+                _id: `unassigned-zone-${zone._id}`,
+                adminId: null,
+                name: null,
+                email: null,
+                role: ROLES.DISTRICT_ADMIN,
+                stateCode: zone.stateCode,
+                cityId: zone.cityId,
+                zoneId: zone._id,
+                zoneName: zone.name,
+                zoneStatus: 'unassigned',
+                hasBoundary: Boolean(zone.boundary),
+                boundary: includeArea === 'true' ? zone.boundary : undefined,
+              });
+        });
+      }
     }
     res.json(admins);
   } catch (error) {
@@ -228,13 +253,34 @@ const createAdmin = async (req, res, next) => {
     }
 
     let zoneGeometry = null;
+    let existingZone = null;
     if (effectiveRole === ROLES.DISTRICT_ADMIN) {
-      if (!assignedArea || !resolvedCityId) {
-        return fail(res, 422, 'VALIDATION_ERROR', 'A city and geographic zone boundary are required');
+      if (!resolvedCityId) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'A city is required');
       }
-      zoneGeometry = parseBoundary(assignedArea);
-      if (!zoneGeometry || !boundaryCenter(zoneGeometry)) {
-        return fail(res, 422, 'VALIDATION_ERROR', 'assignedArea must contain a valid Polygon or MultiPolygon');
+      if (zoneId) {
+        if (!mongoose.Types.ObjectId.isValid(zoneId)) {
+          return fail(res, 400, 'INVALID_ZONE', 'zoneId must be a valid zone identifier');
+        }
+        existingZone = await Zone.findOne({ _id: zoneId, cityId: resolvedCityId, isActive: true });
+        if (!existingZone) {
+          return fail(res, 422, 'ZONE_OUTSIDE_CITY', 'The selected Zone does not belong to this city or is inactive');
+        }
+        const assignedAdmin = await Admin.findOne({
+          role: ROLES.DISTRICT_ADMIN,
+          zoneId: existingZone._id,
+          isActive: true,
+        }).select('_id').lean();
+        if (assignedAdmin) {
+          return fail(res, 409, 'ZONE_ALREADY_ASSIGNED', 'This Zone already has an active Zone Admin');
+        }
+      } else if (!assignedArea) {
+        return fail(res, 422, 'VALIDATION_ERROR', 'A geographic zone boundary is required');
+      } else {
+        zoneGeometry = parseBoundary(assignedArea);
+        if (!zoneGeometry || !boundaryCenter(zoneGeometry)) {
+          return fail(res, 422, 'VALIDATION_ERROR', 'assignedArea must contain a valid Polygon or MultiPolygon');
+        }
       }
     }
 
@@ -269,7 +315,9 @@ const createAdmin = async (req, res, next) => {
       designation,
       stateCode: req.user.stateCode,
       cityId: resolvedCityId,
-      zoneId: effectiveRole === ROLES.CONTRACTOR ? (req.user.role === ROLES.DISTRICT_ADMIN ? req.user.zoneId : (zoneIds && zoneIds.length > 0 ? zoneIds[0] : zoneId)) : (zoneId || null),
+      zoneId: effectiveRole === ROLES.CONTRACTOR
+        ? (req.user.role === ROLES.DISTRICT_ADMIN ? req.user.zoneId : (zoneIds && zoneIds.length > 0 ? zoneIds[0] : zoneId))
+        : (existingZone ? existingZone._id : (zoneId || null)),
       zoneIds: effectiveRole === ROLES.CONTRACTOR ? (req.user.role === ROLES.DISTRICT_ADMIN ? [req.user.zoneId] : (zoneIds || (zoneId ? [zoneId] : []))) : (zoneIds || []),
       avatarUrl: avatarUrl || photoUrl,
     });

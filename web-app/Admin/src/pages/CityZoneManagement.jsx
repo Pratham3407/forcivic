@@ -37,7 +37,7 @@ export default function CityZoneManagement() {
       
       const cityScope = selectedCity || (user?.role === 'city_admin' ? user.cityId : '');
       const [zData, cDataAdmins] = await Promise.all([
-        api.getAdmins({ role: 'district_admin', ...(cityScope ? { cityId: cityScope } : {}) }),
+        api.getAdmins({ role: 'district_admin', includeUnassignedZones: 'true', ...(cityScope ? { cityId: cityScope } : {}) }),
         api.getAdmins({ role: 'city_admin', ...(cityScope ? { cityId: cityScope } : {}) })
       ]);
       
@@ -299,13 +299,13 @@ export default function CityZoneManagement() {
                           <tr style={{ background: '#fafbfc', borderTop: '1px solid #f0f0f0' }}>
                             <td></td>
                             <td className="fw-600" style={{ color: '#555' }}>
-                              {zAdmin ? zAdmin.adminId : 'Unassigned Zone'}
+                              {zAdmin?.adminId || zAdmin?.zoneName || 'Unassigned Zone'}
                             </td>
                             <td>
                               <div className="admin-contact">
                                 <span className="admin-name">
                                   <span className="material-symbols-outlined" style={{ fontSize: '14px', marginRight: '5px', verticalAlign: 'text-bottom', color: '#777' }}>dashboard</span>
-                                  {zAdmin ? zAdmin.name : 'Unknown Zone'}
+                                  {zAdmin ? (zAdmin.name || zAdmin.zoneName || 'Unassigned Zone') : 'Unknown Zone'}
                                 </span>
                                 {zAdmin && <span className="admin-email">{zAdmin.email}</span>}
                               </div>
@@ -319,6 +319,8 @@ export default function CityZoneManagement() {
                             <td>
                               {!zAdmin
                                 ? <span className="status-badge inactive">N/A</span>
+                                : zAdmin.zoneStatus === 'unassigned'
+                                  ? <span className="status-badge inactive">Setup Pending</span>
                                 : zAdmin.zoneStatus === 'active'
                                   ? <span className="status-badge available">Active</span>
                                   : <span className="status-badge inactive">{zAdmin.zoneStatus || 'Needs attention'}</span>}
@@ -326,16 +328,22 @@ export default function CityZoneManagement() {
                             <td>
                               {zAdmin && (
                                 <div className="row-actions" onClick={e => e.stopPropagation()}>
-                                  <button className="action-btn edit" title="Edit Zone Admin" onClick={() => navigate(`/zone-management/edit/${zAdmin._id}`)}>
-                                    <span className="material-symbols-outlined">edit</span>
-                                  </button>
-                                  <button 
-                                    className="action-btn delete" 
+                                  {zAdmin.zoneStatus === 'unassigned' ? (
+                                    <button className="action-btn edit" title="Assign Zone Admin" onClick={() => navigate(`/zone-management/create?zoneId=${zAdmin.zoneId}`)}>
+                                      <span className="material-symbols-outlined">person_add</span>
+                                    </button>
+                                  ) : (
+                                    <button className="action-btn edit" title="Edit Zone Admin" onClick={() => navigate(`/zone-management/edit/${zAdmin._id}`)}>
+                                      <span className="material-symbols-outlined">edit</span>
+                                    </button>
+                                  )}
+                                  {zAdmin.zoneStatus !== 'unassigned' && <button
+                                    className="action-btn delete"
                                     title="Revoke Zone Admin"
                                     onClick={(e) => handleDelete(zAdmin._id, zAdmin.name, e)}
                                   >
                                     <span className="material-symbols-outlined">delete</span>
-                                  </button>
+                                  </button>}
                                 </div>
                               )}
                             </td>
